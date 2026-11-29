@@ -105,10 +105,10 @@ export function Preview({ project }: { project: Project }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-stage">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-panel px-2">
+      <div className="@container flex h-9 shrink-0 items-center gap-2 border-b border-line bg-panel px-2">
         <Segmented label="Centre view" value={mode} onChange={(m) => { setMode(m); if (m === 'preview') void useWork.getState().refresh(); if (m === 'preview') useWork.setState((s) => ({ version: s.version + 1, ready: false })) }}
           options={[{ value: 'preview', label: 'Preview' }, { value: 'studio', label: 'HyperFrames Studio' }]} />
-        <span className="tnum truncate text-2xs text-fg-3">{project.width}×{project.height} · {aspect} · {project.fps} fps</span>
+        <span className="tnum hidden truncate text-2xs text-fg-3 @2xl:inline">{project.width}×{project.height} · {aspect} · {project.fps} fps</span>
         <span className="flex-1" />
         {mode === 'preview' && <>
           <Menu items={(Object.keys(GUIDES) as Guide[]).filter((g) => !(g in { tiktok: 1, reels: 1, shorts: 1 }) || project.height > project.width)

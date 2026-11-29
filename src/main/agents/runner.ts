@@ -51,6 +51,9 @@ export function composePrompt(req: AgentRequest, line: Timeline | null): string 
   if (req.attachments.length) {
     parts.push(`Attached files (project-relative, open and look at them):\n${req.attachments.map((a) => `  - ${a}`).join('\n')}`)
   }
+  if (req.agent === 'codex') {
+    parts.push('Your sandbox cannot start the headless browser or FFprobe: run `hyperframes lint` only. Made Studio runs `hyperframes check` after you finish and reports any errors.')
+  }
   parts.push(`Request:\n${req.text}`)
   return parts.join('\n\n')
 }
@@ -198,7 +201,11 @@ export class AgentRunner {
     this.db.run('UPDATE sessions SET afterSha = ? WHERE id = ?', after, entry.sessionId)
     const files = (await this.checkpoints.changes(req.projectId, dir, before, after)).filter((f) => f.path !== 'PROJECT_CONTEXT.md')
     emit({ t: 'files', files, before, after })
-    if (status === 'completed' && files.some((f) => /\.(html|css|js|json)$/i.test(f.path) && !f.path.startsWith('studio/'))) {
+    const edited = status === 'completed' && files.some((f) => /\.(html|css|js|json)$/i.test(f.path) && !f.path.startsWith('studio/'))
+    if (edited && ['brief', 'planning', 'generating'].includes(this.projects.get(req.projectId).status)) {
+      this.projects.update(req.projectId, { status: 'editing' })
+    }
+    if (edited) {
       emit({ t: 'status', text: 'Validating the composition with hyperframes check' })
       const report = await validate(dir)
       emit({ t: 'validation', ok: report.ok, errors: report.failure ? Math.max(1, report.errorCount) : report.errorCount, warnings: report.warningCount })

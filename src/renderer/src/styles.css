@@ -121,7 +121,7 @@
 .pop { transform-origin: var(--transform-origin); transition: opacity 140ms var(--ease-out-strong), transform 140ms var(--ease-out-strong); }
 .pop[data-starting-style], .pop[data-ending-style] { opacity: 0; transform: scale(0.97); }
 .modal { transition: opacity 180ms var(--ease-out-strong), transform 180ms var(--ease-out-strong); }
-.modal[data-starting-style], .modal[data-ending-style] { opacity: 0; transform: translate(-50%, -49%) scale(0.98); }
+.modal[data-starting-style], .modal[data-ending-style] { opacity: 0; transform: translateY(4px) scale(0.98); }
 .scrim { transition: opacity 180ms var(--ease-out-strong); }
 .scrim[data-starting-style], .scrim[data-ending-style] { opacity: 0; }
 

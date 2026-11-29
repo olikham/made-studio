@@ -93,7 +93,7 @@ const Session = memo(function Session({ session, latest, onResend }: { session: 
         if (e.t === 'validation') return (
           <div key={i} className="flex items-center gap-2 text-xs" data-testid="validation-chip">
             {e.ok ? <Check size={13} className="text-ok" /> : <CircleX size={13} className="text-bad" />}
-            <span>{e.ok ? `Validation passed${e.warnings ? ` with ${e.warnings} warnings` : ''}` : `Validation found ${e.errors} ${e.errors === 1 ? 'error' : 'errors'}`}</span>
+            <span>{e.ok ? `Validation passed${e.warnings ? ` with ${e.warnings} ${e.warnings === 1 ? 'warning' : 'warnings'}` : ''}` : `Validation found ${e.errors} ${e.errors === 1 ? 'error' : 'errors'}`}</span>
             {!e.ok && latest && <Button size="sm" disabled={!!busy} onClick={() => onResend(session, 'Run hyperframes check, then fix every error it reports.')}>Fix errors</Button>}
           </div>
         )
@@ -194,14 +194,14 @@ export function AgentPanel({ project }: { project: Project }) {
   const prompts = (sessions ?? []).map((s) => s.prompt).reverse()
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-panel" data-testid="agent-panel">
+    <div className="@container flex h-full min-h-0 flex-col bg-panel" data-testid="agent-panel">
       <div className="flex shrink-0 flex-col gap-1.5 border-b border-line p-2">
         <div className="flex items-center gap-2">
           <Segmented label="Agent" value={agent} onChange={(a) => { setAgent(a); localStorage.setItem(`agent:${project.id}`, a) }} options={[{ value: 'claude', label: 'Claude' }, { value: 'codex', label: 'Codex' }, { value: 'manual', label: 'Manual' }]} />
           <span className={cx('min-w-0 flex-1 truncate text-right text-2xs', info?.available === false ? 'text-warn' : 'text-fg-3')} title={info?.detail}>{info?.detail ?? 'Checking sign-in'}</span>
         </div>
         {agent !== 'manual' && (
-          <div className="grid grid-cols-[minmax(0,1.2fr)_6.5rem_minmax(0,1.2fr)] gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5 *:last:col-span-2 @sm:grid-cols-[minmax(0,1.2fr)_6.5rem_minmax(0,1.2fr)] @sm:*:last:col-span-1">
             <Select label="Model" value={model} options={(info?.models ?? []).map((m) => ({ value: m.id, label: m.label }))} onChange={(v) => saveSettings(agent === 'claude' ? { claudeModel: v } : { codexModel: v })} />
             <Select label="Reasoning effort" value={efforts.includes(effort) ? effort : ''} options={efforts.map((v) => ({ value: v, label: v }))} onChange={(v) => saveSettings(agent === 'claude' ? { claudeEffort: v } : { codexEffort: v })} />
             <Select label="Role" value={role} options={(Object.keys(ROLES) as RoleId[]).map((value) => ({ value, label: ROLES[value].label }))} onChange={(v) => { setRole(v); localStorage.setItem('role', v) }} />
@@ -209,7 +209,7 @@ export function AgentPanel({ project }: { project: Project }) {
         )}
         {limits?.t === 'limits' && (
           <div className="tnum flex gap-3 text-2xs text-fg-3" title="Reported by Claude Code during the last run">
-            {limits.windows.map((w) => <span key={w.label}>{w.label} limit {Math.round(w.used * 100)}% used</span>)}<span className="ml-auto">as last reported</span>
+            {limits.windows.map((w) => <span key={w.label}>{w.label} limit {Math.round(w.used * 100)}% used</span>)}<span className="ml-auto hidden @md:inline">as last reported</span>
           </div>
         )}
       </div>
@@ -258,7 +258,7 @@ export function AgentPanel({ project }: { project: Project }) {
               for (const a of all.filter((x) => files.includes(x.sourcePath))) useWork.getState().attach({ relPath: a.relPath, url: a.thumbUrl })
             }} />
             <Presets draft={draft} />
-            {agent !== 'manual' && <label className="ml-1 flex items-center gap-1.5 text-2xs text-fg-3"><input type="checkbox" className="accent-(--accent)" checked={resume} onChange={(e) => setResume(e.target.checked)} />Continue conversation</label>}
+            {agent !== 'manual' && <label className="ml-1 flex items-center gap-1.5 text-2xs text-fg-3"><input type="checkbox" className="accent-(--accent)" checked={resume} onChange={(e) => setResume(e.target.checked)} />Continue<span className="hidden @md:inline">&nbsp;conversation</span></label>}
             <span className="flex-1" />
             {running ? <Button icon={Square} onClick={() => void attempt(() => api('agent.stop', { projectId }))}>Stop</Button>
               : <Button variant="primary" icon={agent === 'manual' ? Copy : ArrowUp} busy={sending} disabled={!draft.trim() || !!busy || (agent !== 'manual' && info?.available === false)} onClick={send} title="Ctrl+Enter">{agent === 'manual' ? 'Prepare handoff' : 'Send'}</Button>}

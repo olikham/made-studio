@@ -29,7 +29,9 @@ export async function launch(name = 'main', env = {}) {
   return {
     app, page, errors,
     call: (channel, input) => page.evaluate(([c, i]) => window.studio.invoke(c, i), [channel, input]),
-    shot: (file) => page.screenshot({ path: join(shots, `${file}.png`) }),
+    // Screenshots are evidence, not the thing under test: a covered window must not fail a check.
+    shot: (file) => page.screenshot({ path: join(shots, `${file}.png`), timeout: 10_000 })
+      .catch((e) => console.log(`  (screenshot ${file} skipped: ${e.message.split('\n')[0]})`)),
     size: (w, h) => app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]),
     /** Native dialogs cannot be clicked by automation; answer them with a fixed choice. */
     chooses: (paths) => app.evaluate(({ dialog }, paths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths }) }, paths)

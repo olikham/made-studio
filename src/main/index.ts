@@ -158,6 +158,8 @@ if (!app.requestSingleInstanceLock()) {
       if (quitting) return
       event.preventDefault()
       quitting = true
+      // Reopening during shutdown must start a fresh copy, not exit silently.
+      app.releaseSingleInstanceLock()
       services.renders.stopAll()
       services.previews.stopAll()
       void services.agents.stopAll().finally(() => setTimeout(() => app.quit(), 300))

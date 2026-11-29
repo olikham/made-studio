@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
 import {
@@ -47,8 +48,17 @@ export const NAV: { page: Page; label: string; icon: LucideIcon; phase?: number;
   { page: 'finances', label: 'Finances', icon: PoundSterling, phase: 3 }
 ]
 
+function useNarrow(query: string) {
+  return useSyncExternalStore(
+    (changed) => { const media = matchMedia(query); media.addEventListener('change', changed); return () => media.removeEventListener('change', changed) },
+    () => matchMedia(query).matches)
+}
+
 export function Sidebar() {
-  const { page, navCollapsed: collapsed, renders, projectId } = useApp()
+  const { page, navCollapsed, renders, projectId } = useApp()
+  const narrow = useNarrow('(max-width: 1439px)')
+  const forced = narrow && page === 'workspace'
+  const collapsed = navCollapsed || forced
   const active = renders.filter((r) => r.status === 'queued' || r.status === 'rendering').length
   const row = (item: (typeof NAV)[number]) => {
     const disabled = item.page === 'workspace' && !projectId
@@ -79,7 +89,7 @@ export function Sidebar() {
       {NAV.map(row)}
       <div className="flex-1" />
       {row({ page: 'settings', label: 'Settings', icon: Settings })}
-      <div className={cx('flex', collapsed ? 'justify-center' : 'justify-end')}>
+      <div className={cx('flex', collapsed ? 'justify-center' : 'justify-end', forced && 'hidden')}>
         <IconButton label={collapsed ? 'Expand navigation' : 'Collapse navigation'} keys="Ctrl B" icon={PanelLeft} side="right"
           onClick={() => { localStorage.setItem('nav-collapsed', collapsed ? '0' : '1'); useApp.setState({ navCollapsed: !collapsed }) }} />
       </div>
