@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { constants, existsSync, mkdirSync } from 'node:fs'
+import { constants, existsSync, mkdirSync, readdirSync, readFileSync, type Dirent } from 'node:fs'
 import { copyFile, link, open, readdir, stat } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
-import type { Asset } from '@shared/types'
+import { basename, extname, join, relative, sep } from 'node:path'
+import { z } from 'zod'
+import type { Asset, Collection, LibraryFile } from '@shared/types'
 import type { Database } from './db'
 import { dirs } from './env'
 import { kindOf, probe, thumbnail } from './media'
@@ -46,24 +47,143 @@ async function expand(paths: string[], depth = 0): Promise<string[]> {
   return files
 }
 
-type Row = Omit<Asset, 'favourite' | 'missing' | 'thumbUrl' | 'url'> & { favourite: number; dir: string }
+type Row = Omit<Asset, 'favourite' | 'missing' | 'thumbUrl' | 'url' | 'tags' | 'collections' | 'usedIn'> & { favourite: number; dir: string; tags: string }
+
+const tagList = (text: string) => text.split(',').map((t) => t.trim()).filter(Boolean)
+const tagSchema = z.array(z.string().trim().min(1).max(30).regex(/^[^,]+$/, 'Tags cannot contain commas')).max(16)
+const ids = z.array(z.string().uuid()).max(500)
+const SKIP_DIRS = new Set(['node_modules', '.git', '.studio', '.hyperframes', 'renders', '.claude', '.agents', 'vendor', 'studio'])
+
+/** Every text file a composition could reference media from, joined with file markers. */
+export function compositionText(dir: string): string {
+  const files: string[] = []
+  const visit = (rel: string, depth: number) => {
+    let entries: Dirent[] = []
+    try { entries = readdirSync(join(dir, rel), { withFileTypes: true }) } catch { return }
+    for (const e of entries) {
+      const path = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) { if (depth < 4 && !SKIP_DIRS.has(e.name)) visit(path, depth + 1) }
+      else if (/\.(html|css|js|json)$/i.test(e.name) && path !== 'hyperframes.json') files.push(path)
+    }
+  }
+  visit('', 0)
+  return files.map((f) => { try { return `\n@@${f}\n${readFileSync(join(dir, f), 'utf8')}` } catch { return '' } }).join('')
+}
+
+/** Pure: which files in a compositionText() dump mention this asset. */
+export function usage(text: string, relPath: string): string[] {
+  const used: string[] = []
+  for (const chunk of text.split('\n@@').slice(1)) {
+    const newline = chunk.indexOf('\n')
+    const body = chunk.slice(newline + 1)
+    if (body.includes(relPath) || body.includes(encodeURI(relPath))) used.push(chunk.slice(0, newline))
+  }
+  return used
+}
 
 export class Assets {
   constructor(private db: Database, private projects: Projects, private settings: SettingsStore) {}
 
   private thumbPath = (print: string) => join(dirs.cache, `thumb-${print.slice(0, 32)}.jpg`)
 
-  list(projectId: string | null): Asset[] {
+  list(projectId: string | null, withUsage = false): Asset[] {
     const rows = this.db.all<Row>(
       `SELECT a.*, p.dir FROM assets a JOIN projects p ON p.id = a.projectId
        WHERE (? IS NULL OR a.projectId = ?) ORDER BY a.createdAt DESC`, projectId, projectId)
-    return rows.map(({ dir, favourite, ...row }) => {
+    const memberships = new Map<string, string[]>()
+    for (const r of this.db.all<{ assetId: string; collectionId: string }>('SELECT assetId, collectionId FROM collection_items')) {
+      memberships.set(r.assetId, [...(memberships.get(r.assetId) ?? []), r.collectionId])
+    }
+    const texts = new Map<string, string>()
+    return rows.map(({ dir, favourite, tags, ...row }) => {
       const path = join(dir, row.relPath)
       const missing = !existsSync(path)
       const thumb = this.thumbPath(row.fingerprint)
-      return { ...row, favourite: !!favourite, missing, url: missing ? null : mediaUrl(path), thumbUrl: existsSync(thumb) ? mediaUrl(thumb) : null }
+      if (withUsage && !texts.has(dir)) texts.set(dir, compositionText(dir))
+      return {
+        ...row, favourite: !!favourite, missing, url: missing ? null : mediaUrl(path), thumbUrl: existsSync(thumb) ? mediaUrl(thumb) : null,
+        tags: tagList(tags ?? ''), collections: memberships.get(row.id) ?? [], usedIn: withUsage ? usage(texts.get(dir)!, row.relPath) : null
+      }
     })
   }
+
+  setTags(assetIds: string[], tags: string[]): void {
+    const clean = [...new Set(tagSchema.parse(tags).map((t) => t.toLowerCase()))].join(',')
+    for (const id of ids.parse(assetIds)) this.db.run('UPDATE assets SET tags = ? WHERE id = ?', clean, id)
+  }
+
+  /** Copy assets into another project. Tags come along; files already there are skipped. */
+  async copyTo(assetIds: string[], projectId: string): Promise<{ added: number; skipped: string[] }> {
+    const sources = ids.parse(assetIds).map((id) => ({ id, ...this.locate(id) }))
+    const result = await this.import(projectId, sources.map((s) => s.path))
+    for (const s of sources) {
+      const row = this.db.get<{ tags: string; fingerprint: string }>('SELECT tags, fingerprint FROM assets WHERE id = ?', s.id)
+      if (row?.tags) this.db.run("UPDATE assets SET tags = ? WHERE projectId = ? AND fingerprint = ? AND tags = ''", row.tags, projectId, row.fingerprint)
+    }
+    return result
+  }
+
+  /** Register media in the project's asset folders that Made Studio does not know yet (added by an agent, template or by hand). */
+  async rescan(projectId: string): Promise<{ added: number }> {
+    const project = this.projects.require(projectId)
+    const known = new Set(this.db.all<{ relPath: string }>('SELECT relPath FROM assets WHERE projectId = ?', projectId).map((r) => r.relPath))
+    let added = 0
+    for (const folder of new Set(Object.values(FOLDERS))) {
+      const root = join(project.dir, 'assets', folder)
+      if (!existsSync(root)) continue
+      for (const file of await expand([root])) {
+        const relPath = relative(project.dir, file).split(sep).join('/')
+        const kind = kindOf(file)
+        if (known.has(relPath) || kind === 'other') continue
+        const info = await stat(file)
+        const print = await fingerprint(file, info.size)
+        const meta = ['video', 'audio', 'image'].includes(kind) ? await probe(file).catch(() => null) : null
+        if (kind === 'video' || kind === 'image') await thumbnail(file, this.thumbPath(print), kind === 'video' ? Math.min(1, (meta?.duration ?? 0) / 3) : 0)
+        this.db.run(
+          'INSERT INTO assets(id,projectId,name,kind,relPath,sourcePath,size,width,height,duration,fingerprint,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+          randomUUID(), projectId, basename(file), kind, relPath, file, info.size, meta?.width ?? null, meta?.height ?? null,
+          kind === 'image' ? null : meta?.duration ?? null, print, new Date().toISOString())
+        added++
+      }
+    }
+    if (added) this.projects.writeManifest(this.projects.get(projectId))
+    return { added }
+  }
+
+  /** Media in the shared library folder, ready to import into a project. */
+  async library(): Promise<LibraryFile[]> {
+    const root = this.settings.get().libraryDir
+    if (!root || !existsSync(root)) return []
+    const out: LibraryFile[] = []
+    const visit = async (dir: string, depth: number) => {
+      for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[])) {
+        if (out.length >= 2000 || entry.name.startsWith('.')) continue
+        const path = join(dir, entry.name)
+        if (entry.isDirectory()) { if (depth < 6) await visit(path, depth + 1); continue }
+        const kind = kindOf(path)
+        if (kind === 'other') continue
+        out.push({ path, name: entry.name, kind, size: (await stat(path).catch(() => null))?.size ?? 0, folder: relative(root, dir).split(sep).join('/') })
+      }
+    }
+    await visit(root, 0)
+    return out.sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name))
+  }
+
+  collections(): Collection[] {
+    return this.db.all<Collection>('SELECT c.id, c.name, COUNT(i.assetId) AS count FROM collections c LEFT JOIN collection_items i ON i.collectionId = c.id GROUP BY c.id ORDER BY c.name')
+  }
+  createCollection(name: string): Collection {
+    const id = randomUUID()
+    this.db.run('INSERT INTO collections(id, name, createdAt) VALUES(?,?,?)', id, z.string().trim().min(1, 'Name the collection').max(60).parse(name), new Date().toISOString())
+    return this.collections().find((c) => c.id === id)!
+  }
+  addToCollection(id: string, assetIds: string[]): void {
+    for (const a of ids.parse(assetIds)) this.db.run('INSERT OR IGNORE INTO collection_items(collectionId, assetId) VALUES(?,?)', id, a)
+  }
+  removeFromCollection(id: string, assetIds: string[]): void {
+    for (const a of ids.parse(assetIds)) this.db.run('DELETE FROM collection_items WHERE collectionId = ? AND assetId = ?', id, a)
+  }
+  removeCollection(id: string): void { this.db.run('DELETE FROM collections WHERE id = ?', id) }
 
   async import(projectId: string, paths: string[]): Promise<{ added: number; skipped: string[] }> {
     const project = this.projects.require(projectId)

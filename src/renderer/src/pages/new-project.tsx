@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Upload, X } from 'lucide-react'
-import { FORMATS, type FormatId, type ProjectInput } from '@shared/types'
+import { FORMATS, PROVIDER_LABEL, type FormatId, type ProjectInput, type Template } from '@shared/types'
 import { api, attempt, cx, useApp } from '../lib'
+import { MANUAL, preferredEditor } from '../editors'
 import { Button, Dialog, Field, IconButton, Input, Select, Textarea } from '../ui'
 import { droppedPaths, importPaths } from './actions'
 
 const STEPS = ['Format', 'Brief', 'Footage']
 
 export function NewProject() {
-  const { newProject: open, settings } = useApp()
+  const { newProject: open, settings, templateChoice } = useApp()
+  const editors = useApp((s) => s.editors) ?? []
+  const [templates, setTemplates] = useState<Template[]>([])
+  const [templateId, setTemplateId] = useState('')
+  const [editorId, setEditorId] = useState('')
   const [step, setStep] = useState(0)
   const [form, setForm] = useState<ProjectInput | null>(null)
   const [files, setFiles] = useState<string[]>([])
@@ -19,25 +24,38 @@ export function NewProject() {
     const format = FORMATS[settings.defaultFormat]
     setStep(0)
     setFiles([])
+    setTemplateId(templateChoice ?? '')
+    setEditorId(preferredEditor(editors, null, settings.defaultEditor))
+    void api('templates.list').then(setTemplates, () => setTemplates([]))
     setForm({
       name: '', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: settings.defaultFormat,
       width: format.width, height: format.height, fps: settings.defaultFps, duration: settings.defaultDuration, deadline: '', price: 0
     })
   }, [open])
 
+  // A template fixes the canvas, so its size and length replace the form's.
+  const template = templates.find((t) => t.id === templateId)
+  useEffect(() => {
+    if (template && form) setForm({ ...form, platform: template.platform, width: template.width, height: template.height, fps: template.fps, duration: template.duration })
+  }, [template?.id])
   if (!form) return null
   const set = (patch: Partial<ProjectInput>) => setForm({ ...form, ...patch })
-  const close = () => !busy && useApp.setState({ newProject: false })
+  const close = () => !busy && useApp.setState({ newProject: false, templateChoice: null })
   const valid = form.name.trim() && form.width > 0 && form.height > 0 && form.duration > 0
 
   const create = async () => {
     setBusy(true)
-    const project = await attempt(() => api('projects.create', form), 'Could not create the project')
+    const project = await attempt(() => api('projects.create', { ...form, ...(template ? { templateId: template.id } : {}) }), 'Could not create the project')
     if (project) {
+      if (editorId) localStorage.setItem(`editor:${project.id}`, editorId)
       await importPaths(project.id, files)
       await useApp.getState().loadProjects()
-      if (form.brief.trim()) sessionStorage.setItem(`draft:${project.id}`, 'Build the first cut of this video from the client brief in PROJECT_CONTEXT.md, using the imported assets where they fit.')
-      useApp.setState({ newProject: false })
+      if (template || form.brief.trim()) {
+        sessionStorage.setItem(`draft:${project.id}`, template
+          ? `This project starts from the template "${template.name}". Adapt it to the client brief in PROJECT_CONTEXT.md: replace its copy, colours and media with this client's, keep its structure and motion. Use the imported assets where they fit.`
+          : 'Build the first cut of this video from the client brief in PROJECT_CONTEXT.md, using the imported assets where they fit.')
+      }
+      useApp.setState({ newProject: false, templateChoice: null })
       useApp.getState().go('workspace', project.id)
     }
     setBusy(false)
@@ -60,17 +78,24 @@ export function NewProject() {
         {step === 0 && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Project name" className="col-span-2"><Input autoFocus value={form.name} maxLength={120} placeholder="Spring launch short" onChange={(e) => set({ name: e.target.value })} /></Field>
+            <Field label="Start from" hint={template ? `${template.width}×${template.height}, ${template.fps} fps, ${template.duration}s, from the template.` : undefined}>
+              <Select label="Start from" value={templateId} onChange={setTemplateId} options={[{ value: '', label: 'Blank HyperFrames project' }, ...templates.map((t) => ({ value: t.id, label: `Template: ${t.name}` }))]} />
+            </Field>
+            <Field label="Editor" hint="Who edits this video. You can switch at any time.">
+              <Select label="Editor" value={editorId} onChange={setEditorId}
+                options={[...editors.map((e) => ({ value: e.id, label: `${e.name} · ${PROVIDER_LABEL[e.provider]}${e.signedIn ? '' : ' (not signed in)'}` })), { value: MANUAL, label: 'Manual handoff' }]} />
+            </Field>
             <Field label="Client"><Input value={form.client} onChange={(e) => set({ client: e.target.value })} /></Field>
             <Field label="Project type"><Input value={form.type} placeholder="Talking head, product ad, explainer" onChange={(e) => set({ type: e.target.value })} /></Field>
             <Field label="Platform" className="col-span-2">
-              <Select label="Platform" value={form.platform}
+              <Select label="Platform" value={form.platform} disabled={!!template}
                 options={(Object.keys(FORMATS) as FormatId[]).map((id) => ({ value: id, label: id === 'custom' ? 'Custom size' : `${FORMATS[id].label} · ${FORMATS[id].width}×${FORMATS[id].height}` }))}
                 onChange={(platform) => set(platform === 'custom' ? { platform } : { platform, width: FORMATS[platform].width, height: FORMATS[platform].height })} />
             </Field>
-            <Field label="Width"><Input type="number" value={form.width} disabled={form.platform !== 'custom'} onChange={(e) => set({ width: Number(e.target.value) })} /></Field>
-            <Field label="Height"><Input type="number" value={form.height} disabled={form.platform !== 'custom'} onChange={(e) => set({ height: Number(e.target.value) })} /></Field>
-            <Field label="Frame rate"><Select label="Frame rate" value={String(form.fps)} options={[24, 25, 30, 50, 60].map((f) => ({ value: String(f), label: `${f} fps` }))} onChange={(v) => set({ fps: Number(v) })} /></Field>
-            <Field label="Target length (seconds)"><Input type="number" min={1} step="any" value={form.duration} onChange={(e) => set({ duration: Number(e.target.value) })} /></Field>
+            <Field label="Width"><Input type="number" value={form.width} disabled={!!template || form.platform !== 'custom'} onChange={(e) => set({ width: Number(e.target.value) })} /></Field>
+            <Field label="Height"><Input type="number" value={form.height} disabled={!!template || form.platform !== 'custom'} onChange={(e) => set({ height: Number(e.target.value) })} /></Field>
+            <Field label="Frame rate"><Select label="Frame rate" disabled={!!template} value={String(form.fps)} options={[24, 25, 30, 50, 60].map((f) => ({ value: String(f), label: `${f} fps` }))} onChange={(v) => set({ fps: Number(v) })} /></Field>
+            <Field label="Target length (seconds)"><Input type="number" min={1} step="any" value={form.duration} disabled={!!template} onChange={(e) => set({ duration: Number(e.target.value) })} /></Field>
           </div>
         )}
         {step === 1 && (

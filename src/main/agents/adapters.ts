@@ -154,10 +154,10 @@ export function claudeParser(emit: Emit): Parser {
 
 export function authHint(agent: 'claude' | 'codex', text: string): string | undefined {
   if (/not logged in|invalid api key|authentication|unauthori[sz]ed|401|\/login|oauth/i.test(text)) {
-    return agent === 'claude' ? 'Open a terminal, run "claude auth login", then retry.' : 'Open a terminal, run "codex login" and choose Sign in with ChatGPT, then retry.'
+    return 'Sign this editor in again in Settings › Editors (or, for this computer’s own sign-in, run "' + (agent === 'claude' ? 'claude auth login' : 'codex login') + '" in a terminal), then retry.'
   }
   if (/model.*(not supported|not found|not available)|model_not/i.test(text)) return 'Choose a different model in the agent selector.'
-  if (/rate limit|usage limit|quota/i.test(text)) return 'Your plan limit was reached. Wait for the reset, switch agent, or use manual handoff.'
+  if (/rate limit|usage limit|quota/i.test(text)) return 'This account reached its plan limit. Switch to another editor, wait for the reset, or use manual handoff.'
   return undefined
 }
 

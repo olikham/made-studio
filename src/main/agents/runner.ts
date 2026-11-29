@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import { z } from 'zod'
+import { QA_FORMAT, STORYBOARD_FORMAT } from '@shared/formats'
 import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSession, type RoleId, type StudioEvent, type Timeline } from '@shared/types'
 import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
@@ -14,11 +15,13 @@ import { childEnv, killTree, run } from '../proc'
 import type { Projects } from '../projects'
 import type { SettingsStore } from '../settings'
 import { authHint, claudeArgs, claudeParser, codexArgs, codexParser } from './adapters'
-import { claudeCommand, claudeStatus, codexCommand, codexStatus } from './detect'
+import { claudeCommand, codexCommand } from './detect'
+import type { Editors } from './editors'
 
 export const agentRequest = z.object({
   projectId: z.string().uuid(),
   agent: z.enum(['claude', 'codex', 'manual']),
+  editorId: z.string().uuid().nullable().default(null),
   model: z.string().max(80).regex(/^[\w.\-\[\]]*$/),
   effort: z.string().max(20).regex(/^[a-z]*$/),
   role: z.enum(Object.keys(ROLES) as [RoleId, ...RoleId[]]),
@@ -51,6 +54,8 @@ export function composePrompt(req: AgentRequest, line: Timeline | null): string 
   if (req.attachments.length) {
     parts.push(`Attached files (project-relative, open and look at them):\n${req.attachments.map((a) => `  - ${a}`).join('\n')}`)
   }
+  if (req.role === 'storyboard') parts.push(`Storyboard file format (studio/STORYBOARD.md). ${STORYBOARD_FORMAT}`)
+  if (req.role === 'qa') parts.push(QA_FORMAT)
   if (req.agent === 'codex') {
     parts.push('Your sandbox cannot start the headless browser or FFprobe: run `hyperframes lint` only. Made Studio runs `hyperframes check` after you finish and reports any errors.')
   }
@@ -58,14 +63,20 @@ export function composePrompt(req: AgentRequest, line: Timeline | null): string 
   return parts.join('\n\n')
 }
 
-interface Running { sessionId: string; child: ChildProcess | null; cancelled: boolean; done: Promise<void> }
+interface Running { sessionId: string; editorId: string | null; child: ChildProcess | null; cancelled: boolean; done: Promise<void> }
 
 export class AgentRunner {
   private running = new Map<string, Running>()
   constructor(
     private db: Database, private projects: Projects, private assets: Assets, private checkpoints: Checkpoints,
-    private settings: SettingsStore, private locks: Locks, private send: (event: StudioEvent) => void
+    private settings: SettingsStore, private locks: Locks, private send: (event: StudioEvent) => void,
+    private editors: () => Editors
   ) {}
+
+  /** Project id to the editor working on it now. */
+  working(): Map<string, string> {
+    return new Map([...this.running.entries()].filter(([, r]) => r.editorId).map(([projectId, r]) => [projectId, r.editorId!]))
+  }
 
   recover(): void {
     for (const row of this.db.all<{ id: string }>("SELECT id FROM sessions WHERE status = 'running'")) {
@@ -98,7 +109,7 @@ export class AgentRunner {
     writeContext({
       project, timeline: line, assets: this.assets.list(projectId),
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
-        'SELECT agent, role, prompt, status FROM sessions WHERE projectId = ? ORDER BY startedAt DESC LIMIT 15', projectId).reverse(),
+        'SELECT COALESCE(e.name, s.agent) AS agent, s.role, s.prompt, s.status FROM sessions s LEFT JOIN editors e ON e.id = s.editorId WHERE s.projectId = ? ORDER BY s.startedAt DESC LIMIT 15', projectId).reverse(),
       version: await this.checkpoints.head(projectId, project.dir)
     })
     return line
@@ -115,7 +126,9 @@ export class AgentRunner {
   async start(raw: AgentRequest): Promise<{ sessionId: string }> {
     const req = agentRequest.parse(raw)
     if (req.agent === 'manual') throw new Error('Manual handoff does not run inside Made Studio.')
-    const agent = req.agent
+    if (!req.editorId) throw new Error('Choose an editor first.')
+    const editor = this.editors().resolve(req.editorId).editor
+    const agent = editor.provider
     const project = this.projects.require(req.projectId)
     const settings = this.settings.get()
     if (!settings.consent[agent]) throw new Error(`Allow project content to be sent to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'} before using ${agent}.`)
@@ -124,17 +137,18 @@ export class AgentRunner {
     const release = this.locks.acquire(project.id, 'agent')
     const sessionId = randomUUID()
     const started = Date.now()
-    const entry: Running = { sessionId, child: null, cancelled: false, done: Promise.resolve() }
+    const entry: Running = { sessionId, editorId: editor.id, child: null, cancelled: false, done: Promise.resolve() }
     this.running.set(project.id, entry)
     this.db.run(
-      'INSERT INTO sessions(id,projectId,agent,model,effort,role,prompt,status,startedAt) VALUES(?,?,?,?,?,?,?,?,?)',
-      sessionId, project.id, agent, req.model, req.effort, req.role, req.text, 'running', new Date().toISOString())
+      'INSERT INTO sessions(id,projectId,agent,editorId,model,effort,role,prompt,status,startedAt) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      sessionId, project.id, agent, editor.id, req.model, req.effort, req.role, req.text, 'running', new Date().toISOString())
+    this.send({ type: 'editors-changed' })
     const emit = (event: AgentEvent, live = false) => {
       if (!live) this.store(sessionId, event)
       this.send({ type: 'agent', projectId: project.id, sessionId, event })
     }
     emit({ t: 'user', text: req.text, time: req.time, range: req.range, attachments: req.attachments, role: req.role })
-    entry.done = this.execute(req, agent, project.dir, entry, emit, started)
+    entry.done = this.execute({ ...req, agent }, agent, project.dir, entry, emit, started)
       .catch((error: Error) => {
         log('error', 'agent run', error)
         emit({ t: 'error', text: error.message, hint: authHint(agent, error.message) })
@@ -145,6 +159,7 @@ export class AgentRunner {
         release()
         this.projects.touch(project.id)
         this.send({ type: 'project-changed', projectId: project.id })
+        this.send({ type: 'editors-changed' })
       })
     return { sessionId }
   }
@@ -157,9 +172,10 @@ export class AgentRunner {
 
   private async execute(req: AgentRequest, agent: 'claude' | 'codex', dir: string, entry: Running, emit: (e: AgentEvent, live?: boolean) => void, started: number) {
     const settings = this.settings.get()
-    emit({ t: 'status', text: 'Checking sign-in' })
-    const auth = agent === 'claude' ? await claudeStatus(settings) : await codexStatus(settings)
-    if (!auth.ok) throw new Error(`${agent === 'claude' ? 'Claude' : 'Codex'} authentication: ${auth.detail}`)
+    const { editor, env: home } = this.editors().resolve(entry.editorId!)
+    emit({ t: 'status', text: `Checking ${editor.name}’s sign-in` })
+    const auth = await this.editors().signIn(editor, true)
+    if (!auth.ok) throw new Error(`${editor.name} is not ready: ${auth.detail}. Sign it in from Settings › Editors.`)
 
     emit({ t: 'status', text: 'Saving a checkpoint and updating project context' })
     const line = await this.refreshContext(req.projectId)
@@ -168,7 +184,10 @@ export class AgentRunner {
     if (entry.cancelled) return this.finish(entry.sessionId, 'cancelled', started, emit)
 
     const previous = req.resume
-      ? this.db.get<{ nativeId: string }>('SELECT nativeId FROM sessions WHERE projectId = ? AND agent = ? AND nativeId IS NOT NULL ORDER BY startedAt DESC LIMIT 1', req.projectId, agent)?.nativeId ?? null
+      // A conversation lives in one account's sign-in folder, so only that editor can continue it.
+      ? this.db.get<{ nativeId: string }>(
+          'SELECT nativeId FROM sessions WHERE projectId = ? AND agent = ? AND (editorId = ? OR (editorId IS NULL AND ?)) AND nativeId IS NOT NULL AND id != ? ORDER BY startedAt DESC LIMIT 1',
+          req.projectId, agent, editor.id, editor.managed ? 0 : 1, entry.sessionId)?.nativeId ?? null
       : null
     const command = agent === 'claude' ? claudeCommand(settings)! : codexCommand(settings)!
     const parser = agent === 'claude' ? claudeParser(emit) : codexParser(emit)
@@ -181,7 +200,7 @@ export class AgentRunner {
         })
 
     const result = await run(command.file, [...command.prefix, ...args], {
-      cwd: dir, env: childEnv(), input: composePrompt(req, line), timeoutMs: 45 * 60_000,
+      cwd: dir, env: childEnv(home), input: composePrompt(req, line), timeoutMs: 45 * 60_000,
       onSpawn: (child) => { entry.child = child; if (entry.cancelled) killTree(child) },
       onLine: (text, stream) => {
         if (stream === 'stderr') { if (/error|fail|warn/i.test(text)) emit({ t: 'log', text: text.slice(0, 600) }); return }
@@ -197,7 +216,7 @@ export class AgentRunner {
       emit({ t: 'error', text, hint: authHint(agent, text) })
     }
 
-    const after = await this.checkpoints.save(req.projectId, dir, `${agent === 'claude' ? 'Claude' : 'Codex'}${status === 'completed' ? '' : ` (${status})`}: ${req.text}`)
+    const after = await this.checkpoints.save(req.projectId, dir, `${editor.name}${status === 'completed' ? '' : ` (${status})`}: ${req.text}`)
     this.db.run('UPDATE sessions SET afterSha = ? WHERE id = ?', after, entry.sessionId)
     const files = (await this.checkpoints.changes(req.projectId, dir, before, after)).filter((f) => f.path !== 'PROJECT_CONTEXT.md')
     emit({ t: 'files', files, before, after })

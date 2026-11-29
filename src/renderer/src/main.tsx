@@ -15,6 +15,8 @@ import { Renders } from './pages/renders'
 import { SettingsPage } from './pages/settings'
 import { Unavailable } from './pages/unavailable'
 import { Workspace } from './workspace'
+import { EditorsDialog } from './editors'
+import { Templates } from './pages/templates'
 
 class Boundary extends Component<{ children: ReactNode; page: string }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -41,9 +43,11 @@ function App() {
     void app.loadProjects()
     void app.loadRenders()
     void app.loadAgents()
+    void app.loadEditors()
     return window.studio.onEvent((event) => {
       if (event.type === 'render') useApp.getState().upsertRender(event.job)
       if (event.type === 'project-changed') void useApp.getState().loadProjects()
+      if (event.type === 'editors-changed') void useApp.getState().loadEditors()
     })
   }, [])
 
@@ -84,12 +88,14 @@ function App() {
             {page === 'assets' && <AssetsPage />}
             {page === 'renders' && <Renders />}
             {page === 'settings' && <SettingsPage />}
-            {(['templates', 'clients', 'opportunities', 'outreach', 'portfolio', 'finances'] as const).map((p) => page === p && <Unavailable key={p} page={p} />)}
+            {page === 'templates' && <Templates />}
+            {(['clients', 'opportunities', 'outreach', 'portfolio', 'finances'] as const).map((p) => page === p && <Unavailable key={p} page={p} />)}
           </Boundary>
         </main>
       </div>
       <CommandMenu />
       <NewProject />
+      <EditorsDialog />
     </div>
   )
 }

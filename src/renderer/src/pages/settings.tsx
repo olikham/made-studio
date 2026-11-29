@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, CircleX, FolderOpen, RotateCcw } from 'lucide-react'
-import { FORMATS, type FormatId, type HealthCheck, type Settings } from '@shared/types'
+import { FORMATS, PROVIDER_LABEL, type FormatId, type HealthCheck, type Settings } from '@shared/types'
 import { api, attempt, cx, useApp } from '../lib'
+import { EditorsManager, MANUAL } from '../editors'
 import { Button, Field, Input, Page, Segmented, Select, Switch } from '../ui'
 
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -53,8 +54,7 @@ export function SettingsPage() {
   const [info, setInfo] = useState<{ version: string; hyperframes: string; electron: string; dataDir: string } | null>(null)
   useEffect(() => { void api('app.info').then(setInfo) }, [])
   const s = settings!
-  const models = (id: 'claude' | 'codex') => agents.find((a) => a.id === id)?.models ?? []
-  const efforts = ['low', 'medium', 'high', 'xhigh', 'max'].map((v) => ({ value: v, label: v }))
+  const editors = useApp((st) => st.editors)
 
   return (
     <Page title="Settings">
@@ -67,22 +67,24 @@ export function SettingsPage() {
       <Group title="Folders">
         <Saved name="projectsRoot" label="Projects folder" folder hint="New projects are created here. Existing projects stay where they are." />
         <Saved name="exportsDir" label="Export folder" folder hint="Delivery folders are created here." />
+        <Saved name="libraryDir" label="Asset library folder" folder hint="Your own stock music, sound effects, logos and footage. Browse and import it from Assets › Library folder." />
         <Switch checked={s.linkLargeMedia} onChange={(linkLargeMedia) => saveSettings({ linkLargeMedia })} label="Hard-link large media instead of copying" hint="Files over 200 MB on the same drive take no extra space, but editing the original also changes the project copy." />
       </Group>
-      <Group title="Agents">
-        <Field label="Default agent"><Select label="Default agent" value={s.defaultAgent} onChange={(defaultAgent) => saveSettings({ defaultAgent })} options={[{ value: 'claude', label: 'Claude' }, { value: 'codex', label: 'Codex' }, { value: 'manual', label: 'Manual handoff' }]} /></Field>
+      <Group title="Editors">
+        <p className="text-xs text-fg-3">An editor is one Claude or ChatGPT account. Add one per account; each keeps its own sign-in, so several accounts are signed in at once and can edit different projects at the same time. You choose the editor when you start an edit.</p>
+        <EditorsManager />
+        <Field label="Default editor for new videos">
+          <Select label="Default editor" value={s.defaultEditor || (editors?.[0]?.id ?? MANUAL)} onChange={(defaultEditor) => saveSettings({ defaultEditor })}
+            options={[...(editors ?? []).map((e) => ({ value: e.id, label: `${e.name} · ${PROVIDER_LABEL[e.provider]}` })), { value: MANUAL, label: 'Manual handoff' }]} />
+        </Field>
+      </Group>
+      <Group title="Agent tools">
         {agents.filter((a) => a.id !== 'manual').map((a) => (
           <p key={a.id} className="text-xs text-fg-3"><span className="text-fg">{a.label}:</span> <span className={a.available ? 'text-ok' : 'text-warn'}>{a.detail}</span></p>
         ))}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Claude model"><Select label="Claude model" value={s.claudeModel} onChange={(claudeModel) => saveSettings({ claudeModel })} options={models('claude').map((m) => ({ value: m.id, label: m.label }))} /></Field>
-          <Field label="Claude effort"><Select label="Claude effort" value={s.claudeEffort} onChange={(claudeEffort) => saveSettings({ claudeEffort })} options={efforts} /></Field>
-          <Field label="Codex model" hint="Unset: the first model Codex lists."><Select label="Codex model" value={s.codexModel} onChange={(codexModel) => saveSettings({ codexModel })} options={[{ value: '', label: 'First listed model' }, ...models('codex').map((m) => ({ value: m.id, label: m.label }))]} /></Field>
-          <Field label="Codex reasoning"><Select label="Codex reasoning" value={s.codexEffort} onChange={(codexEffort) => saveSettings({ codexEffort })} options={efforts} /></Field>
-        </div>
         <Saved name="claudePath" label="Claude Code path" hint="Leave empty to find it on PATH." />
         <Saved name="codexPath" label="Codex path" hint="Leave empty to find it automatically." />
-        <p className="text-xs text-fg-3">API keys are never used or stored. Agents run through your Claude and ChatGPT sign-ins.</p>
+        <p className="text-xs text-fg-3">API keys are never used or stored. Editors run the official Claude Code and Codex tools with their own plan sign-ins; Made Studio never sees passwords or tokens.</p>
         <Switch checked={s.consent.claude} onChange={(claude) => saveSettings({ consent: { ...s.consent, claude } })} label="Allow project content to be sent to Anthropic" />
         <Switch checked={s.consent.codex} onChange={(codex) => saveSettings({ consent: { ...s.consent, codex } })} label="Allow project content to be sent to OpenAI" />
       </Group>

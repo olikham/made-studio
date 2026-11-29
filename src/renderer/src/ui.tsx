@@ -75,11 +75,14 @@ export const Textarea = ({ className, ...props }: ComponentProps<'textarea'>) =>
 
 export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
   return (
-    <label className={cx('flex min-w-0 flex-col gap-1', className)}>
-      <span className="text-xs font-medium text-fg-2">{label}</span>
-      {children}
+    <div className={cx('flex min-w-0 flex-col gap-1', className)}>
+      {/* The hint sits outside the label so the control's accessible name is just the label. */}
+      <label className="flex min-w-0 flex-col gap-1">
+        <span className="text-xs font-medium text-fg-2">{label}</span>
+        {children}
+      </label>
       {hint && <span className="text-2xs text-fg-3">{hint}</span>}
-    </label>
+    </div>
   )
 }
 

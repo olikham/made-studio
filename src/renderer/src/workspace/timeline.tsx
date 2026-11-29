@@ -3,6 +3,8 @@ import { AudioLines, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Pause, P
 import type { Project, TimelineClip } from '@shared/types'
 import { ago, api, attempt, cx, timecode } from '../lib'
 import { Button, ContextMenu, Dialog, Empty, IconButton, Segmented, Select, Spinner, Tip } from '../ui'
+import { Storyboard } from './storyboard'
+import { QaPanel } from './qa'
 import { addMarker, player, seek, setRate, step, toggle, useWork } from './store'
 
 const COLOR: Record<string, string> = { graphics: 'var(--track-graphics)', video: 'var(--track-video)', audio: 'var(--track-audio)', captions: 'var(--track-captions)' }
@@ -183,13 +185,17 @@ function Revisions() {
   )
 }
 
+type DockTab = 'timeline' | 'storyboard' | 'qa' | 'history'
+
 export function Dock({ project }: { project: Project }) {
   const { time, duration, playing, ready, rate, loop, range } = useWork()
-  const [tab, setTab] = useState<'timeline' | 'history'>('timeline')
+  const [tab, setTab] = useState<DockTab>((localStorage.getItem('dock-tab') as DockTab) || 'timeline')
+  useEffect(() => { const on = (e: Event) => setTab((e as CustomEvent<DockTab>).detail); window.addEventListener('studio:dock', on); return () => window.removeEventListener('studio:dock', on) }, [])
+  useEffect(() => localStorage.setItem('dock-tab', tab), [tab])
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
       <div className="@container flex h-10 shrink-0 items-center gap-2 border-b border-line px-2">
-        <Segmented label="Bottom panel" value={tab} onChange={setTab} options={[{ value: 'timeline', label: 'Timeline' }, { value: 'history', label: 'Revisions' }]} />
+        <Segmented label="Bottom panel" value={tab} onChange={setTab} options={[{ value: 'timeline', label: 'Timeline' }, { value: 'storyboard', label: 'Storyboard' }, { value: 'qa', label: 'QA' }, { value: 'history', label: 'Revisions' }]} />
         <div className="flex flex-1 items-center justify-center gap-1">
           <IconButton label="Go to start" keys="Home" icon={SkipBack} disabled={!ready} onClick={() => seek(0)} />
           <IconButton label="Previous frame" keys="←" icon={ChevronLeft} disabled={!ready} onClick={() => step(-1)} />
@@ -208,7 +214,7 @@ export function Dock({ project }: { project: Project }) {
         <IconButton label="Add marker" keys="M" icon={BookmarkPlus} disabled={!ready} onClick={() => void addMarker()} />
         <IconButton label="Revision history" icon={History} active={tab === 'history'} onClick={() => setTab(tab === 'history' ? 'timeline' : 'history')} />
       </div>
-      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks /> : <Revisions />}</div>
+      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks /> : tab === 'storyboard' ? <Storyboard project={project} /> : tab === 'qa' ? <QaPanel project={project} /> : <Revisions />}</div>
     </div>
   )
 }

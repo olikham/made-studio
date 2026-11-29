@@ -99,7 +99,8 @@ export class Projects {
     }
   }
 
-  async create(raw: ProjectInput): Promise<Project> {
+  /** `template` copies a saved template's files over the new project before the first checkpoint. */
+  async create(raw: ProjectInput, template?: (dir: string) => Promise<void>): Promise<Project> {
     const input = projectInput.parse(raw)
     const root = this.settings.get().projectsRoot
     mkdirSync(root, { recursive: true })
@@ -116,11 +117,12 @@ export class Projects {
     }
     copyFileSync(gsapFile, join(dir, 'assets', 'vendor', 'gsap.min.js'))
     writeFileSync(index, adaptStarter(readFileSync(index, 'utf8'), input))
+    if (template) await template(dir)
     writeFileSync(join(dir, 'CLAUDE.md'), AGENT_INSTRUCTIONS)
     writeFileSync(join(dir, 'AGENTS.md'), AGENT_INSTRUCTIONS)
     await this.equip(dir)
     const project = this.insert(dir, input, 'brief')
-    await this.checkpoints.save(project.id, dir, 'Project created')
+    await this.checkpoints.save(project.id, dir, template ? 'Project created from a template' : 'Project created')
     return project
   }
 

@@ -16,7 +16,11 @@ export const dirs = {
   frames: join(dataDir, 'cache', 'frames'),
   bin: join(dataDir, 'bin'),
   backups: join(dataDir, 'backups'),
-  chromium: join(dataDir, 'chromium')
+  chromium: join(dataDir, 'chromium'),
+  /** One sign-in folder per editor (CLAUDE_CONFIG_DIR / CODEX_HOME). */
+  editors: join(dataDir, 'editors'),
+  templates: join(dataDir, 'library', 'templates'),
+  components: join(dataDir, 'library', 'components')
 }
 for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
 app.setPath('userData', dirs.chromium)
@@ -43,4 +47,8 @@ export function writeShims(node: string): void {
   writeFileSync(join(dirs.bin, 'hyperframes.cmd'), `@echo off\r\n"${node}" "${hyperframesCli}" %*\r\n`)
   const posix = (p: string) => p.replaceAll('\\', '/')
   writeFileSync(join(dirs.bin, 'hyperframes'), `#!/bin/sh\nexec "${posix(node)}" "${posix(hyperframesCli)}" "$@"\n`, { mode: 0o755 })
+  // Claude Code hands its sign-in link to $BROWSER. This writes the link to a file so Made Studio can
+  // open it in a private window rather than the default browser: each editor can be a different account.
+  writeFileSync(signInOpener, '@echo off\r\n>"%MS_SIGNIN_URL_FILE%" echo %*\r\n')
 }
+export const signInOpener = join(dirs.bin, 'signin-opener.cmd')

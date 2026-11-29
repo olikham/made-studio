@@ -1,0 +1,269 @@
+import { randomUUID } from 'node:crypto'
+import type { ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { ROLES, type Editor, type EditorInput, type Provider, type RoleId, type SignInState, type StudioEvent } from '@shared/types'
+import type { Database } from '../db'
+import { dirs, log, signInOpener } from '../env'
+import { isInside } from '../paths'
+import { childEnv, killTree, run } from '../proc'
+import type { SettingsStore } from '../settings'
+import { claudeCommand, claudeStatus, codexCommand, codexStatus, type Home, type SignIn } from './detect'
+
+interface Row { id: string; provider: Provider; name: string; managed: number; model: string; effort: string; role: RoleId; createdAt: string }
+
+const identifier = z.string().max(80).regex(/^[\w.\-\[\]]*$/)
+export const editorInput = z.object({
+  provider: z.enum(['claude', 'codex']),
+  name: z.string().trim().min(1, 'Name the editor').max(60),
+  managed: z.boolean(),
+  model: identifier.optional(),
+  effort: identifier.optional(),
+  role: z.enum(Object.keys(ROLES) as [RoleId, ...RoleId[]]).optional()
+})
+const editorPatch = editorInput.pick({ name: true, model: true, effort: true, role: true }).partial()
+
+/** Pure: the environment that points a CLI at an editor's own sign-in folder. */
+export function homeEnv(provider: Provider, home: string | null): Home {
+  if (!home) return {}
+  return provider === 'claude' ? { CLAUDE_CONFIG_DIR: home } : { CODEX_HOME: home }
+}
+
+/** Pure: the sign-in link Claude Code handed to the opener, if it is one we are willing to open. */
+export function readSignInUrl(raw: string): string | null {
+  const text = raw.trim().replace(/^"+|"+$/g, '').trim()
+  try {
+    const url = new URL(text)
+    const trusted = url.protocol === 'https:' && /(^|\.)(claude\.com|claude\.ai|anthropic\.com)$/.test(url.hostname)
+    return trusted ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+const ANSI = new RegExp(String.raw`\u001b\[[0-9;]*m`, 'g')
+/** Pure: pull the link and one-time code out of `codex login --device-auth` output. */
+export function readDeviceCode(output: string): { url: string; code: string } | null {
+  const text = output.replace(ANSI, '')
+  const url = /https:\/\/auth\.openai\.com\/\S+/.exec(text)?.[0]
+  const code = /^\s*([A-Z0-9]{4}-[A-Z0-9]{4,8})\s*$/m.exec(text)?.[1]
+  return url && code ? { url, code } : null
+}
+
+interface Attempt { child: ChildProcess | null; window: Electron.BrowserWindow | null; url: string | null; external: boolean; done: boolean; urlFile: string | null }
+
+export class Editors {
+  private status = new Map<string, { at: number; value: SignIn }>()
+  private attempts = new Map<string, Attempt>()
+
+  constructor(
+    private db: Database, private settings: SettingsStore, private send: (event: StudioEvent) => void,
+    private working: () => Map<string, string>
+  ) {}
+
+  /** The first run gets one editor per installed CLI, using this computer's existing sign-ins. */
+  seed(): void {
+    if (this.db.get('SELECT 1 FROM editors')) return
+    const s = this.settings.get()
+    const now = new Date().toISOString()
+    const add = (provider: Provider, name: string, model: string, effort: string) =>
+      this.db.run('INSERT INTO editors(id,provider,name,managed,model,effort,role,createdAt) VALUES(?,?,?,?,?,?,?,?)', randomUUID(), provider, name, 0, model, effort, 'editor', now)
+    if (claudeCommand(s)) add('claude', 'Claude', s.claudeModel, s.claudeEffort)
+    if (codexCommand(s)) add('codex', 'ChatGPT', s.codexModel, s.codexEffort)
+  }
+
+  private rows(): Row[] { return this.db.all<Row>('SELECT * FROM editors ORDER BY createdAt') }
+
+  private row(id: string): Row {
+    const row = this.db.get<Row>('SELECT * FROM editors WHERE id = ?', id)
+    if (!row) throw new Error('That editor no longer exists.')
+    return row
+  }
+
+  home(row: Row): string | null { return row.managed ? join(dirs.editors, row.id) : null }
+
+  /** The editor record plus the environment its CLI must run with. */
+  resolve(id: string): { editor: Row; env: Home } {
+    const editor = this.row(id)
+    const home = this.home(editor)
+    if (home) mkdirSync(home, { recursive: true })
+    return { editor, env: homeEnv(editor.provider, home) }
+  }
+
+  async signIn(row: Row, fresh = false): Promise<SignIn> {
+    const cached = this.status.get(row.id)
+    if (!fresh && cached && Date.now() - cached.at < 30_000) return cached.value
+    const { env } = this.resolve(row.id)
+    const settings = this.settings.get()
+    const value = row.provider === 'claude' ? await claudeStatus(settings, env) : await codexStatus(settings, env)
+    this.status.set(row.id, { at: Date.now(), value })
+    return value
+  }
+
+  private async toEditor(row: Row, fresh = false): Promise<Editor> {
+    const status = await this.signIn(row, fresh)
+    const working = [...this.working().entries()].filter(([, editorId]) => editorId === row.id).map(([projectId]) => projectId)
+    return {
+      id: row.id, provider: row.provider, name: row.name, managed: !!row.managed, model: row.model, effort: row.effort, role: row.role,
+      createdAt: row.createdAt, signedIn: status.ok, detail: status.detail, account: status.account, working
+    }
+  }
+
+  list(fresh = false): Promise<Editor[]> { return Promise.all(this.rows().map((r) => this.toEditor(r, fresh))) }
+  get(id: string): Promise<Editor> { return this.toEditor(this.row(id)) }
+
+  async create(raw: EditorInput): Promise<Editor> {
+    const input = editorInput.parse(raw)
+    if (!input.managed && this.rows().some((r) => r.provider === input.provider && !r.managed)) {
+      throw new Error(`An editor already uses this computer's ${input.provider === 'claude' ? 'Claude Code' : 'Codex'} sign-in.`)
+    }
+    const s = this.settings.get()
+    const id = randomUUID()
+    this.db.run('INSERT INTO editors(id,provider,name,managed,model,effort,role,createdAt) VALUES(?,?,?,?,?,?,?,?)',
+      id, input.provider, input.name, input.managed ? 1 : 0,
+      input.model ?? (input.provider === 'claude' ? s.claudeModel : s.codexModel),
+      input.effort ?? (input.provider === 'claude' ? s.claudeEffort : s.codexEffort),
+      input.role ?? 'editor', new Date().toISOString())
+    this.send({ type: 'editors-changed' })
+    return this.get(id)
+  }
+
+  async update(id: string, raw: Partial<Pick<Editor, 'name' | 'model' | 'effort' | 'role'>>): Promise<Editor> {
+    const patch = editorPatch.parse(raw)
+    this.row(id)
+    for (const [key, value] of Object.entries(patch)) {
+      if (value !== undefined) this.db.run(`UPDATE editors SET ${key} = ? WHERE id = ?`, value, id)
+    }
+    this.send({ type: 'editors-changed' })
+    return this.get(id)
+  }
+
+  async remove(id: string): Promise<void> {
+    const row = this.row(id)
+    if ([...this.working().values()].includes(id)) throw new Error('This editor is working on a project. Stop it first.')
+    this.cancel(id)
+    const home = this.home(row)
+    if (home) {
+      await this.signOut(id).catch(() => {})
+      // Only ever delete inside Made Studio's own editors folder.
+      if (isInside(dirs.editors, home) && home !== dirs.editors && existsSync(home)) rmSync(home, { recursive: true, force: true })
+    }
+    this.db.run('DELETE FROM editors WHERE id = ?', id)
+    this.status.delete(id)
+    this.send({ type: 'editors-changed' })
+  }
+
+  async signOut(id: string): Promise<void> {
+    const row = this.row(id)
+    if (!row.managed) throw new Error('This editor uses this computer’s own sign-in. Sign out in a terminal if you need to.')
+    const { env } = this.resolve(id)
+    const s = this.settings.get()
+    const command = row.provider === 'claude' ? claudeCommand(s) : codexCommand(s)
+    if (!command) throw new Error('The command-line tool is not installed.')
+    await run(command.file, [...command.prefix, ...(row.provider === 'claude' ? ['auth', 'logout'] : ['logout'])], { env: childEnv(env), timeoutMs: 30_000 })
+    this.status.delete(id)
+    this.send({ type: 'editors-changed' })
+  }
+
+  private emit(editorId: string, state: SignInState) { this.send({ type: 'signin', editorId, state }) }
+
+  /** Start the official CLI sign-in for one editor, shown in a private window with its own cookies. */
+  async startSignIn(id: string, openWindow: (url: string, title: string, onClosed: () => void) => Electron.BrowserWindow): Promise<void> {
+    const row = this.row(id)
+    if (!row.managed) throw new Error('This editor uses this computer’s own sign-in. Run "claude auth login" or "codex login" in a terminal to change it.')
+    if (this.attempts.has(id)) this.cancel(id)
+    const { env } = this.resolve(id)
+    const s = this.settings.get()
+    const command = row.provider === 'claude' ? claudeCommand(s) : codexCommand(s)
+    if (!command) throw new Error('The command-line tool is not installed.')
+    const attempt: Attempt = { child: null, window: null, url: null, external: false, done: false, urlFile: null }
+    this.attempts.set(id, attempt)
+    this.emit(id, { stage: 'starting' })
+    const title = `Sign in · ${row.name}`
+    const show = (url: string) => {
+      attempt.url = url
+      if (attempt.done || attempt.external) return
+      attempt.window = openWindow(url, title, () => {
+        attempt.window = null
+        // Closing the window abandons the sign-in, unless it moved to the default browser.
+        if (!attempt.done && !attempt.external) this.cancel(id)
+      })
+    }
+
+    let args: string[]
+    let extra: Home = env
+    let output = ''
+    let poll: NodeJS.Timeout | null = null
+    if (row.provider === 'claude') {
+      attempt.urlFile = join(dirs.temp, `signin-${id}.txt`)
+      rmSync(attempt.urlFile, { force: true })
+      extra = { ...env, BROWSER: signInOpener, MS_SIGNIN_URL_FILE: attempt.urlFile }
+      args = ['auth', 'login', '--claudeai']
+      poll = setInterval(() => {
+        if (!attempt.urlFile || !existsSync(attempt.urlFile)) return
+        const url = readSignInUrl(readFileSync(attempt.urlFile, 'utf8'))
+        rmSync(attempt.urlFile, { force: true })
+        if (!url) return
+        if (poll) clearInterval(poll)
+        this.emit(id, { stage: 'window', url })
+        show(url)
+      }, 250)
+    } else {
+      args = [...command.prefix, 'login', '--device-auth']
+    }
+
+    run(command.file, args, {
+      env: childEnv(extra), timeoutMs: 15 * 60_000,
+      onSpawn: (child) => { attempt.child = child },
+      onLine: (line) => {
+        if (row.provider !== 'codex' || attempt.url) return
+        output += `${line}\n`
+        const device = readDeviceCode(output)
+        if (device) { this.emit(id, { stage: 'code', ...device }); show(device.url) }
+      }
+    }).then(async (result) => {
+      if (poll) clearInterval(poll)
+      if (attempt.done) return
+      attempt.done = true
+      attempt.window?.close()
+      this.attempts.delete(id)
+      if (attempt.urlFile) rmSync(attempt.urlFile, { force: true })
+      const status = await this.signIn(row, true)
+      if (result.code === 0 && status.ok) this.emit(id, { stage: 'done', account: status.account })
+      else {
+        const text = `${result.stderr}\n${result.stdout}`.replace(ANSI, '').trim().split('\n').filter(Boolean).slice(-3).join(' ')
+        this.emit(id, { stage: 'failed', error: result.timedOut ? 'Sign-in timed out after 15 minutes.' : status.ok ? status.detail : text.slice(0, 400) || 'Sign-in did not finish.' })
+      }
+      this.send({ type: 'editors-changed' })
+    }, (error: Error) => {
+      if (poll) clearInterval(poll)
+      log('error', 'sign-in', error)
+      attempt.done = true
+      this.attempts.delete(id)
+      this.emit(id, { stage: 'failed', error: error.message })
+    })
+  }
+
+  /** Continue a sign-in in the default browser instead (for providers that block embedded windows). */
+  external(id: string, open: (url: string) => void): void {
+    const attempt = this.attempts.get(id)
+    if (!attempt?.url) throw new Error('The sign-in link is not ready yet.')
+    attempt.external = true
+    attempt.window?.close()
+    open(attempt.url)
+  }
+
+  cancel(id: string): void {
+    const attempt = this.attempts.get(id)
+    if (!attempt) return
+    attempt.done = true
+    this.attempts.delete(id)
+    if (attempt.child) killTree(attempt.child)
+    attempt.window?.close()
+    if (attempt.urlFile) rmSync(attempt.urlFile, { force: true })
+    this.emit(id, { stage: 'cancelled' })
+  }
+
+  cancelAll(): void { for (const id of [...this.attempts.keys()]) this.cancel(id) }
+}

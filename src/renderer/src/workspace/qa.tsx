@@ -1,0 +1,115 @@
+/** QA: automatic checks, timestamped issues (studio/QA.md), a manual checklist and internal sign-off. */
+import { useCallback, useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { BadgeCheck, CircleAlert, CircleCheck, CircleDashed, CircleX, Clock, Film, Plus, ShieldCheck, Sparkles, Wrench } from 'lucide-react'
+import type { Project, QaState } from '@shared/types'
+import { qaBlockers } from '@shared/formats'
+import { ago, api, attempt, cx, timecode } from '../lib'
+import { Button, IconButton, Input, Segmented, Spinner } from '../ui'
+import { now, seek, useWork } from './store'
+
+const role = (r: string) => { localStorage.setItem('role', r); window.dispatchEvent(new CustomEvent('studio:role', { detail: r })) }
+
+function Row({ ok, warn, label, detail, action }: { ok: boolean | null; warn?: boolean; label: string; detail: string; action?: React.ReactNode }) {
+  const Icon = ok === null ? CircleDashed : ok ? (warn ? CircleAlert : CircleCheck) : CircleX
+  return (
+    <li className="flex items-center gap-2 border-b border-line py-1.5">
+      <Icon size={14} aria-label={ok === null ? 'not run' : ok ? (warn ? 'warning' : 'passed') : 'failed'} className={cx('shrink-0', ok === null ? 'text-fg-4' : ok ? (warn ? 'text-warn' : 'text-ok') : 'text-bad')} />
+      <span className="min-w-0 flex-1"><span className="block text-xs">{label}</span><span className="block truncate text-2xs text-fg-3">{detail}</span></span>
+      {action}
+    </li>
+  )
+}
+
+export function QaPanel({ project }: { project: Project }) {
+  const version = useWork((w) => w.version)
+  const checking = useWork((w) => w.checking)
+  const validation = useWork((w) => w.validation)
+  const busy = useWork((w) => w.busy)
+  const [qa, setQa] = useState<QaState | null>(null)
+  const [text, setText] = useState('')
+  const [stamp, setStamp] = useState(true)
+  const load = useCallback(async () => setQa((await attempt(() => api('qa.get', { projectId: project.id }), 'Could not read QA')) ?? null), [project.id])
+  useEffect(() => { void load() }, [load, version, validation])
+  if (!qa) return <Spinner label="Reading QA" />
+
+  const open = qa.issues.filter((i) => !i.done)
+  const blockers = qaBlockers(qa)
+  const call = async (work: () => Promise<QaState>, failure: string) => { const next = await attempt(work, failure); if (next) setQa(next) }
+  const add = () => {
+    if (!text.trim()) return
+    void call(() => api('qa.addIssue', { projectId: project.id, text, time: stamp ? Math.round(now() * 1000) / 1000 : null }), 'Issue not added').then(() => setText(''))
+  }
+
+  return (
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] divide-x divide-line" data-testid="qa-panel">
+      <section aria-label="Automatic checks" className="flex min-h-0 flex-col overflow-auto p-2">
+        <h3 className="label mb-1">Automatic</h3>
+        <ul>
+          <Row ok={qa.validation ? qa.validation.ok : null} warn={!!qa.validation?.warnings} label="Composition check"
+            detail={qa.validation ? `${qa.validation.errors} errors · ${qa.validation.warnings} warnings · ${ago(qa.validation.ranAt)}` : 'Not run yet'}
+            action={<Button size="sm" icon={ShieldCheck} busy={checking} disabled={busy === 'agent'} onClick={() => void useWork.getState().check()}>Run</Button>} />
+          <Row ok={qa.render ? qa.render.status === 'completed' && !qa.render.failed : null} warn={!!qa.render?.warned} label="Latest render verification"
+            detail={qa.render ? `${qa.render.status === 'completed' ? `${qa.render.failed} failed · ${qa.render.warned} warnings` : 'Render failed'} · ${ago(qa.render.at)}` : 'No render yet'}
+            action={<IconButton label="Render" icon={Film} onClick={() => window.dispatchEvent(new Event('studio:render'))} />} />
+          <Row ok={!qa.missingAssets} label="Assets present" detail={qa.missingAssets ? `${qa.missingAssets} missing from disk` : 'Every imported file is in place'} />
+          <Row ok warn={qa.scenesOpen > 0} label="Storyboard" detail={qa.scenesOpen ? `${qa.scenesOpen} scenes not approved` : 'All scenes approved, or no storyboard'} />
+        </ul>
+        <div className="mt-3 flex flex-col gap-1.5">
+          <Button icon={Sparkles} onClick={() => { role('qa'); useWork.setState({ range: null, draft: 'Review the current video for pacing, hierarchy, safe areas, clipping, contrast, spelling and audio sync. Use snapshots. Record every problem in studio/QA.md with its timestamp. Do not edit composition files.' }) }}>Ask the editor for a QA review</Button>
+        </div>
+      </section>
+
+      <section aria-label="Issues" className="flex min-h-0 flex-col">
+        <div className="flex h-8 shrink-0 items-center gap-2 px-2">
+          <h3 className="label flex-1">Issues · {open.length} open</h3>
+          <Button size="sm" icon={Wrench} disabled={!open.length} onClick={() => {
+            role('revision')
+            useWork.setState({ range: null, draft: `Fix these QA issues from studio/QA.md with the smallest correct change each, then tick them ("- [x]") in studio/QA.md and run hyperframes check:\n${open.map((i) => `- ${i.time !== null ? `${timecode(i.time)} ` : ''}${i.text}`).join('\n')}` })
+          }}>Send open issues to editor</Button>
+        </div>
+        <ul className="min-h-0 flex-1 overflow-auto px-2">
+          {!qa.issues.length && <li className="py-6 text-center text-xs text-fg-3">No issues recorded. Add one below, or ask the editor for a QA review.</li>}
+          {qa.issues.map((i) => (
+            <li key={i.id} data-issue={i.done ? 'done' : 'open'} className="flex items-start gap-2 border-b border-line py-1.5">
+              <input type="checkbox" aria-label={`Resolved: ${i.text}`} className="mt-0.5 accent-(--accent)" checked={i.done} onChange={(e) => void call(() => api('qa.issue', { projectId: project.id, id: i.id, done: e.target.checked }), 'Not updated')} />
+              {i.time !== null && <button type="button" onClick={() => seek(i.time!)} className="tnum shrink-0 rounded-sm bg-accent-soft px-1 font-mono text-2xs text-accent">{timecode(i.time)}</button>}
+              <span className={cx('selectable min-w-0 flex-1 text-xs', i.done && 'text-fg-4 line-through')}>{i.text}</span>
+            </li>
+          ))}
+        </ul>
+        <form className="flex shrink-0 items-center gap-1.5 border-t border-line p-2" onSubmit={(e) => { e.preventDefault(); add() }}>
+          <IconButton label={stamp ? 'Issue is stamped with the playhead time' : 'No timestamp'} icon={Clock} active={stamp} onClick={() => setStamp(!stamp)} />
+          <Input aria-label="New issue" placeholder={stamp ? `Problem at ${timecode(useWork.getState().time)}` : 'Describe a problem'} value={text} maxLength={600} onChange={(e) => setText(e.target.value)} />
+          <Button type="submit" icon={Plus} disabled={!text.trim()}>Add</Button>
+        </form>
+      </section>
+
+      <section aria-label="Checklist and sign-off" className="flex min-h-0 flex-col overflow-auto p-2">
+        <h3 className="label mb-1">Checklist</h3>
+        <ul>
+          {qa.manual.map((m) => (
+            <li key={m.item} className="flex items-center gap-2 border-b border-line py-1" data-check={m.status}>
+              <span className="min-w-0 flex-1 text-xs">{m.item}</span>
+              <Segmented label={m.item} value={m.status} onChange={(status) => void call(() => api('qa.manual', { projectId: project.id, item: m.item, status }), 'Not saved')}
+                options={[{ value: 'open', label: '–' }, { value: 'pass', label: 'Pass' }, { value: 'fail', label: 'Fail' }]} />
+            </li>
+          ))}
+        </ul>
+        <div className="mt-3 rounded-md border border-line p-2.5">
+          {qa.signedOff ? (
+            <p className="flex items-center gap-1.5 text-xs text-ok" data-testid="signed-off"><BadgeCheck size={15} />Internal QA passed {ago(qa.signedOff)}</p>
+          ) : (
+            <>
+              <Button variant="primary" icon={BadgeCheck} disabled={blockers.length > 0 || !!busy} onClick={async () => {
+                const next = await attempt(() => api('qa.signOff', { projectId: project.id }), 'Not signed off')
+                if (next) { setQa(next); toast.success('Internal QA passed', { description: 'Checkpoint saved and the project moved to client review.' }) }
+              }}>Sign off internal QA</Button>
+              <p className="mt-1.5 text-2xs text-fg-3">{blockers.length ? `Still needed: ${blockers.join(' · ')}` : 'Saves a checkpoint and moves the project to client review.'}</p>
+            </>
+          )}
+        </div>
+      </section>
+    </div>
+  )
+}

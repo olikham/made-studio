@@ -69,7 +69,13 @@ export interface Asset {
   missing: boolean
   thumbUrl: string | null
   url: string | null
+  tags: string[]
+  collections: string[]
+  /** Project files that reference this asset; null when usage was not computed. */
+  usedIn: string[] | null
 }
+
+export interface LibraryFile { path: string; name: string; kind: AssetKind; size: number; folder: string }
 
 export interface TimelineClip {
   id: string
@@ -157,6 +163,7 @@ export interface AgentSession {
   model: string
   effort: string
   role: RoleId
+  editorId: string | null
   prompt: string
   status: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
   startedAt: string
@@ -169,6 +176,8 @@ export interface AgentSession {
 export interface AgentRequest {
   projectId: string
   agent: AgentId
+  /** The signed-in account to run as. Required for Claude and Codex. */
+  editorId: string | null
   model: string
   effort: string
   role: RoleId
@@ -187,6 +196,114 @@ export interface AgentInfo {
   detail: string
   models: { id: string; label: string; efforts: string[] }[]
 }
+
+export type Provider = 'claude' | 'codex'
+export const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude', codex: 'ChatGPT · Codex' }
+
+/**
+ * One signed-in account that can edit videos. Each editor has its own CLI home folder, so any
+ * number of Claude and ChatGPT accounts can be signed in at the same time. `managed: false` means
+ * the editor uses this computer's normal CLI sign-in (~/.claude or ~/.codex).
+ */
+export interface Editor {
+  id: string
+  provider: Provider
+  name: string
+  managed: boolean
+  model: string
+  effort: string
+  role: RoleId
+  createdAt: string
+  /** Filled by editors.list: the live sign-in state. */
+  signedIn: boolean
+  detail: string
+  account: string | null
+  /** Projects this editor is working on right now. */
+  working: string[]
+}
+export interface EditorInput { provider: Provider; name: string; managed: boolean; model?: string; effort?: string; role?: RoleId }
+
+export type SignInState =
+  | { stage: 'starting' }
+  /** Claude: a private sign-in window is open on this URL. */
+  | { stage: 'window'; url: string }
+  /** Codex: enter `code` at `url` (device sign-in). */
+  | { stage: 'code'; url: string; code: string }
+  | { stage: 'done'; account: string | null }
+  | { stage: 'failed'; error: string }
+  | { stage: 'cancelled' }
+
+export interface Template {
+  id: string
+  name: string
+  description: string
+  tags: string[]
+  width: number
+  height: number
+  fps: number
+  duration: number
+  platform: FormatId
+  files: number
+  size: number
+  createdAt: string
+  source: string
+  thumbUrl: string | null
+}
+
+export interface LibraryComponent {
+  id: string
+  name: string
+  description: string
+  tags: string[]
+  file: string
+  assets: string[]
+  width: number | null
+  height: number | null
+  duration: number | null
+  createdAt: string
+  source: string
+}
+
+export interface RegistryItem {
+  name: string
+  type: 'block' | 'component'
+  title: string
+  description: string
+  tags: string[]
+  width: number | null
+  height: number | null
+  duration: number | null
+}
+
+export const SCENE_FIELDS = ['dialogue', 'visuals', 'animation', 'sound', 'transition', 'assets', 'notes'] as const
+export type SceneField = (typeof SCENE_FIELDS)[number]
+export const SCENE_STATUSES = ['planned', 'built', 'approved'] as const
+export type SceneStatus = (typeof SCENE_STATUSES)[number]
+export interface Scene extends Record<SceneField, string> {
+  id: string
+  title: string
+  start: number
+  end: number
+  status: SceneStatus
+}
+export interface Storyboard { exists: boolean; title: string; intro: string; scenes: Scene[]; updatedAt: string | null }
+
+export interface QaIssue { id: string; text: string; time: number | null; end: number | null; done: boolean; source: string }
+export const QA_MANUAL = [
+  'Hook lands in the first second', 'Spelling and on-screen copy are correct', 'Brand colours, fonts and logo are correct',
+  'Text sits inside platform safe areas', 'Audio levels are even and synchronised', 'Pacing holds to the end card'
+] as const
+export interface QaState {
+  issues: QaIssue[]
+  manual: { item: string; status: 'pass' | 'fail' | 'open'; note: string }[]
+  validation: { ok: boolean; errors: number; warnings: number; ranAt: string } | null
+  render: { status: string; failed: number; warned: number; at: string } | null
+  missingAssets: number
+  scenesOpen: number
+  signedOff: string | null
+}
+
+export interface Collection { id: string; name: string; count: number }
 
 export type RenderStatus = 'queued' | 'rendering' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
 export interface RenderSettings {
@@ -239,6 +356,9 @@ export interface Settings {
   decemberProfitTarget: number
   linkLargeMedia: boolean
   notifications: boolean
+  /** A folder of reusable stock media (music, SFX, logos) browsable from Assets. */
+  libraryDir: string
+  defaultEditor: string
   /** Providers the user has agreed may receive project content. */
   consent: { claude: boolean; codex: boolean }
 }
@@ -269,6 +389,8 @@ export type StudioEvent =
   | { type: 'busy'; projectId: string; busy: ProjectDetail['busy'] }
   | { type: 'project-changed'; projectId: string }
   | { type: 'render'; job: RenderJob }
+  | { type: 'signin'; editorId: string; state: SignInState }
+  | { type: 'editors-changed' }
 
 export interface Api {
   'app.info': [void, { version: string; hyperframes: string; electron: string; dataDir: string }]
@@ -282,7 +404,7 @@ export interface Api {
   'dashboard.get': [void, DashboardData]
   'projects.list': [void, Project[]]
   'projects.get': [{ id: string }, ProjectDetail]
-  'projects.create': [ProjectInput, Project]
+  'projects.create': [ProjectInput & { templateId?: string }, Project]
   'projects.import': [{ dir: string }, Project]
   'projects.update': [{ id: string; patch: Partial<ProjectInput> & { status?: ProjectStatus } }, Project]
   'projects.duplicate': [{ id: string }, Project]
@@ -318,6 +440,41 @@ export interface Api {
   'render.retry': [{ id: string }, RenderJob]
   'render.log': [{ id: string }, string]
   'render.deliver': [{ id: string; includeSource: boolean }, string]
+  'editors.list': [void, Editor[]]
+  'editors.create': [EditorInput, Editor]
+  'editors.update': [{ id: string; name?: string; model?: string; effort?: string; role?: RoleId }, Editor]
+  'editors.remove': [{ id: string }, void]
+  'editors.signIn': [{ id: string }, void]
+  'editors.signInCancel': [{ id: string }, void]
+  'editors.signInExternal': [{ id: string }, void]
+  'editors.signOut': [{ id: string }, void]
+  'templates.list': [void, Template[]]
+  'templates.save': [{ projectId: string; name: string; description: string; tags: string[]; includeMedia: boolean }, Template]
+  'templates.update': [{ id: string; name?: string; description?: string; tags?: string[] }, Template]
+  'templates.remove': [{ id: string }, void]
+  'components.list': [void, LibraryComponent[]]
+  'components.files': [{ projectId: string }, string[]]
+  'components.save': [{ projectId: string; file: string; name: string; description: string; tags: string[] }, LibraryComponent]
+  'components.insert': [{ id: string; projectId: string }, { file: string }]
+  'components.remove': [{ id: string }, void]
+  'registry.list': [{ query: string }, RegistryItem[]]
+  'registry.add': [{ projectId: string; name: string }, { files: string[]; snippet: string }]
+  'storyboard.get': [{ projectId: string }, Storyboard]
+  'storyboard.save': [{ projectId: string; storyboard: Omit<Storyboard, 'exists' | 'updatedAt'> }, Storyboard]
+  'qa.get': [{ projectId: string }, QaState]
+  'qa.issue': [{ projectId: string; id: string; done: boolean }, QaState]
+  'qa.addIssue': [{ projectId: string; text: string; time: number | null }, QaState]
+  'qa.manual': [{ projectId: string; item: string; status: 'pass' | 'fail' | 'open'; note?: string }, QaState]
+  'qa.signOff': [{ projectId: string }, QaState]
+  'assets.tag': [{ ids: string[]; tags: string[] }, void]
+  'assets.copyTo': [{ ids: string[]; projectId: string }, { added: number; skipped: string[] }]
+  'assets.rescan': [{ projectId: string }, { added: number }]
+  'assets.library': [void, LibraryFile[]]
+  'collections.list': [void, Collection[]]
+  'collections.create': [{ name: string }, Collection]
+  'collections.add': [{ id: string; assetIds: string[] }, void]
+  'collections.removeItems': [{ id: string; assetIds: string[] }, void]
+  'collections.remove': [{ id: string }, void]
 }
 export type Channel = keyof Api
 

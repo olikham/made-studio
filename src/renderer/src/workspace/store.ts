@@ -91,7 +91,7 @@ export const useWork = create<Workspace>((set, get) => ({
   },
   onEvent(event) {
     const { projectId, sessions } = get()
-    if (event.type === 'render') return
+    if (event.type === 'render' || event.type === 'signin' || event.type === 'editors-changed') return
     if (event.projectId !== projectId) return
     if (event.type === 'busy') set({ busy: event.busy })
     if (event.type === 'project-changed') {
@@ -166,3 +166,9 @@ export function mark(edge: 'in' | 'out') {
   const next: [number, number] = edge === 'in' ? [t, range && range[1] > t ? range[1] : duration] : [range && range[0] < t ? range[0] : 0, t]
   if (next[1] - next[0] > 0.01) useWork.setState({ range: next })
 }
+
+// An instruction prepared elsewhere (templates, storyboard, QA) for the project that is open.
+window.addEventListener('studio:draft', (e) => {
+  const { projectId, text } = (e as CustomEvent<{ projectId: string; text: string }>).detail
+  if (useWork.getState().projectId === projectId) useWork.setState({ draft: text })
+})

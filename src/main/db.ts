@@ -31,7 +31,23 @@ export const MIGRATIONS = [
    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
    CREATE TABLE presets (id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL);
    CREATE TABLE allowed_tools (projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-     rule TEXT NOT NULL, PRIMARY KEY (projectId, rule));`
+     rule TEXT NOT NULL, PRIMARY KEY (projectId, rule));`,
+  // Phase 2: editors (one per signed-in account), asset tags and collections, QA.
+  `CREATE TABLE editors (
+     id TEXT PRIMARY KEY, provider TEXT NOT NULL, name TEXT NOT NULL, managed INTEGER NOT NULL,
+     model TEXT NOT NULL DEFAULT '', effort TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT 'editor',
+     createdAt TEXT NOT NULL);
+   ALTER TABLE sessions ADD COLUMN editorId TEXT;
+   ALTER TABLE assets ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+   CREATE TABLE collections (id TEXT PRIMARY KEY, name TEXT NOT NULL, createdAt TEXT NOT NULL);
+   CREATE TABLE collection_items (
+     collectionId TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+     assetId TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, PRIMARY KEY (collectionId, assetId));
+   CREATE TABLE qa_manual (
+     projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, item TEXT NOT NULL,
+     status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, PRIMARY KEY (projectId, item));
+   CREATE TABLE qa_signoff (
+     projectId TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, at TEXT NOT NULL, version TEXT);`
 ]
 
 type Row = Record<string, unknown>

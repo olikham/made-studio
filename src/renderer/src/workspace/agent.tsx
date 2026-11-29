@@ -4,17 +4,18 @@ import {
   ArrowUp, Bookmark, Brain, Check, ChevronRight, CircleAlert, CircleX, Clock, Copy, FileDiff, FileText, LoaderCircle,
   Paperclip, Pencil, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen
 } from 'lucide-react'
-import { ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Project, type PromptPreset, type RoleId } from '@shared/types'
+import { ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId } from '@shared/types'
 import { api, attempt, cx, duration, timecode, useApp } from '../lib'
-import { Button, Dialog, Empty, IconButton, Menu, Segmented, Select, Textarea } from '../ui'
+import { Button, Dialog, IconButton, Menu, Select, Textarea } from '../ui'
+import { EditorPicker, editorStatus, MANUAL, Monogram, preferredEditor, SignInDialog } from '../editors'
 import { seek, useWork } from './store'
 
 const STARTERS: { label: string; role: RoleId; text: string }[] = [
   { label: 'Analyse the brief and footage', role: 'director', text: 'Analyse the brief and the imported material. Report the content structure, main message, hook, target audience, editing opportunities, assets we still need, suitable motion graphics and likely production problems. Save it to studio/ANALYSIS.md. Do not edit the composition.' },
   { label: 'Write the creative direction', role: 'director', text: 'Write a creative plan to studio/DIRECTION.md: visual identity, typography, colour palette, motion principles, pacing, sound design and scene progression. Do not edit the composition.' },
-  { label: 'Draft a storyboard', role: 'storyboard', text: 'Draft a storyboard to studio/STORYBOARD.md with, for each scene: start and end time, dialogue, visuals, animation, sound effects, transition and required assets. Do not edit the composition.' },
+  { label: 'Draft a storyboard', role: 'storyboard', text: 'Draft a storyboard for this video in studio/STORYBOARD.md, one section per scene, filling the target duration. Do not edit the composition.' },
   { label: 'Build the first cut', role: 'motion', text: 'Build the first cut of this video from the brief (and studio/STORYBOARD.md if present), using the imported assets where they fit. Fill the target duration, then run hyperframes check and fix errors.' },
-  { label: 'Quality review', role: 'qa', text: 'Review the current video for pacing, hierarchy, safe areas, clipping, contrast and audio sync. Use snapshots. Report problems by timestamp. Do not edit anything.' }
+  { label: 'Quality review', role: 'qa', text: 'Review the current video for pacing, hierarchy, safe areas, clipping, contrast and audio sync. Use snapshots. Record every problem in studio/QA.md with its timestamp. Do not edit composition files.' }
 ]
 
 const TOOL_ICON: Record<string, typeof Wrench> = { Bash: Terminal, PowerShell: Terminal, Command: Terminal, Read: FileText, Write: Pencil, Edit: Pencil, Glob: Search, Grep: Search, Skill: BookOpen }
@@ -44,6 +45,7 @@ function Tool({ e }: { e: Extract<AgentEvent, { t: 'tool' }> }) {
 
 const Session = memo(function Session({ session, latest, onResend }: { session: AgentSession; latest: boolean; onResend: (s: AgentSession, text?: string) => void }) {
   const busy = useWork((w) => w.busy)
+  const who = useApp((s) => s.editors?.find((e) => e.id === session.editorId)?.name) ?? (session.agent === 'claude' ? 'Claude' : 'Codex')
   const running = session.status === 'running'
   const [now, setNow] = useState(Date.now())
   useEffect(() => { if (!running) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [running])
@@ -63,7 +65,7 @@ const Session = memo(function Session({ session, latest, onResend }: { session: 
         if (e.t === 'user') return (
           <div key={i} className="rounded-md bg-raised px-2.5 py-2">
             <div className="mb-1 flex items-center gap-1.5 text-2xs text-fg-3">
-              <span>{ROLES[e.role].label}</span><span>·</span><span className="capitalize">{session.agent}</span>
+              <span>{ROLES[e.role].label}</span><span>·</span><span data-testid="session-editor">{who}</span>
               {(e.range || e.time !== null) && <button type="button" onClick={() => seek(e.range ? e.range[0] : e.time!)} className="tnum rounded-sm bg-accent-soft px-1 font-mono text-accent">{e.range ? `${timecode(e.range[0])}–${timecode(e.range[1])}` : timecode(e.time!)}</button>}
             </div>
             <p className="selectable whitespace-pre-wrap">{e.text}</p>
@@ -136,9 +138,20 @@ function Presets({ draft }: { draft: string }) {
 
 export function AgentPanel({ project }: { project: Project }) {
   const { sessions, busy, draft, attachments, time, range, projectId } = useWork()
-  const { settings, agents, saveSettings } = useApp()
-  const [agent, setAgent] = useState<AgentId>((localStorage.getItem(`agent:${project.id}`) as AgentId) || settings!.defaultAgent)
+  const { settings, agents } = useApp()
+  const editors = useApp((s) => s.editors) ?? []
+  const [choice, setChoice] = useState<string | null>(localStorage.getItem(`editor:${project.id}`))
+  const editorId = preferredEditor(editors, choice, settings!.defaultEditor)
+  const editor: Editor | undefined = editors.find((e) => e.id === editorId)
+  const agent: AgentId = editor ? editor.provider : 'manual'
+  const [signing, setSigning] = useState<Editor | null>(null)
   const [role, setRole] = useState<RoleId>((localStorage.getItem('role') as RoleId) || 'editor')
+  const pickEditor = (id: string) => {
+    setChoice(id)
+    localStorage.setItem(`editor:${project.id}`, id)
+    const next = editors.find((e) => e.id === id)
+    if (next) { setRole(next.role); localStorage.setItem('role', next.role) }
+  }
   const [useTime, setUseTime] = useState(false)
   const [resume, setResume] = useState(true)
   const [consent, setConsent] = useState<AgentRequest | null>(null)
@@ -151,11 +164,14 @@ export function AgentPanel({ project }: { project: Project }) {
 
   const info = agents.find((a) => a.id === agent)
   // A saved model the installed CLI no longer lists falls back to its first one.
-  const model = agent === 'claude' ? settings!.claudeModel : (info?.models.some((m) => m.id === settings!.codexModel) ? settings!.codexModel : info?.models[0]?.id ?? '')
+  const model = !editor ? '' : agent === 'claude' ? editor.model || 'sonnet' : (info?.models.some((m) => m.id === editor.model) ? editor.model : info?.models[0]?.id ?? '')
   const efforts = info?.models.find((m) => m.id === model)?.efforts ?? ['low', 'medium', 'high']
-  const effort = agent === 'claude' ? settings!.claudeEffort : settings!.codexEffort
+  const effort = editor?.effort ?? ''
+  const saveEditor = (patch: Partial<Pick<Editor, 'model' | 'effort'>>) => editor &&
+    void attempt(() => api('editors.update', { id: editor.id, ...patch }), 'Not saved').then(() => useApp.getState().loadEditors())
   const running = sessions?.find((s) => s.status === 'running')
-  const limits = useMemo(() => [...(sessions ?? [])].reverse().filter((s) => s.agent === agent).flatMap((s) => s.events).filter((e) => e.t === 'limits').at(0), [sessions, agent])
+  // Plan limits belong to an account, so show the ones this editor last reported.
+  const limits = useMemo(() => [...(sessions ?? [])].reverse().filter((s) => s.editorId === editorId).flatMap((s) => s.events).filter((e) => e.t === 'limits').at(0), [sessions, editorId])
 
   // Pausing the preview is the natural way to point at a moment, so it attaches the timestamp.
   useEffect(() => useWork.subscribe((s, previous) => { if (previous.playing && !s.playing && s.time > 0.05) setUseTime(true) }), [])
@@ -164,7 +180,7 @@ export function AgentPanel({ project }: { project: Project }) {
   useLayoutEffect(() => { if (pinned.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight }, [sessions])
 
   const request = (text: string, over: Partial<AgentRequest> = {}): AgentRequest => ({
-    projectId: project.id, agent, model, effort: efforts.includes(effort) ? effort : '', role, text,
+    projectId: project.id, agent, editorId: editor?.id ?? null, model, effort: efforts.includes(effort) ? effort : '', role, text,
     time: !range && useTime ? Math.round(time * 1000) / 1000 : null, range, attachments: attachments.map((a) => a.relPath), resume, ...over
   })
 
@@ -186,8 +202,9 @@ export function AgentPanel({ project }: { project: Project }) {
   const send = () => { if (draft.trim() && !busy && !sending) void submit(request(draft.trim()), true) }
   const resend = (s: AgentSession, text?: string) => {
     const user = s.events.find((e) => e.t === 'user') as Extract<AgentEvent, { t: 'user' }> | undefined
+    const same = editors.find((e) => e.id === s.editorId)
     void submit(request(text ?? s.prompt, {
-      agent: s.agent, model: s.model, effort: s.effort, role: s.role, resume: !!text,
+      ...(same ? { agent: same.provider, editorId: same.id, model: s.model, effort: s.effort } : {}), role: s.role, resume: !!text,
       time: user?.time ?? null, range: user?.range ?? null, attachments: user?.attachments ?? []
     }), false)
   }
@@ -196,14 +213,15 @@ export function AgentPanel({ project }: { project: Project }) {
   return (
     <div className="@container flex h-full min-h-0 flex-col bg-panel" data-testid="agent-panel">
       <div className="flex shrink-0 flex-col gap-1.5 border-b border-line p-2">
-        <div className="flex items-center gap-2">
-          <Segmented label="Agent" value={agent} onChange={(a) => { setAgent(a); localStorage.setItem(`agent:${project.id}`, a) }} options={[{ value: 'claude', label: 'Claude' }, { value: 'codex', label: 'Codex' }, { value: 'manual', label: 'Manual' }]} />
-          <span className={cx('min-w-0 flex-1 truncate text-right text-2xs', info?.available === false ? 'text-warn' : 'text-fg-3')} title={info?.detail}>{info?.detail ?? 'Checking sign-in'}</span>
+        <div className="flex items-center gap-1.5">
+          <EditorPicker value={editorId} onChange={pickEditor} disabled={!!running} />
+          {editor && !editor.signedIn && editor.managed && <Button size="sm" variant="primary" onClick={() => setSigning(editor)}>Sign in</Button>}
         </div>
+        {editor && !editor.signedIn && !editor.managed && <p className="text-2xs text-warn">This editor uses this computer’s sign-in, which is not ready. Run “{editor.provider === 'claude' ? 'claude auth login' : 'codex login'}” in a terminal, or add an editor with its own sign-in.</p>}
         {agent !== 'manual' && (
           <div className="grid grid-cols-2 gap-1.5 *:last:col-span-2 @sm:grid-cols-[minmax(0,1.2fr)_6.5rem_minmax(0,1.2fr)] @sm:*:last:col-span-1">
-            <Select label="Model" value={model} options={(info?.models ?? []).map((m) => ({ value: m.id, label: m.label }))} onChange={(v) => saveSettings(agent === 'claude' ? { claudeModel: v } : { codexModel: v })} />
-            <Select label="Reasoning effort" value={efforts.includes(effort) ? effort : ''} options={efforts.map((v) => ({ value: v, label: v }))} onChange={(v) => saveSettings(agent === 'claude' ? { claudeEffort: v } : { codexEffort: v })} />
+            <Select label="Model" value={model} options={(info?.models ?? []).map((m) => ({ value: m.id, label: m.label }))} onChange={(v) => saveEditor({ model: v })} />
+            <Select label="Reasoning effort" value={efforts.includes(effort) ? effort : ''} options={efforts.map((v) => ({ value: v, label: v }))} onChange={(v) => saveEditor({ effort: v })} />
             <Select label="Role" value={role} options={(Object.keys(ROLES) as RoleId[]).map((value) => ({ value, label: ROLES[value].label }))} onChange={(v) => { setRole(v); localStorage.setItem('role', v) }} />
           </div>
         )}
@@ -218,11 +236,30 @@ export function AgentPanel({ project }: { project: Project }) {
         onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {sessions === null ? <div className="space-y-2 p-3"><div className="skeleton h-14 rounded-md" /><div className="skeleton h-7 rounded-sm" /></div>
           : !sessions.length ? (
-            <Empty icon={Pencil} title="Direct the edit in plain language">
-              <span className="mt-2 flex flex-col gap-1">
-                {STARTERS.map((s) => <button key={s.label} type="button" onClick={() => { setRole(s.role); useWork.setState({ draft: s.text }); input.current?.focus() }} className="rounded-sm border border-line px-3 py-1.5 text-fg-2 hover:border-line-strong hover:bg-hover">{s.label}</button>)}
-              </span>
-            </Empty>
+            <div className="flex flex-col gap-4 p-3" data-testid="start-edit">
+              <section aria-labelledby="who-edits">
+                <h2 id="who-edits" className="label mb-1.5">Who edits</h2>
+                <div role="radiogroup" aria-labelledby="who-edits" className="flex flex-col gap-1">
+                  {editors.map((e) => (
+                    <button key={e.id} type="button" role="radio" aria-checked={e.id === editorId} onClick={() => pickEditor(e.id)} data-editor-choice={e.name}
+                      className={cx('flex items-center gap-2.5 rounded-sm border px-2.5 py-1.5 text-left transition-colors duration-100', e.id === editorId ? 'border-accent bg-accent-soft' : 'border-line hover:border-line-strong hover:bg-hover')}>
+                      <Monogram editor={e} />
+                      <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-xs">{e.name}</span>
+                        <span className={cx('block truncate text-2xs', e.signedIn ? 'text-fg-3' : 'text-warn')}>{editorStatus(e)}</span></span>
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => useApp.setState({ editorsDialog: true })} className="flex h-8 items-center gap-2 rounded-sm px-2.5 text-xs text-fg-3 hover:bg-hover hover:text-fg">
+                    <Pencil size={13} />Add another Claude or ChatGPT account
+                  </button>
+                </div>
+              </section>
+              <section aria-labelledby="first-steps">
+                <h2 id="first-steps" className="label mb-1.5">Start with</h2>
+                <div className="flex flex-col gap-1">
+                  {STARTERS.map((s) => <button key={s.label} type="button" onClick={() => { setRole(s.role); useWork.setState({ draft: s.text }); input.current?.focus() }} className="rounded-sm border border-line px-3 py-1.5 text-left text-fg-2 hover:border-line-strong hover:bg-hover">{s.label}</button>)}
+                </div>
+              </section>
+            </div>
           ) : sessions.map((s, i) => <Session key={s.id} session={s} latest={i === sessions.length - 1} onResend={resend} />)}
       </div>
 
@@ -261,16 +298,17 @@ export function AgentPanel({ project }: { project: Project }) {
             {agent !== 'manual' && <label className="ml-1 flex items-center gap-1.5 text-2xs text-fg-3"><input type="checkbox" className="accent-(--accent)" checked={resume} onChange={(e) => setResume(e.target.checked)} />Continue<span className="hidden @md:inline">&nbsp;conversation</span></label>}
             <span className="flex-1" />
             {running ? <Button icon={Square} onClick={() => void attempt(() => api('agent.stop', { projectId }))}>Stop</Button>
-              : <Button variant="primary" icon={agent === 'manual' ? Copy : ArrowUp} busy={sending} disabled={!draft.trim() || !!busy || (agent !== 'manual' && info?.available === false)} onClick={send} title="Ctrl+Enter">{agent === 'manual' ? 'Prepare handoff' : 'Send'}</Button>}
+              : <Button variant="primary" icon={agent === 'manual' ? Copy : ArrowUp} busy={sending} disabled={!draft.trim() || !!busy || (agent !== 'manual' && (info?.available === false || !editor?.signedIn))} onClick={send} title="Ctrl+Enter">{agent === 'manual' ? 'Prepare handoff' : 'Send'}</Button>}
           </div>
         </div>
-        <p className="mt-1 text-2xs text-fg-4">{busy === 'render' ? 'Editing is paused while this project renders.' : agent === 'manual' ? 'Nothing is sent. You paste the prompt where you choose.' : `Sends your instruction and the project files the agent reads to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'}. Ctrl+Enter to send.`}</p>
+        <p className="mt-1 text-2xs text-fg-4">{busy === 'render' ? 'Editing is paused while this project renders.' : agent === 'manual' ? 'Nothing is sent. You paste the prompt where you choose.' : `${editor?.name ?? 'The editor'} sends your instruction and the files it reads to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'}. Ctrl+Enter to send.`}</p>
       </div>
 
+      <SignInDialog editor={signing} onClose={() => setSigning(null)} />
       <Dialog open={!!consent} onClose={() => setConsent(null)} title={`Send project content to ${consent?.agent === 'claude' ? 'Anthropic' : 'OpenAI'}?`}
         footer={<><Button variant="ghost" onClick={() => setConsent(null)}>Cancel</Button><Button variant="primary" onClick={async () => {
           const req = consent!
-          await saveSettings({ consent: { ...useApp.getState().settings!.consent, [req.agent]: true } })
+          await useApp.getState().saveSettings({ consent: { ...useApp.getState().settings!.consent, [req.agent]: true } })
           setConsent(null)
           await submit(req, req.text === useWork.getState().draft.trim())
         }}>Allow and send</Button></>}>

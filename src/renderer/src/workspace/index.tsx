@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
-import { ArrowLeft, CircleAlert, CircleCheck, CircleX, Film, Info, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
 import { api, attempt, cx, timecode, useApp } from '../lib'
-import { Button, Dialog, Empty, Field, IconButton, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch } from '../ui'
+import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch } from '../ui'
+import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
 import { AgentPanel } from './agent'
 import { LeftPanel } from './left'
 import { Preview } from './preview'
@@ -84,6 +85,7 @@ export function Workspace({ projectId }: { projectId: string }) {
   const active = useApp((s) => s.renders.find((r) => r.projectId === projectId && (r.status === 'rendering' || r.status === 'queued')))
   const [validate, setValidate] = useState(false)
   const [render, setRender] = useState(false)
+  const [saving, setSaving] = useState<'template' | 'component' | null>(null)
   const [collapsed, setCollapsed] = useState({ left: false, right: false, bottom: false })
   const left = useRef<ImperativePanelHandle>(null)
   const right = useRef<ImperativePanelHandle>(null)
@@ -149,6 +151,18 @@ export function Workspace({ projectId }: { projectId: string }) {
           Check{validation ? (validation.ok ? ' · passed' : ` · ${validation.errorCount || '!'}`) : ''}
         </Button>
         <Button variant="primary" icon={Film} onClick={() => setRender(true)} title="Ctrl+R">Render</Button>
+        <Menu trigger={<button type="button" aria-label="Project actions" className="inline-flex size-7 items-center justify-center rounded-sm text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>}
+          items={[
+            { label: 'Open storyboard', icon: Clapperboard, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'storyboard' })) },
+            { label: 'Open QA', icon: ListChecks, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'qa' })) },
+            'separator',
+            { label: 'Save as template', icon: LayoutTemplate, disabled: !!busy, onSelect: () => setSaving('template') },
+            { label: 'Save a component', icon: Component, onSelect: () => setSaving('component') },
+            { label: 'Find new files in assets folder', icon: FolderSearch, onSelect: async () => {
+              const result = await attempt(() => api('assets.rescan', { projectId: project.id }), 'Could not scan')
+              if (result) { toast.success(result.added ? `Added ${result.added} ${result.added === 1 ? 'file' : 'files'} to the asset list` : 'No new files'); window.dispatchEvent(new CustomEvent('studio:assets')) }
+            } }
+          ]} />
       </header>
 
       <PanelGroup direction="horizontal" autoSaveId="workspace-columns" className="min-h-0 flex-1">
@@ -175,6 +189,8 @@ export function Workspace({ projectId }: { projectId: string }) {
       </PanelGroup>
       <Validation open={validate} onClose={() => setValidate(false)} />
       <RenderDialog project={project} open={render} onClose={() => setRender(false)} />
+      <SaveTemplateDialog open={saving === 'template'} project={project} onClose={() => setSaving(null)} />
+      <SaveComponentDialog open={saving === 'component'} project={project} onClose={() => setSaving(null)} />
     </div>
   )
 }

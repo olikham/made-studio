@@ -38,7 +38,7 @@ export const NAV: { page: Page; label: string; icon: LucideIcon; phase?: number;
   { page: 'home', label: 'Home', icon: House },
   { page: 'projects', label: 'Projects', icon: FolderKanban },
   { page: 'workspace', label: 'Editor', icon: Clapperboard },
-  { page: 'templates', label: 'Templates', icon: LayoutTemplate, phase: 2 },
+  { page: 'templates', label: 'Library', icon: LayoutTemplate },
   { page: 'assets', label: 'Assets', icon: Images },
   { page: 'renders', label: 'Render queue', icon: ListVideo },
   { page: 'clients', label: 'Clients', icon: Users, phase: 3, gap: true },
@@ -133,6 +133,8 @@ export function CommandMenu() {
                   const project = await attempt(() => api('projects.import', { dir }), 'Import failed')
                   if (project) { await app().loadProjects(); app().go('workspace', project.id) }
                 })}
+                {entry('Add or manage editors', Users, () => useApp.setState({ editorsDialog: true }), undefined, 'editors accounts sign in claude chatgpt codex')}
+                {entry('Start a video from a template', LayoutTemplate, () => { localStorage.setItem('library-tab', 'templates'); app().go('templates') })}
                 {entry('Run system health check', ShieldCheck, () => app().go('settings'))}
                 {entry(settings?.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', settings?.theme === 'dark' ? Sun : Moon,
                   () => app().saveSettings({ theme: settings?.theme === 'dark' ? 'light' : 'dark' }))}

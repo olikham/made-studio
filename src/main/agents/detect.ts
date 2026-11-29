@@ -1,9 +1,12 @@
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AgentInfo, Settings } from '@shared/types'
-import { findExecutable, nodeBin, run } from '../proc'
+import { childEnv, findExecutable, nodeBin, run } from '../proc'
 
 export interface Command { file: string; prefix: string[] }
+export interface SignIn { ok: boolean; detail: string; account: string | null }
+/** Extra environment that points a CLI at one editor's own sign-in folder ({} = this computer's). */
+export type Home = Record<string, string>
 
 export function claudeCommand(settings: Settings): Command | null {
   const file = findExecutable(settings.claudePath || 'claude')
@@ -23,28 +26,42 @@ export function codexCommand(settings: Settings): Command | null {
   return null
 }
 
-export async function claudeStatus(settings: Settings): Promise<{ ok: boolean; detail: string }> {
-  const command = claudeCommand(settings)
-  if (!command) return { ok: false, detail: 'Claude Code is not installed or the configured path is wrong.' }
-  const result = await run(command.file, ['auth', 'status'], { timeoutMs: 30_000 }).catch((e: Error) => ({ code: 1, stdout: '', stderr: e.message }))
+/** Pure: what `claude auth status` means for Made Studio. */
+export function readClaudeStatus(stdout: string, stderr = ''): SignIn {
   try {
-    const status = JSON.parse(result.stdout) as { loggedIn: boolean; authMethod?: string; subscriptionType?: string }
-    if (!status.loggedIn) return { ok: false, detail: 'Not signed in. Run "claude auth login".' }
-    if (status.authMethod !== 'claude.ai') return { ok: false, detail: `Signed in with ${status.authMethod}, which may bill per use. Sign in with your Claude plan.` }
-    return { ok: true, detail: `Signed in · Claude ${status.subscriptionType ?? 'plan'}` }
+    const status = JSON.parse(stdout) as { loggedIn: boolean; authMethod?: string; subscriptionType?: string; email?: string }
+    if (!status.loggedIn) return { ok: false, detail: 'Not signed in', account: null }
+    if (status.authMethod !== 'claude.ai') {
+      return { ok: false, detail: `Signed in with ${status.authMethod}, which may bill per use. Sign in again with a Claude plan.`, account: status.email ?? null }
+    }
+    const plan = status.subscriptionType ? status.subscriptionType[0].toUpperCase() + status.subscriptionType.slice(1) : 'plan'
+    return { ok: true, detail: `Claude ${plan}`, account: status.email ?? null }
   } catch {
-    return { ok: false, detail: result.stderr.trim().slice(0, 300) || 'Could not read the Claude sign-in status.' }
+    return { ok: false, detail: stderr.trim().slice(0, 300) || 'Could not read the Claude sign-in status.', account: null }
   }
 }
 
-export async function codexStatus(settings: Settings): Promise<{ ok: boolean; detail: string }> {
+/** Pure: what `codex login status` means for Made Studio. */
+export function readCodexStatus(text: string): SignIn {
+  if (/using ChatGPT/i.test(text)) return { ok: true, detail: 'ChatGPT plan', account: null }
+  if (/API key/i.test(text)) return { ok: false, detail: 'Signed in with an API key, which bills per use. Sign in again with ChatGPT.', account: null }
+  return { ok: false, detail: 'Not signed in', account: null }
+}
+
+export async function claudeStatus(settings: Settings, home: Home = {}): Promise<SignIn> {
+  const command = claudeCommand(settings)
+  if (!command) return { ok: false, detail: 'Claude Code is not installed or the configured path is wrong.', account: null }
+  const result = await run(command.file, ['auth', 'status'], { timeoutMs: 30_000, env: childEnv(home) })
+    .catch((e: Error) => ({ code: 1, stdout: '', stderr: e.message }))
+  return readClaudeStatus(result.stdout, result.stderr)
+}
+
+export async function codexStatus(settings: Settings, home: Home = {}): Promise<SignIn> {
   const command = codexCommand(settings)
-  if (!command) return { ok: false, detail: 'Codex CLI is not installed. Install with "npm install -g @openai/codex".' }
-  const result = await run(command.file, [...command.prefix, 'login', 'status'], { timeoutMs: 30_000 }).catch((e: Error) => ({ code: 1, stdout: '', stderr: e.message }))
-  const text = `${result.stdout}\n${result.stderr}`
-  if (/using ChatGPT/i.test(text)) return { ok: true, detail: 'Signed in with ChatGPT' }
-  if (/API key/i.test(text)) return { ok: false, detail: 'Signed in with an API key, which bills per use. Run "codex login" and choose ChatGPT.' }
-  return { ok: false, detail: 'Not signed in. Run "codex login".' }
+  if (!command) return { ok: false, detail: 'Codex CLI is not installed. Install with "npm install -g @openai/codex".', account: null }
+  const result = await run(command.file, [...command.prefix, 'login', 'status'], { timeoutMs: 30_000, env: childEnv(home) })
+    .catch((e: Error) => ({ code: 1, stdout: '', stderr: e.message }))
+  return readCodexStatus(`${result.stdout}\n${result.stderr}`)
 }
 
 interface CatalogModel { slug: string; display_name: string; visibility: string; supported_reasoning_levels?: { effort: string }[] }
@@ -77,11 +94,14 @@ export const claudeModels: AgentInfo['models'] = [
   { id: 'fable', label: 'Fable (latest)', efforts: CLAUDE_EFFORTS }
 ]
 
+/** Models per provider. Sign-in now lives on each editor; `available` reports whether the CLI is installed. */
 export async function agentInfo(settings: Settings): Promise<AgentInfo[]> {
-  const [claude, codex, models] = await Promise.all([claudeStatus(settings), codexStatus(settings), codexModels(settings)])
+  const models = await codexModels(settings)
+  const claude = claudeCommand(settings)
+  const codex = codexCommand(settings)
   return [
-    { id: 'claude', label: 'Claude', available: claude.ok, detail: claude.detail, models: claudeModels },
-    { id: 'codex', label: 'Codex', available: codex.ok, detail: codex.detail, models },
+    { id: 'claude', label: 'Claude', available: !!claude, detail: claude ? 'Claude Code installed' : 'Claude Code is not installed or the configured path is wrong.', models: claudeModels },
+    { id: 'codex', label: 'Codex', available: !!codex, detail: codex ? 'Codex CLI installed' : 'Codex CLI is not installed. Install with "npm install -g @openai/codex".', models },
     { id: 'manual', label: 'Manual handoff', available: true, detail: 'Copy a prepared prompt into any tool.', models: [] }
   ]
 }

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
-import type { AgentInfo, Bridge, Project, RenderJob, Settings } from '@shared/types'
+import type { AgentInfo, Bridge, Editor, Project, RenderJob, Settings } from '@shared/types'
 
 declare global { interface Window { studio: Bridge } }
 
@@ -25,13 +25,18 @@ interface AppState {
   projects: Project[]
   renders: RenderJob[]
   agents: AgentInfo[]
+  editors: Editor[] | null
   palette: boolean
   newProject: boolean
+  editorsDialog: boolean
+  /** Template preselected when the New video dialog opens. */
+  templateChoice: string | null
   navCollapsed: boolean
   go(page: Page, projectId?: string): void
   loadProjects(): Promise<void>
   loadRenders(): Promise<void>
   loadAgents(): Promise<void>
+  loadEditors(): Promise<void>
   saveSettings(patch: Partial<Settings>): Promise<void>
   upsertRender(job: RenderJob): void
 }
@@ -45,8 +50,11 @@ export const useApp = create<AppState>((set, get) => ({
   projects: [],
   renders: [],
   agents: [],
+  editors: null,
   palette: false,
   newProject: false,
+  editorsDialog: false,
+  templateChoice: null,
   navCollapsed: localStorage.getItem('nav-collapsed') === '1',
   go(page, projectId) {
     if (projectId) localStorage.setItem('last-project', projectId)
@@ -55,6 +63,7 @@ export const useApp = create<AppState>((set, get) => ({
   async loadProjects() { await attempt(async () => set({ projects: await api('projects.list') }), 'Could not load projects') },
   async loadRenders() { await attempt(async () => set({ renders: await api('render.list') }), 'Could not load renders') },
   async loadAgents() { await attempt(async () => set({ agents: await api('agents.info') }), 'Could not check the agents') },
+  async loadEditors() { await attempt(async () => set({ editors: await api('editors.list') }), 'Could not check the editors') },
   async saveSettings(patch) {
     const settings = await attempt(() => api('settings.set', patch), 'Setting not saved')
     if (settings) set({ settings })
@@ -96,4 +105,12 @@ export function deadlineText(date: string): { text: string; tone: string } {
   if (d === null) return { text: 'No deadline', tone: 'text-fg-4' }
   const text = d < 0 ? `${-d}d overdue` : d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : d < 14 ? `Due in ${d}d` : new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
   return { text, tone: d < 0 ? 'text-bad' : d <= 2 ? 'text-warn' : 'text-fg-3' }
+}
+
+/** Open a project with an instruction ready for its editor (nothing is sent until the user presses Send). */
+export function draftFor(projectId: string, text: string, role?: string): void {
+  sessionStorage.setItem(`draft:${projectId}`, text)
+  if (role) { localStorage.setItem('role', role); window.dispatchEvent(new CustomEvent('studio:role', { detail: role })) }
+  window.dispatchEvent(new CustomEvent('studio:draft', { detail: { projectId, text } }))
+  useApp.getState().go('workspace', projectId)
 }

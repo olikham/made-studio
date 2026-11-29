@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createReadStream, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -30,7 +31,9 @@ function serveMedia(services: Services) {
   protocol.handle('msmedia', (request) => {
     const path = new URL(request.url).searchParams.get('p') ?? ''
     const type = MIME[extname(path).toLowerCase()]
-    const roots = [dirs.cache, ...services.projects.list().map((p) => p.dir), services.settings.get().exportsDir]
+    const settings = services.settings.get()
+    // Template thumbnails, saved components and the asset library folder are media too.
+    const roots = [dirs.cache, dirs.templates, dirs.components, ...services.projects.list().map((p) => p.dir), settings.exportsDir, settings.libraryDir].filter(Boolean)
     if (!type || !roots.some((root) => isInside(root, path))) return new Response('Forbidden', { status: 403, headers: { 'Access-Control-Allow-Origin': '*' } })
     let size: number
     try { size = statSync(path).size } catch { return new Response('Not found', { status: 404 }) }
@@ -85,6 +88,30 @@ function hostPreviewFrames(services: Services) {
 }
 let window: BrowserWindow | null = null
 
+/**
+ * A sign-in page in its own in-memory browser session: no cookies are shared with the app, other
+ * editors or the default browser, so each editor can sign in to a different account. It has no
+ * preload and no access to Made Studio. Made Studio never sees the password or tokens: the page
+ * hands them straight to the official CLI's own local callback or device sign-in.
+ */
+function signInWindow(url: string, title: string, onClosed: () => void): BrowserWindow {
+  const partition = `signin-${randomUUID()}`
+  const signIn = session.fromPartition(partition)
+  // Some identity providers refuse embedded browsers; present as the Chrome it is.
+  signIn.setUserAgent(session.defaultSession.getUserAgent().replace(/\s(Electron|made-studio)\/\S+/g, ''))
+  signIn.setPermissionRequestHandler((_c, permission, done) => done(permission === 'clipboard-sanitized-write'))
+  const win = new BrowserWindow({
+    width: 560, height: 760, title, parent: window ?? undefined, autoHideMenuBar: true, backgroundColor: '#ffffff',
+    webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false }
+  })
+  win.webContents.setWindowOpenHandler(({ url: next }) => (/^https:\/\//.test(next) ? { action: 'allow' } : { action: 'deny' }))
+  win.webContents.on('will-navigate', (event, next) => { if (!/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(next)) event.preventDefault() })
+  win.on('page-title-updated', (event) => event.preventDefault())
+  win.on('closed', () => { onClosed(); void signIn.clearStorageData() })
+  void win.loadURL(url)
+  return win
+}
+
 const overlay = (theme: 'dark' | 'light') => ({
   color: theme === 'dark' ? '#0c0d0f' : '#eceef0', symbolColor: theme === 'dark' ? '#a5a8ad' : '#43464c', height: 39
 })
@@ -138,7 +165,7 @@ if (!app.requestSingleInstanceLock()) {
     serveMedia(services)
     hostPreviewFrames(services)
     session.defaultSession.setPermissionRequestHandler((_c, permission, done) => done(permission === 'fullscreen' || permission === 'clipboard-sanitized-write'))
-    const handlers = createHandlers(services, () => window, (theme) => window?.setTitleBarOverlay(overlay(theme))) as Record<string, (input: unknown) => unknown>
+    const handlers = createHandlers(services, () => window, (theme) => window?.setTitleBarOverlay(overlay(theme)), signInWindow) as Record<string, (input: unknown) => unknown>
     ipcMain.handle('studio:invoke', async (event, channel: Channel, input: unknown) => {
       // Only the application's own top frame may call in; composition iframes cannot.
       if (event.senderFrame !== window?.webContents.mainFrame) return { ok: false, error: 'Blocked' }
@@ -162,6 +189,7 @@ if (!app.requestSingleInstanceLock()) {
       app.releaseSingleInstanceLock()
       services.renders.stopAll()
       services.previews.stopAll()
+      services.editors.cancelAll()
       void services.agents.stopAll().finally(() => setTimeout(() => app.quit(), 300))
     })
   })

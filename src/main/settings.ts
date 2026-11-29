@@ -30,6 +30,8 @@ export const settingsSchema = z.object({
   decemberProfitTarget: z.number().min(0).max(10_000_000),
   linkLargeMedia: z.boolean(),
   notifications: z.boolean(),
+  libraryDir: z.string(),
+  defaultEditor: z.string().max(40),
   consent: z.object({ claude: z.boolean(), codex: z.boolean() })
 })
 
@@ -56,6 +58,8 @@ export function defaults(): Settings {
     decemberProfitTarget: 2000,
     linkLargeMedia: false,
     notifications: true,
+    libraryDir: join(parse(defaultRoot).dir, 'Made Studio Library'),
+    defaultEditor: '',
     consent: { claude: false, codex: false }
   }
 }
