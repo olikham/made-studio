@@ -17,7 +17,24 @@ hyperframes preview server   ◄──────    projects · assets · chec
 | `src/main/hyperframes.ts` | CLI wrapper, timeline and check parsing, preview servers |
 | `src/main/render.ts` | Queue, progress, verification, delivery |
 | `src/main/checkpoints.ts` | Git history stored outside the project |
+| `src/shared/business.ts` | Business record schemas and pure maths: finance summary, analysis, reminders, CSV |
+| `src/main/business.ts` | Business records, portfolio files, CSV import and export |
+| `src/main/agents/ask.ts` | One-off editor questions (read a listing, draft a reply, research, outreach) |
 | `src/renderer/src/` | Interface: `pages/`, `workspace/`, `ui.tsx` |
+
+## Business data
+Clients, opportunities, prospects, portfolio pieces, invoices, payments, expenses and time logs live
+in one `records` table (kind, id, JSON data, client and project links), each kind validated by its Zod
+schema. Every figure on Home and Finances is computed from these records by `financeSummary`; nothing
+is estimated. Money received comes only from payments, so an unpaid invoice is never counted as cash.
+
+Editor questions run the editor's CLI once in an empty temporary folder with no file tools (Claude:
+`--tools ""`, or web search and fetch only for research; Codex: read-only sandbox). Pasted material is
+wrapped in tags and the prompt says it is material, not instructions. An editor only fills empty
+fields, and each filled field is marked as inferred until you edit it.
+
+CSV import parses the file locally, matches existing prospects by website, email or company, and adds
+only new ones. Export prefixes formula characters so spreadsheets do not run them.
 
 ## Security model
 - Context isolation and sandbox on, Node integration off. One IPC channel, checked to come from the

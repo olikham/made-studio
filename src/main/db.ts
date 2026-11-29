@@ -47,7 +47,14 @@ export const MIGRATIONS = [
      projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, item TEXT NOT NULL,
      status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', updatedAt TEXT NOT NULL, PRIMARY KEY (projectId, item));
    CREATE TABLE qa_signoff (
-     projectId TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, at TEXT NOT NULL, version TEXT);`
+     projectId TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, at TEXT NOT NULL, version TEXT);`,
+  // Phase 3: business records. One table: each kind is validated by its schema in shared/business.ts.
+  // Money and time records keep their project and client ids when those are deleted, so history stays.
+  `CREATE TABLE records (
+     kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, clientId TEXT NOT NULL DEFAULT '',
+     projectId TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY (kind, id));
+   CREATE INDEX records_client ON records(clientId);
+   CREATE INDEX records_project ON records(projectId);`
 ]
 
 type Row = Record<string, unknown>

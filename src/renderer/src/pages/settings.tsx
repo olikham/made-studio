@@ -102,7 +102,11 @@ export function SettingsPage() {
       </Group>
       <Group title="Business">
         <Saved name="businessName" label="Business name" />
+        <Saved name="businessEmail" label="Business email" hint="Used only in drafts you review." />
+        <Saved name="businessWebsite" label="Website" hint="Editors may mention it in drafted replies. Made Studio never changes your website." />
         <Saved name="decemberProfitTarget" label="December 2026 profit target (£)" type="number" />
+        <Saved name="monthlyProfitGoal" label="Monthly profit goal (£)" type="number" hint="For every other month. 0 means no goal." />
+        <Saved name="monthlyRevenueGoal" label="Monthly revenue goal (£)" type="number" hint="Money received in a month. 0 means no goal." />
       </Group>
       <Health />
       <Group title="About">

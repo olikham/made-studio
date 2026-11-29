@@ -20,7 +20,11 @@ export const dirs = {
   /** One sign-in folder per editor (CLAUDE_CONFIG_DIR / CODEX_HOME). */
   editors: join(dataDir, 'editors'),
   templates: join(dataDir, 'library', 'templates'),
-  components: join(dataDir, 'library', 'components')
+  components: join(dataDir, 'library', 'components'),
+  /** Thumbnails and preview copies for portfolio pieces. */
+  portfolio: join(dataDir, 'portfolio'),
+  /** Empty working folder for one-off editor questions (no project files in reach). */
+  ask: join(dataDir, 'cache', 'ask')
 }
 for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
 app.setPath('userData', dirs.chromium)

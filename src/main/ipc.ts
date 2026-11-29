@@ -9,6 +9,9 @@ import { agentInfo } from './agents/detect'
 import { Editors } from './agents/editors'
 import { Library } from './library'
 import { Studio } from './studio'
+import { Business } from './business'
+import { Asker, applicationPrompt, listingPrompt, mergeListing, outreachPrompt, readApplication, researchPrompt, vocabulary } from './agents/ask'
+import { RECORDS, canPublish, type RecordKind } from '@shared/business'
 import { Assets } from './assets'
 import { Checkpoints } from './checkpoints'
 import type { Database } from './db'
@@ -45,7 +48,9 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const previews = new PreviewServers()
   const library = new Library()
   const studio = new Studio(db, projects, assets, checkpoints, renders)
-  return { db, settings, checkpoints, projects, assets, locks, renders, agents, previews, editors, library, studio }
+  const business = new Business(db, projects, settings, library)
+  const asker = new Asker(() => editors!, () => settings.get())
+  return { db, settings, checkpoints, projects, assets, locks, renders, agents, previews, editors, library, studio, business, asker }
 }
 export type Services = ReturnType<typeof createServices>
 
@@ -55,7 +60,19 @@ export function createHandlers(
   s: Services, window: () => BrowserWindow | null, themed: (theme: 'dark' | 'light') => void,
   signInWindow: (url: string, title: string, onClosed: () => void) => BrowserWindow
 ) {
-  const { db, projects, assets, checkpoints, locks, renders, agents, previews, settings, editors, library, studio } = s
+  const { db, projects, assets, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, asker } = s
+  const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
+  const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
+  /** Agent and render time per project, kept apart from the hours the user logs. */
+  const durations = () => {
+    const agentMs = db.all<{ projectId: string; ms: number }>('SELECT projectId, SUM(durationMs) AS ms FROM sessions GROUP BY projectId')
+    const renderMs = new Map<string, number>()
+    for (const r of renders.list()) {
+      if (r.startedAt && r.finishedAt) renderMs.set(r.projectId, (renderMs.get(r.projectId) ?? 0) + Date.parse(r.finishedAt) - Date.parse(r.startedAt))
+    }
+    const ids = new Set([...agentMs.map((a) => a.projectId), ...renderMs.keys()])
+    return [...ids].map((projectId) => ({ projectId, agentMs: agentMs.find((a) => a.projectId === projectId)?.ms ?? 0, renderMs: renderMs.get(projectId) ?? 0 }))
+  }
   /** Change a project's files with the project locked, then checkpoint the result. */
   const changing = async <T>(projectId: string, label: string, work: () => Promise<T>): Promise<T> => {
     const dir = projects.require(projectId).dir
@@ -270,7 +287,72 @@ export function createHandlers(
     'collections.create': ({ name }) => assets.createCollection(name),
     'collections.add': ({ id: cid, assetIds }) => assets.addToCollection(id.parse(cid), assetIds),
     'collections.removeItems': ({ id: cid, assetIds }) => assets.removeFromCollection(id.parse(cid), assetIds),
-    'collections.remove': ({ id: cid }) => assets.removeCollection(id.parse(cid))
+    'collections.remove': ({ id: cid }) => assets.removeCollection(id.parse(cid)),
+
+    'records.list': ({ kind: k }) => business.list(kind.parse(k)),
+    'records.save': ({ kind: k, id: rid, data }) => {
+      const recordKind = kind.parse(k)
+      // Client work goes public only with the client's permission.
+      if (recordKind === 'portfolio') {
+        const piece = RECORDS.portfolio.parse(data)
+        if (piece.publication === 'published' && !canPublish(piece)) throw new Error('Client work can be marked published only once the client has given permission.')
+      }
+      return business.save(recordKind, rid === null ? null : id.parse(rid), data)
+    },
+    'records.remove': ({ kind: k, id: rid }) => business.remove(kind.parse(k), id.parse(rid)),
+    'business.finance': ({ month }) => business.finance(z.string().regex(/^\d{4}-\d{2}$/).parse(month), durations()),
+    'business.analysis': () => business.analysis(),
+    'business.reminders': ({ days }) => business.reminders(z.number().int().min(0).max(60).parse(days)),
+    'portfolio.fromProject': ({ projectId }) => business.fromProject(id.parse(projectId), renders.list()),
+    'portfolio.attach': async ({ id: pid, field }) => {
+      const kindOf = z.enum(['thumbnail', 'preview']).parse(field)
+      const result = await dialog.showOpenDialog(window()!, {
+        title: kindOf === 'thumbnail' ? 'Choose a thumbnail image' : 'Choose a preview video', properties: ['openFile'],
+        filters: [kindOf === 'thumbnail' ? { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] } : { name: 'Videos', extensions: ['mp4', 'mov', 'webm', 'm4v'] }]
+      })
+      return result.canceled || !result.filePaths[0] ? null : business.attach(id.parse(pid), kindOf, result.filePaths[0])
+    },
+    'outreach.import': async () => {
+      const result = await dialog.showOpenDialog(window()!, { title: 'Import prospects from CSV', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] })
+      if (result.canceled || !result.filePaths[0]) return null
+      if (statSync(result.filePaths[0]).size > 20e6) throw new Error('That CSV is over 20 MB.')
+      return business.importProspects(readFileSync(result.filePaths[0], 'utf8'))
+    },
+    'outreach.export': async () => {
+      const result = await dialog.showSaveDialog(window()!, {
+        title: 'Export prospects', defaultPath: join(app.getPath('documents'), `made-studio-prospects-${new Date().toISOString().slice(0, 10)}.csv`),
+        filters: [{ name: 'CSV', extensions: ['csv'] }]
+      })
+      if (result.canceled || !result.filePath) return null
+      // Always a file the user chose in the dialog; nothing else is written.
+      writeFileSync(result.filePath, `\uFEFF${business.exportProspects()}`)
+      return result.filePath
+    },
+    'ai.readListing': async ({ id: oid, editorId }) => {
+      const current = business.get('opportunities', id.parse(oid))
+      if (!current.message.trim()) throw new Error('Paste the original message first.')
+      const answer = await asker.ask(listingPrompt(current, vocabulary(business.list('opportunities'))), { editorId: id.parse(editorId) })
+      const { next, filled } = mergeListing(current, answer.text)
+      return { record: business.save('opportunities', current.id, next), filled, editor: answer.editor }
+    },
+    'ai.application': async ({ id: oid, editorId }) => {
+      const current = business.get('opportunities', id.parse(oid))
+      const pieces = business.list('portfolio').filter((p) => p.publication !== 'draft' && canPublish(p))
+      const answer = await asker.ask(applicationPrompt(current, pieces, businessInfo()), { editorId: id.parse(editorId) })
+      const draft = readApplication(answer.text, pieces.map((p) => p.id))
+      return { record: business.save('opportunities', current.id, { ...current, draft: draft.message, portfolioIds: draft.pieces }), why: draft.why, editor: answer.editor }
+    },
+    'ai.research': async ({ id: pid, editorId, web }) => {
+      const current = business.get('prospects', id.parse(pid))
+      const answer = await asker.ask(researchPrompt(current, !!web), { editorId: id.parse(editorId), web: !!web })
+      return { record: business.save('prospects', current.id, { ...current, research: answer.text.slice(0, 20_000) }), editor: answer.editor }
+    },
+    'ai.outreach': async ({ id: pid, editorId }) => {
+      const current = business.get('prospects', id.parse(pid))
+      const pieces = business.list('portfolio').filter((p) => p.publication !== 'draft' && canPublish(p))
+      const answer = await asker.ask(outreachPrompt(current, pieces, businessInfo()), { editorId: id.parse(editorId) })
+      return { record: business.save('prospects', current.id, { ...current, draft: answer.text.slice(0, 20_000) }), editor: answer.editor }
+    }
   }
   return handlers
 }

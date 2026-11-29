@@ -13,10 +13,15 @@ import { NewProject } from './pages/new-project'
 import { AssetsPage } from './pages/assets'
 import { Renders } from './pages/renders'
 import { SettingsPage } from './pages/settings'
-import { Unavailable } from './pages/unavailable'
 import { Workspace } from './workspace'
 import { EditorsDialog } from './editors'
 import { Templates } from './pages/templates'
+import { Clients } from './pages/clients'
+import { Opportunities } from './pages/opportunities'
+import { Outreach } from './pages/outreach'
+import { Portfolio } from './pages/portfolio'
+import { Finances } from './pages/finances'
+import { BusinessDialogs } from './pages/money'
 
 class Boundary extends Component<{ children: ReactNode; page: string }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -89,13 +94,18 @@ function App() {
             {page === 'renders' && <Renders />}
             {page === 'settings' && <SettingsPage />}
             {page === 'templates' && <Templates />}
-            {(['clients', 'opportunities', 'outreach', 'portfolio', 'finances'] as const).map((p) => page === p && <Unavailable key={p} page={p} />)}
+            {page === 'clients' && <Clients />}
+            {page === 'opportunities' && <Opportunities />}
+            {page === 'outreach' && <Outreach />}
+            {page === 'portfolio' && <Portfolio />}
+            {page === 'finances' && <Finances />}
           </Boundary>
         </main>
       </div>
       <CommandMenu />
       <NewProject />
       <EditorsDialog />
+      <BusinessDialogs />
     </div>
   )
 }

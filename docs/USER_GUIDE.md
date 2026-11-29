@@ -48,3 +48,29 @@ edits in the project and an allow-list of HyperFrames commands, with web tools o
 workspace-write sandbox. Agents execute no uploads or publishing through HyperFrames, and a
 composition's own scripts run in a sandboxed browser during preview, check and render. Only import
 compositions you trust.
+
+## Clients
+**Clients** holds contact details, socials, pricing, retainer, notes and testimonials. Add a brand kit
+per brand; choosing that client and brand in **New video** copies the kit into the brief. A client's
+page lists its projects, invoices and payments.
+
+## Opportunities and analysis
+Paste a listing with **Add opportunity**. "Read it with an editor" fills the empty fields; values
+marked **AI** are the editor's reading, and editing a field confirms it. **Draft reply** writes an
+application using portfolio pieces you are allowed to show. Copy it, send it yourself, then press
+"Mark applied". **Analysis** compares what listings ask for with your portfolio. Record exchange rates
+there so foreign budgets count in pounds.
+
+## Outreach
+Add prospects or import a CSV. Import only adds people who are not already in the list. Research and
+drafts need a signed-in editor. Made Studio never sends anything: after sending a message yourself,
+press "I sent it" to log it and set a follow-up.
+
+## Portfolio
+Add pieces by hand or from a project's latest render. Client work needs the client's permission
+before it can be marked published or used in replies.
+
+## Finances
+Create invoices, record payments against them, and log expenses and time. Received money, outstanding
+invoices, booked work and profit before tax are shown separately. Goals are set in Settings; the
+December 2026 target is 2,000 GBP profit.

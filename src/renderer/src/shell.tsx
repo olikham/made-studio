@@ -3,11 +3,13 @@ import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
 import {
   Briefcase, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, PanelLeft,
-  Plus, PoundSterling, Radar, Search, Send, Settings, ShieldCheck, Sun, Upload, Users, type LucideIcon
+  Clock, FileText, Plus, PoundSterling, Radar, Receipt, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
 import { api, attempt, cx, useApp, type Page } from './lib'
 import { IconButton, Kbd, Tip } from './ui'
 import { importFootage } from './pages/actions'
+import { openDialog } from './pages/money'
+import { useRecords } from './pages/business-ui'
 
 export const Mark = () => (
   <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
@@ -41,11 +43,11 @@ export const NAV: { page: Page; label: string; icon: LucideIcon; phase?: number;
   { page: 'templates', label: 'Library', icon: LayoutTemplate },
   { page: 'assets', label: 'Assets', icon: Images },
   { page: 'renders', label: 'Render queue', icon: ListVideo },
-  { page: 'clients', label: 'Clients', icon: Users, phase: 3, gap: true },
-  { page: 'opportunities', label: 'Opportunities', icon: Radar, phase: 3 },
-  { page: 'outreach', label: 'Outreach', icon: Send, phase: 3 },
-  { page: 'portfolio', label: 'Portfolio', icon: Briefcase, phase: 3 },
-  { page: 'finances', label: 'Finances', icon: PoundSterling, phase: 3 }
+  { page: 'clients', label: 'Clients', icon: Users, gap: true },
+  { page: 'opportunities', label: 'Opportunities', icon: Radar },
+  { page: 'outreach', label: 'Outreach', icon: Send },
+  { page: 'portfolio', label: 'Portfolio', icon: Briefcase },
+  { page: 'finances', label: 'Finances', icon: PoundSterling }
 ]
 
 function useNarrow(query: string) {
@@ -103,6 +105,7 @@ export function CommandMenu() {
   const run = (work: () => unknown) => () => { close(); void work() }
   const app = useApp.getState
   const current = projects.find((p) => p.id === projectId)
+  const clients = useRecords('clients').items ?? []
   const entry = (label: string, icon: LucideIcon, work: () => unknown, hint?: string, value = label) => {
     const Icon = icon
     return (
@@ -134,6 +137,13 @@ export function CommandMenu() {
                   if (project) { await app().loadProjects(); app().go('workspace', project.id) }
                 })}
                 {entry('Add or manage editors', Users, () => useApp.setState({ editorsDialog: true }), undefined, 'editors accounts sign in claude chatgpt codex')}
+                {entry('Create a client', UserPlus, () => openDialog('client'), undefined, 'new client customer')}
+                {entry('Add a job listing', Radar, () => openDialog('opportunity'), undefined, 'add opportunity discord job listing')}
+                {entry('Add a prospect', Send, () => openDialog('prospect'), undefined, 'new prospect outreach lead')}
+                {entry('Record a payment', PoundSterling, () => openDialog('payment'), undefined, 'record payment received money')}
+                {entry('Record an invoice', FileText, () => openDialog('invoice'), undefined, 'invoice bill')}
+                {entry('Record an expense', Receipt, () => openDialog('expense'), undefined, 'expense cost subscription')}
+                {entry('Log time', Clock, () => openDialog('time', current ? { projectId: current.id } : undefined), undefined, 'log time hours tracking')}
                 {entry('Start a video from a template', LayoutTemplate, () => { localStorage.setItem('library-tab', 'templates'); app().go('templates') })}
                 {entry('Run system health check', ShieldCheck, () => app().go('settings'))}
                 {entry(settings?.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', settings?.theme === 'dark' ? Sun : Moon,
@@ -142,6 +152,11 @@ export function CommandMenu() {
               {projects.length > 0 && (
                 <Command.Group heading="Projects">
                   {projects.map((p) => entry(p.name, Clapperboard, () => app().go('workspace', p.id), p.client, `${p.name} ${p.client} ${p.id}`))}
+                </Command.Group>
+              )}
+              {clients.length > 0 && (
+                <Command.Group heading="Clients">
+                  {clients.map((c) => entry(c.name, Users, () => { useApp.setState({ focus: c.id }); app().go('clients') }, c.company, `client ${c.name} ${c.company} ${c.id}`))}
                 </Command.Group>
               )}
               <Command.Group heading="Go to">

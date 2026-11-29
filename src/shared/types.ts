@@ -1,4 +1,5 @@
 /** Types shared by the main process, preload and renderer. */
+import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder } from './business'
 
 export const PROJECT_STATUSES = [
   'brief', 'planning', 'generating', 'editing', 'internal-review',
@@ -38,6 +39,8 @@ export interface ProjectInput {
   duration: number
   deadline: string
   price: number
+  /** The client record this project belongs to; '' for a name typed by hand. */
+  clientId: string
 }
 
 export interface Project extends ProjectInput {
@@ -354,6 +357,11 @@ export interface Settings {
   accent: 'amber' | 'azure' | 'jade' | 'coral' | 'steel'
   businessName: string
   decemberProfitTarget: number
+  monthlyProfitGoal: number
+  monthlyRevenueGoal: number
+  rates: Record<string, number>
+  businessEmail: string
+  businessWebsite: string
   linkLargeMedia: boolean
   notifications: boolean
   /** A folder of reusable stock media (music, SFX, logos) browsable from Assets. */
@@ -475,6 +483,21 @@ export interface Api {
   'collections.add': [{ id: string; assetIds: string[] }, void]
   'collections.removeItems': [{ id: string; assetIds: string[] }, void]
   'collections.remove': [{ id: string }, void]
+  // Phase 3. Records are validated in the main process by the schema for their kind.
+  'records.list': [{ kind: RecordKind }, unknown[]]
+  'records.save': [{ kind: RecordKind; id: string | null; data: unknown }, unknown]
+  'records.remove': [{ kind: RecordKind; id: string }, void]
+  'business.finance': [{ month: string }, FinanceSummary]
+  'business.analysis': [void, Analysis]
+  'business.reminders': [{ days: number }, Reminder[]]
+  'portfolio.fromProject': [{ projectId: string }, PortfolioPiece]
+  'portfolio.attach': [{ id: string; field: 'thumbnail' | 'preview' }, PortfolioPiece | null]
+  'outreach.import': [void, { added: number; duplicates: number; skipped: number; unmapped: string[] } | null]
+  'outreach.export': [void, string | null]
+  'ai.readListing': [{ id: string; editorId: string }, { record: Opportunity; filled: InferableField[]; editor: string }]
+  'ai.application': [{ id: string; editorId: string }, { record: Opportunity; why: string; editor: string }]
+  'ai.research': [{ id: string; editorId: string; web: boolean }, { record: Prospect; editor: string }]
+  'ai.outreach': [{ id: string; editorId: string }, { record: Prospect; editor: string }]
 }
 export type Channel = keyof Api
 

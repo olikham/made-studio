@@ -21,9 +21,9 @@ stopped if it reports an API key source.
 
 ## Phases
 1. **Core** — shell, design system, database, projects, HyperFrames, preview, timeline, Claude + Codex,
-   timestamp feedback, checkpoints, asset import, render/export, settings, health. *(current)*
-2. **Efficiency** — templates, reusable components, storyboard workflow, advanced assets, QA workflow.
-3. **Business** — clients, opportunities, analysis, outreach, portfolio, finances.
-4. **Advanced** — richer annotations, template parameters, integrations, automation.
+   timestamp feedback, checkpoints, asset import, render/export, settings, health. *(done)*
+2. **Efficiency** — templates, reusable components, storyboard workflow, advanced assets, QA workflow. *(done)*
+3. **Business** — clients, opportunities, analysis, outreach, portfolio, finances. *(done)*
+4. **Advanced** — richer annotations, template parameters, integrations, automation. *(next)*
 
-Unbuilt sections appear in the app as unavailable. Nothing is simulated.
+Every section in the app is built. Nothing is simulated: figures come from recorded data.

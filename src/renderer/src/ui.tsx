@@ -73,12 +73,12 @@ const fill = (className?: string) => !/(^|\s)w-/.test(className ?? '') && 'w-ful
 export const Input = ({ className, ...props }: ComponentProps<'input'>) => <input {...props} className={cx(field, 'h-7', fill(className), className)} />
 export const Textarea = ({ className, ...props }: ComponentProps<'textarea'>) => <textarea {...props} className={cx(field, 'resize-y py-1.5 leading-[19px]', fill(className), className)} />
 
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: ReactNode; className?: string }) {
+export function Field({ label, hint, children, className, aside }: { label: string; hint?: string; children: ReactNode; className?: string; aside?: ReactNode }) {
   return (
     <div className={cx('flex min-w-0 flex-col gap-1', className)}>
       {/* The hint sits outside the label so the control's accessible name is just the label. */}
       <label className="flex min-w-0 flex-col gap-1">
-        <span className="text-xs font-medium text-fg-2">{label}</span>
+        <span className="flex items-center justify-between gap-2 text-xs font-medium text-fg-2">{label}{aside}</span>
         {children}
       </label>
       {hint && <span className="text-2xs text-fg-3">{hint}</span>}

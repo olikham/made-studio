@@ -33,7 +33,7 @@ function serveMedia(services: Services) {
     const type = MIME[extname(path).toLowerCase()]
     const settings = services.settings.get()
     // Template thumbnails, saved components and the asset library folder are media too.
-    const roots = [dirs.cache, dirs.templates, dirs.components, ...services.projects.list().map((p) => p.dir), settings.exportsDir, settings.libraryDir].filter(Boolean)
+    const roots = [dirs.cache, dirs.templates, dirs.components, dirs.portfolio, ...services.projects.list().map((p) => p.dir), settings.exportsDir, settings.libraryDir].filter(Boolean)
     if (!type || !roots.some((root) => isInside(root, path))) return new Response('Forbidden', { status: 403, headers: { 'Access-Control-Allow-Origin': '*' } })
     let size: number
     try { size = statSync(path).size } catch { return new Response('Not found', { status: 404 }) }

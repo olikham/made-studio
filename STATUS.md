@@ -26,14 +26,42 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 - **Assets**: tags, collections, "used by" tracking, bulk copy to a project, an asset library folder
   setting, and "Find new files in assets folder".
 
+## Phase 3: working
+- **Clients**: contact details, website and socials, one-off or recurring, retainer, pricing, notes,
+  testimonials, and a brand kit (guidelines, style, colours, fonts) with several brands per client.
+  New video can start from a client and brand and fills the brand kit in. Each client shows its
+  projects, invoices, payments and what is outstanding.
+- **Opportunities**: listings are pasted in by hand (no Discord connection, tokens or scraping), with
+  every field from the spec and the nine statuses. An editor can read a pasted message and fill the
+  empty fields; those values are marked **AI** until you edit them. The application assistant drafts a
+  reply using portfolio pieces you may show; you copy it and send it yourself.
+- **Analysis**: styles, niches, skills and references (confirmed and AI counts kept apart), average
+  and median budgets in GBP using your recorded exchange rates, budgets by niche, recurring clients,
+  portfolio coverage and gaps, and matching templates.
+- **Outreach**: a prospect CRM with research (optionally with web search, Claude only) and message
+  drafts. Nothing is sent: "I sent it" records that you did. CSV import adds new prospects only and
+  never overwrites existing ones; CSV export is spreadsheet-safe. Google Sheets is not connected; use
+  CSV for now.
+- **Portfolio**: client and spec pieces, categories, client permission and publication state. Client
+  work cannot be marked published or offered in replies without permission. Pieces can be made from a
+  project's latest render. Your website is never touched.
+- **Finances**: invoices (draft, sent, void; paid comes only from recorded payments), payments in any
+  currency with a recorded rate, one-off and recurring expenses, manual time logs with agent and render
+  time shown separately. Received, outstanding, overdue, booked, expenses and profit before tax are
+  kept apart; unpaid invoices never count as cash. December 2026 goal of 2,000 GBP profit, monthly
+  goals, monthly chart, revenue by client, profit by project type.
+- **Home** uses only recorded figures: today's tasks (deadlines, unpaid invoices, follow-ups), new
+  opportunities, money this month, goals, and quick actions for client, opportunity and payment.
+
 ## Not built
-Clients, opportunities and job analysis, outreach, portfolio, finances, invoices, payments and time
-tracking (Home shows booked project value and the December target only).
+- Google Sheets sync, email sending, or any automatic outreach (intentionally manual).
+- Tax calculations (profit is before tax) and invoice PDFs.
 
 Gaps inside built areas:
 - Settings: no editable shortcuts, automation page, backup options or HyperFrames path.
 - Timeline: inspection only. No preview quality control and no render time-remaining estimate.
 - Reminders appear on Home only; notifications cover finished renders.
+- AI reading and drafts need a signed-in editor; each question uses a little plan usage.
 - No `.exe` installer. No official API integrations.
 
 ## Known issues
@@ -54,13 +82,16 @@ Gaps inside built areas:
 None.
 
 ## Tests
-- Type check: pass. Unit tests: 42/42.
+- Type check: pass. Unit tests: 64/64.
+- `node tests/e2e/phase3.mjs --live` against the built app: 10/10, including a real Haiku read of a
+  pasted listing and a drafted reply. Clients, brand kit into a new video, CSV import without
+  duplicates, portfolio permission, finance figures and Home all checked. No console errors.
 - `node tests/e2e/phase2.mjs --live` against the built app: 12/12 in one run, including a real Haiku
   edit as a chosen editor, both sign-in windows (opened and cancelled), storyboard, QA sign-off,
   templates, components, registry and assets. No console errors.
-- Phase 1 end-to-end results are unchanged from the previous report.
+- Phase 1 and 2 end-to-end results are unchanged from the previous report.
 
 ## Next
-1. Sign in a second Claude or ChatGPT account and make one real client video with it.
-2. Payments and expenses, so Home can show December profit.
-3. Clients and the opportunity tracker.
+1. Enter real clients, invoices and payments so December's profit reflects reality.
+2. Sign in a second Claude or ChatGPT account and make one real client video with it.
+3. Phase 4: richer annotations, template parameters, integrations (Google Sheets), automation.

@@ -18,6 +18,8 @@ export type Page =
   | 'home' | 'projects' | 'workspace' | 'templates' | 'assets' | 'renders'
   | 'clients' | 'opportunities' | 'outreach' | 'portfolio' | 'finances' | 'settings'
 
+export type BusinessDialog = 'payment' | 'invoice' | 'expense' | 'time' | 'client' | 'opportunity' | 'prospect'
+
 interface AppState {
   page: Page
   projectId: string | null
@@ -31,6 +33,12 @@ interface AppState {
   editorsDialog: boolean
   /** Template preselected when the New video dialog opens. */
   templateChoice: string | null
+  /** Client preselected when the New video dialog opens. */
+  clientChoice: string | null
+  /** A quick-add dialog for business records, with optional preset fields. */
+  businessDialog: { kind: BusinessDialog; preset?: Record<string, unknown> } | null
+  /** A record to select when its page opens. */
+  focus: string | null
   navCollapsed: boolean
   go(page: Page, projectId?: string): void
   loadProjects(): Promise<void>
@@ -55,6 +63,9 @@ export const useApp = create<AppState>((set, get) => ({
   newProject: false,
   editorsDialog: false,
   templateChoice: null,
+  clientChoice: null,
+  businessDialog: null,
+  focus: null,
   navCollapsed: localStorage.getItem('nav-collapsed') === '1',
   go(page, projectId) {
     if (projectId) localStorage.setItem('last-project', projectId)

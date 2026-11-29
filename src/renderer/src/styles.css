@@ -26,6 +26,9 @@
   --track-audio: oklch(0.57 0.06 135);
   --track-captions: oklch(0.58 0.06 330);
   --track-other: oklch(0.5 0.01 264);
+  /* Two-series chart colours, validated for colour-blind separation against the panel. */
+  --chart-1: #4f8fdc;
+  --chart-2: #c77630;
 }
 :root[data-theme='light'] {
   color-scheme: light;
@@ -50,6 +53,8 @@
   --track-audio: oklch(0.82 0.07 135);
   --track-captions: oklch(0.82 0.06 330);
   --track-other: oklch(0.84 0.008 264);
+  --chart-1: #2f6fc0;
+  --chart-2: #c46a1e;
 }
 :root[data-accent='amber'] { --hue: 68; --chroma: 0.135; }
 :root[data-accent='azure'] { --hue: 238; --chroma: 0.12; }

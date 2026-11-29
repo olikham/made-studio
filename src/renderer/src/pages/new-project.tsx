@@ -5,11 +5,15 @@ import { api, attempt, cx, useApp } from '../lib'
 import { MANUAL, preferredEditor } from '../editors'
 import { Button, Dialog, Field, IconButton, Input, Select, Textarea } from '../ui'
 import { droppedPaths, importPaths } from './actions'
+import { useRecords } from './business-ui'
+import { brandKit } from './clients'
 
 const STEPS = ['Format', 'Brief', 'Footage']
 
 export function NewProject() {
-  const { newProject: open, settings, templateChoice } = useApp()
+  const { newProject: open, settings, templateChoice, clientChoice } = useApp()
+  const clients = useRecords('clients').items ?? []
+  const [kit, setKit] = useState('')
   const editors = useApp((s) => s.editors) ?? []
   const [templates, setTemplates] = useState<Template[]>([])
   const [templateId, setTemplateId] = useState('')
@@ -29,9 +33,12 @@ export function NewProject() {
     void api('templates.list').then(setTemplates, () => setTemplates([]))
     setForm({
       name: '', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: settings.defaultFormat,
-      width: format.width, height: format.height, fps: settings.defaultFps, duration: settings.defaultDuration, deadline: '', price: 0
+      width: format.width, height: format.height, fps: settings.defaultFps, duration: settings.defaultDuration, deadline: '', price: 0, clientId: ''
     })
+    setKit('')
   }, [open])
+  // A client chosen before opening (from its page) fills in once the form exists.
+  useEffect(() => { if (open && form && clientChoice && !form.clientId && clients.length) chooseClient(clientChoice) }, [open, form?.name === '', clientChoice, clients.length])
 
   // A template fixes the canvas, so its size and length replace the form's.
   const template = templates.find((t) => t.id === templateId)
@@ -40,7 +47,20 @@ export function NewProject() {
   }, [template?.id])
   if (!form) return null
   const set = (patch: Partial<ProjectInput>) => setForm({ ...form, ...patch })
-  const close = () => !busy && useApp.setState({ newProject: false, templateChoice: null })
+  const close = () => !busy && useApp.setState({ newProject: false, templateChoice: null, clientChoice: null })
+  /** A client record (optionally one of its brands) fills the client name and brand guidelines from its brand kit. */
+  function chooseClient(value: string) {
+    setKit(value)
+    if (!form) return
+    const [cid, bid] = value.split(':')
+    const client = clients.find((c) => c.id === cid)
+    if (!client) { setForm({ ...form, clientId: '', client: '', brand: '' }); return }
+    const brand = client.brands.find((b) => b.id === bid)
+    setForm({ ...form, clientId: client.id, client: brand?.name ? `${client.name} · ${brand.name}` : client.name, brand: brandKit(client, brand), price: form.price })
+  }
+  const clientOptions = [{ value: '', label: 'Not a saved client' }, ...clients.flatMap((c) => [
+    { value: c.id, label: c.company ? `${c.name} · ${c.company}` : c.name },
+    ...c.brands.filter((b) => b.name).map((b) => ({ value: `${c.id}:${b.id}`, label: `${c.name} › ${b.name}` }))])]
   const valid = form.name.trim() && form.width > 0 && form.height > 0 && form.duration > 0
 
   const create = async () => {
@@ -55,7 +75,7 @@ export function NewProject() {
           ? `This project starts from the template "${template.name}". Adapt it to the client brief in PROJECT_CONTEXT.md: replace its copy, colours and media with this client's, keep its structure and motion. Use the imported assets where they fit.`
           : 'Build the first cut of this video from the client brief in PROJECT_CONTEXT.md, using the imported assets where they fit.')
       }
-      useApp.setState({ newProject: false, templateChoice: null })
+      useApp.setState({ newProject: false, templateChoice: null, clientChoice: null })
       useApp.getState().go('workspace', project.id)
     }
     setBusy(false)
@@ -85,7 +105,10 @@ export function NewProject() {
               <Select label="Editor" value={editorId} onChange={setEditorId}
                 options={[...editors.map((e) => ({ value: e.id, label: `${e.name} · ${PROVIDER_LABEL[e.provider]}${e.signedIn ? '' : ' (not signed in)'}` })), { value: MANUAL, label: 'Manual handoff' }]} />
             </Field>
-            <Field label="Client"><Input value={form.client} onChange={(e) => set({ client: e.target.value })} /></Field>
+            <Field label="Client" hint={form.clientId ? 'Brand guidelines come from the client’s brand kit.' : undefined}>
+              {clients.length ? <Select label="Client" value={kit} onChange={chooseClient} options={clientOptions} /> : null}
+              {!form.clientId && <Input aria-label="Client name" value={form.client} placeholder={clients.length ? 'Or type a name' : ''} onChange={(e) => set({ client: e.target.value })} />}
+            </Field>
             <Field label="Project type"><Input value={form.type} placeholder="Talking head, product ad, explainer" onChange={(e) => set({ type: e.target.value })} /></Field>
             <Field label="Platform" className="col-span-2">
               <Select label="Platform" value={form.platform} disabled={!!template}

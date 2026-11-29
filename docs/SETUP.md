@@ -32,6 +32,7 @@ by HyperFrames in `%USERPROFILE%\.cache\hyperframes`.
 | Projects | `E:\Made Studio Projects` |
 | Deliveries | `E:\Made Studio Exports` |
 | Database, logs, backups, checkpoints, caches, temp | `E:\Made Studio Data` |
+| Portfolio thumbnails and copies | `E:\Made Studio Data\portfolio` |
 
 Projects and export folders can be changed in Settings. Set `MADE_STUDIO_DATA_DIR` before launch to
 move application data.
@@ -69,6 +70,8 @@ npm run typecheck
 ```powershell
 node tests/e2e/smoke.mjs
 ```
+
+`node tests/e2e/phase3.mjs` checks the business pages (add `--live` for one real editor question).
 
 `node tests/e2e/acceptance.mjs core` then `failures` runs the full end-to-end workflow. It uses a
 little real Claude and Codex plan usage. Build first with `npm run build`.
