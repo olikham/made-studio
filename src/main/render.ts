@@ -1,0 +1,251 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, appendFileSync, rmSync } from 'node:fs'
+import { copyFile, cp } from 'node:fs/promises'
+import { join, relative, sep } from 'node:path'
+import type { ChildProcess } from 'node:child_process'
+import { z } from 'zod'
+import { FORMATS, type FormatId, type Project, type QaItem, type RenderJob, type RenderSettings, type StudioEvent } from '@shared/types'
+import type { Database } from './db'
+import { dirs, hyperframesCli, log } from './env'
+import { timeline } from './hyperframes'
+import type { Locks } from './locks'
+import { audioLevels, probe, thumbnail, type Probe } from './media'
+import { mediaUrl, slugify } from './paths'
+import { childEnv, findExecutable, killTree, nodeBin, run } from './proc'
+import type { Projects } from './projects'
+import type { SettingsStore } from './settings'
+
+export const renderSettings = z.object({
+  preset: z.enum(Object.keys(FORMATS) as [FormatId, ...FormatId[]]),
+  format: z.enum(['mp4', 'webm', 'mov']),
+  quality: z.enum(['draft', 'looks', 'delivery']),
+  fps: z.number().int().min(1).max(120),
+  resolution: z.enum(['native', 'double']),
+  gpu: z.boolean()
+})
+
+/** The player renders at the composition's size, or an exact 2x upscale for 4K. */
+export function resolveResolution(preset: FormatId, project: { width: number; height: number }): 'native' | 'double' {
+  if (preset === 'custom') return 'native'
+  const { width, height, label } = FORMATS[preset]
+  if (width === project.width && height === project.height) return 'native'
+  if (width === project.width * 2 && height === project.height * 2) return 'double'
+  throw new Error(`${label} needs ${width}×${height}. This project is ${project.width}×${project.height}.`)
+}
+
+export function renderArgs(dir: string, output: string, s: RenderSettings, p: { width: number; height: number }, concurrency: number): string[] {
+  const upscale = p.width === p.height ? 'square-4k' : p.width > p.height ? 'landscape-4k' : 'portrait-4k'
+  return [
+    'render', dir, '--output', output, '--format', s.format, '--quality', s.quality, '--fps', String(s.fps),
+    '--frames-cache-dir', dirs.frames,
+    ...(s.resolution === 'double' ? ['--resolution', upscale] : []),
+    ...(s.gpu && s.format === 'mp4' ? ['--gpu'] : []),
+    // Leave the machine usable: two renders at once get four workers each.
+    ...(concurrency > 1 ? ['--workers', '4'] : [])
+  ]
+}
+
+const STAGES: Record<string, string> = {
+  compile: 'Compiling composition', extract_video: 'Extracting video frames', process_audio: 'Processing audio',
+  start_browsers: 'Starting capture', capture: 'Capturing frames', encode: 'Encoding', assemble: 'Assembling'
+}
+
+export function parseProgress(line: string): { progress: number; stage: string } | null {
+  if (!line.startsWith('@hf-progress ')) return null
+  try {
+    const data = JSON.parse(line.slice(13)) as { code: string; pct: number; done?: number; total?: number }
+    const count = data.total && data.done !== undefined && data.code === 'capture' ? ` ${data.done}/${data.total}` : ''
+    return { progress: data.pct, stage: (STAGES[data.code] ?? data.code) + count }
+  } catch { return null }
+}
+
+export function qualityChecks(
+  info: Probe, expected: { width: number; height: number; fps: number; duration: number; hasAudio: boolean },
+  levels: { max: number; mean: number; silences: [number, number][] } | null, decodeErrors: string
+): QaItem[] {
+  const items: QaItem[] = []
+  const add = (label: string, status: QaItem['status'], detail: string) => items.push({ label, status, detail })
+  add('Resolution', info.width === expected.width && info.height === expected.height ? 'pass' : 'fail', `${info.width}×${info.height} (expected ${expected.width}×${expected.height})`)
+  add('Frame rate', info.fps && Math.abs(info.fps - expected.fps) < 0.01 ? 'pass' : 'fail', `${info.fps?.toFixed(3) ?? 'unknown'} fps (expected ${expected.fps})`)
+  const tolerance = 2 / expected.fps + 0.05
+  add('Duration', info.duration && Math.abs(info.duration - expected.duration) <= tolerance ? 'pass' : 'fail', `${info.duration?.toFixed(2) ?? 'unknown'}s (expected ${expected.duration.toFixed(2)}s)`)
+  add('Export integrity', decodeErrors.trim() ? 'fail' : 'pass', decodeErrors.trim().slice(0, 300) || 'Every frame decodes cleanly')
+  if (!info.audioCodec) add('Audio', expected.hasAudio ? 'fail' : 'warn', expected.hasAudio ? 'The timeline has audio but the file has none' : 'The video is silent: no audio on the timeline')
+  else if (levels) {
+    add('Audio clipping', levels.max >= -0.1 ? 'warn' : 'pass', `Peak ${levels.max.toFixed(1)} dBFS`)
+    const quiet = levels.silences.filter(([a, b]) => b - a >= 1.5)
+    add('Silence', quiet.length ? 'warn' : 'pass', quiet.length ? `Silent at ${quiet.slice(0, 4).map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)}s`).join(', ')}` : 'No unexpected silence')
+  }
+  return items
+}
+
+interface Row { id: string; data: string }
+
+export class RenderQueue {
+  private active = new Map<string, { child: ChildProcess | null; cancelled: boolean }>()
+  constructor(
+    private db: Database, private projects: Projects, private settings: SettingsStore, private locks: Locks,
+    private send: (event: StudioEvent) => void, private notify: (job: RenderJob) => void = () => {}
+  ) {}
+
+  private logPath = (id: string) => join(dirs.logs, `render-${id}.log`)
+
+  private read(row: Row): RenderJob {
+    const job = JSON.parse(row.data) as RenderJob
+    job.url = job.status === 'completed' && existsSync(job.output) ? mediaUrl(job.output) : null
+    return job
+  }
+  list(): RenderJob[] {
+    return this.db.all<Row>('SELECT * FROM renders ORDER BY createdAt DESC LIMIT 200').map((r) => this.read(r))
+  }
+  get(id: string): RenderJob {
+    const row = this.db.get<Row>('SELECT * FROM renders WHERE id = ?', id)
+    if (!row) throw new Error('That render no longer exists.')
+    return this.read(row)
+  }
+  private save(job: RenderJob): void {
+    this.db.run('UPDATE renders SET status = ?, data = ? WHERE id = ?', job.status, JSON.stringify(job), job.id)
+    this.send({ type: 'render', job: { ...job, url: job.status === 'completed' ? mediaUrl(job.output) : null } })
+  }
+
+  recover(): void {
+    for (const job of this.list()) {
+      if (job.status === 'rendering' || job.status === 'queued') {
+        this.save({ ...job, status: 'interrupted', error: 'Made Studio closed during this render.' })
+      }
+    }
+  }
+
+  enqueue(projectId: string, raw: RenderSettings): RenderJob {
+    const project = this.projects.require(projectId)
+    const settings = renderSettings.parse(raw)
+    settings.resolution = resolveResolution(settings.preset, project)
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+    const id = randomUUID()
+    const job: RenderJob = {
+      id, projectId, projectName: project.name, settings, status: 'queued', progress: 0, stage: 'Waiting',
+      output: join(project.dir, 'renders', `${slugify(project.name)}-${stamp}-${id.slice(0, 4)}.${settings.format}`),
+      error: null, createdAt: new Date().toISOString(), startedAt: null, finishedAt: null, size: null, qa: [], url: null, delivered: null
+    }
+    this.db.run('INSERT INTO renders(id, projectId, status, data, createdAt) VALUES(?,?,?,?,?)', id, projectId, job.status, JSON.stringify(job), job.createdAt)
+    this.send({ type: 'render', job })
+    queueMicrotask(() => this.pump())
+    return job
+  }
+
+  /** Start waiting jobs whose project is free. Called when a job ends and when a project lock is released. */
+  pump(): void {
+    const limit = this.settings.get().renderConcurrency
+    for (const job of this.list().filter((j) => j.status === 'queued').reverse()) {
+      if (this.active.size >= limit) return
+      if (this.active.has(job.id) || this.locks.get(job.projectId)) continue
+      const release = this.locks.acquire(job.projectId, 'render')
+      const handle = { child: null as ChildProcess | null, cancelled: false }
+      this.active.set(job.id, handle)
+      this.execute(job, handle, limit)
+        .catch((error: Error) => {
+          log('error', 'render', error)
+          this.save({ ...this.get(job.id), status: 'failed', error: error.message, finishedAt: new Date().toISOString() })
+        })
+        .finally(() => {
+          this.active.delete(job.id)
+          release()
+          this.notify(this.get(job.id))
+          this.pump()
+        })
+    }
+  }
+
+  private async execute(job: RenderJob, handle: { child: ChildProcess | null; cancelled: boolean }, concurrency: number) {
+    const project = this.projects.require(job.projectId)
+    mkdirSync(join(project.dir, 'renders'), { recursive: true })
+    let current: RenderJob = { ...job, status: 'rendering', stage: 'Starting', progress: 0, error: null, startedAt: new Date().toISOString() }
+    this.save(current)
+    const args = renderArgs(project.dir, job.output, job.settings, project, concurrency)
+    writeFileSync(this.logPath(job.id), `hyperframes ${args.join(' ')}\n\n`)
+    const result = await run(nodeBin(), [hyperframesCli, ...args], {
+      cwd: project.dir, timeoutMs: 4 * 3600_000,
+      env: childEnv(concurrency > 1 ? { HYPERFRAMES_RENDER_LOCK: 'off' } : {}),
+      onSpawn: (child) => { handle.child = child; if (handle.cancelled) killTree(child) },
+      onLine: (line) => {
+        appendFileSync(this.logPath(job.id), line + '\n')
+        const progress = parseProgress(line)
+        if (progress && (progress.stage !== current.stage || progress.progress !== current.progress)) {
+          current = { ...current, ...progress }
+          this.save(current)
+        }
+      }
+    })
+    const finishedAt = new Date().toISOString()
+    if (handle.cancelled) {
+      rmSync(job.output, { force: true }) // only the partial file this job created
+      return this.save({ ...current, status: 'cancelled', stage: 'Cancelled', finishedAt })
+    }
+    if (result.code !== 0 || !existsSync(job.output) || statSync(job.output).size === 0) {
+      const text = `${result.stdout}\n${result.stderr}`
+      const reason = text.split('\n').filter((l) => /✗|error|Fix:|failed/i.test(l) && !l.includes('[Render:trace]')).slice(-6).join('\n')
+      return this.save({ ...current, status: 'failed', stage: 'Failed', finishedAt, error: reason.slice(0, 1500) || `HyperFrames exited with code ${result.code}. Open the log for details.` })
+    }
+    this.save((current = { ...current, stage: 'Verifying output', progress: 99 }))
+    const qa = await this.verify(project, job)
+    await thumbnail(job.output, join(dirs.cache, `render-${job.id}.jpg`), 0.5)
+    this.save({ ...current, status: 'completed', stage: 'Completed', progress: 100, finishedAt, size: statSync(job.output).size, qa })
+  }
+
+  private async verify(project: Project, job: RenderJob): Promise<QaItem[]> {
+    const scale = job.settings.resolution === 'double' ? 2 : 1
+    const info = await probe(job.output)
+    const line = await timeline(project.dir).catch(() => null)
+    const hasAudio = !!line?.tracks.some((t) => t.clips.some((c) => c.tag === 'audio'))
+    const decode = await run(findExecutable('ffmpeg') ?? 'ffmpeg', ['-v', 'error', '-i', job.output, '-f', 'null', '-'], { timeoutMs: 1800_000 })
+    const levels = info.audioCodec ? await audioLevels(job.output) : null
+    return qualityChecks(info, {
+      width: project.width * scale, height: project.height * scale, fps: job.settings.fps,
+      duration: line?.duration ?? project.duration, hasAudio
+    }, levels, decode.stderr)
+  }
+
+  cancel(id: string): void {
+    const handle = this.active.get(id)
+    if (handle) { handle.cancelled = true; if (handle.child) killTree(handle.child); return }
+    const job = this.get(id)
+    if (job.status === 'queued') this.save({ ...job, status: 'cancelled', stage: 'Cancelled' })
+  }
+
+  retry(id: string): RenderJob {
+    const job = this.get(id)
+    return this.enqueue(job.projectId, job.settings)
+  }
+
+  readLog(id: string): string {
+    this.get(id)
+    return existsSync(this.logPath(id)) ? readFileSync(this.logPath(id), 'utf8').slice(-60_000) : 'No log was written.'
+  }
+
+  /** Copy an approved render into an organised delivery folder. Existing deliveries are never overwritten. */
+  async deliver(id: string, includeSource: boolean): Promise<string> {
+    const job = this.get(id)
+    if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render can be delivered.')
+    if (job.qa.some((q) => q.status === 'fail')) throw new Error('This render failed a quality check. Fix it and render again before delivering.')
+    const project = this.projects.require(job.projectId)
+    const root = join(this.settings.get().exportsDir, slugify(project.client || 'no-client'), slugify(project.name))
+    let version = 1
+    while (existsSync(join(root, `v${version}`))) version++
+    const folder = join(root, `v${version}`)
+    mkdirSync(folder, { recursive: true })
+    const name = `${slugify(project.name)}-v${version}.${job.settings.format}`
+    await copyFile(job.output, join(folder, name))
+    if (includeSource) {
+      const skip = new Set(['renders', '.hyperframes', '.studio', '.claude', '.agents', 'node_modules', 'studio', 'CLAUDE.md', 'AGENTS.md', 'PROJECT_CONTEXT.md'])
+      await cp(project.dir, join(folder, 'source'), { recursive: true, filter: (from) => !skip.has(relative(project.dir, from).split(sep)[0]) })
+    }
+    writeFileSync(join(folder, 'delivery.json'), JSON.stringify({
+      project: project.name, client: project.client, version, file: name, deliveredAt: new Date().toISOString(),
+      settings: job.settings, checks: job.qa, sourceIncluded: includeSource
+    }, null, 2))
+    this.save({ ...job, delivered: folder })
+    return folder
+  }
+
+  stopAll(): void { for (const id of this.active.keys()) this.cancel(id) }
+}

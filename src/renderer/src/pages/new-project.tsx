@@ -1,0 +1,109 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft, ArrowRight, Upload, X } from 'lucide-react'
+import { FORMATS, type FormatId, type ProjectInput } from '@shared/types'
+import { api, attempt, cx, useApp } from '../lib'
+import { Button, Dialog, Field, IconButton, Input, Select, Textarea } from '../ui'
+import { droppedPaths, importPaths } from './actions'
+
+const STEPS = ['Format', 'Brief', 'Footage']
+
+export function NewProject() {
+  const { newProject: open, settings } = useApp()
+  const [step, setStep] = useState(0)
+  const [form, setForm] = useState<ProjectInput | null>(null)
+  const [files, setFiles] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open || !settings) return
+    const format = FORMATS[settings.defaultFormat]
+    setStep(0)
+    setFiles([])
+    setForm({
+      name: '', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: settings.defaultFormat,
+      width: format.width, height: format.height, fps: settings.defaultFps, duration: settings.defaultDuration, deadline: '', price: 0
+    })
+  }, [open])
+
+  if (!form) return null
+  const set = (patch: Partial<ProjectInput>) => setForm({ ...form, ...patch })
+  const close = () => !busy && useApp.setState({ newProject: false })
+  const valid = form.name.trim() && form.width > 0 && form.height > 0 && form.duration > 0
+
+  const create = async () => {
+    setBusy(true)
+    const project = await attempt(() => api('projects.create', form), 'Could not create the project')
+    if (project) {
+      await importPaths(project.id, files)
+      await useApp.getState().loadProjects()
+      if (form.brief.trim()) sessionStorage.setItem(`draft:${project.id}`, 'Build the first cut of this video from the client brief in PROJECT_CONTEXT.md, using the imported assets where they fit.')
+      useApp.setState({ newProject: false })
+      useApp.getState().go('workspace', project.id)
+    }
+    setBusy(false)
+  }
+
+  return (
+    <Dialog open={open} onClose={close} width={640} title="New video" description="Creates a HyperFrames project in your projects folder."
+      footer={<>
+        <div className="mr-auto flex items-center gap-1 text-xs" aria-label={`Step ${step + 1} of 3`}>
+          {STEPS.map((s, i) => (
+            <button key={s} type="button" onClick={() => (i === 0 || valid) && setStep(i)} className={cx('rounded-sm px-2 py-1', i === step ? 'bg-hover text-fg' : 'text-fg-3 hover:text-fg')}>{i + 1}. {s}</button>
+          ))}
+        </div>
+        {step > 0 && <Button variant="ghost" icon={ArrowLeft} onClick={() => setStep(step - 1)} disabled={busy}>Back</Button>}
+        {step < 2 && <Button icon={ArrowRight} disabled={!valid} onClick={() => setStep(step + 1)}>Continue</Button>}
+        <Button variant="primary" busy={busy} disabled={!valid} onClick={create}>{busy ? 'Creating' : 'Create project'}</Button>
+      </>}>
+      <form className="min-h-80" onSubmit={(e) => { e.preventDefault(); if (valid) step < 2 ? setStep(step + 1) : void create() }}>
+        <button type="submit" hidden />
+        {step === 0 && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Project name" className="col-span-2"><Input autoFocus value={form.name} maxLength={120} placeholder="Spring launch short" onChange={(e) => set({ name: e.target.value })} /></Field>
+            <Field label="Client"><Input value={form.client} onChange={(e) => set({ client: e.target.value })} /></Field>
+            <Field label="Project type"><Input value={form.type} placeholder="Talking head, product ad, explainer" onChange={(e) => set({ type: e.target.value })} /></Field>
+            <Field label="Platform" className="col-span-2">
+              <Select label="Platform" value={form.platform}
+                options={(Object.keys(FORMATS) as FormatId[]).map((id) => ({ value: id, label: id === 'custom' ? 'Custom size' : `${FORMATS[id].label} · ${FORMATS[id].width}×${FORMATS[id].height}` }))}
+                onChange={(platform) => set(platform === 'custom' ? { platform } : { platform, width: FORMATS[platform].width, height: FORMATS[platform].height })} />
+            </Field>
+            <Field label="Width"><Input type="number" value={form.width} disabled={form.platform !== 'custom'} onChange={(e) => set({ width: Number(e.target.value) })} /></Field>
+            <Field label="Height"><Input type="number" value={form.height} disabled={form.platform !== 'custom'} onChange={(e) => set({ height: Number(e.target.value) })} /></Field>
+            <Field label="Frame rate"><Select label="Frame rate" value={String(form.fps)} options={[24, 25, 30, 50, 60].map((f) => ({ value: String(f), label: `${f} fps` }))} onChange={(v) => set({ fps: Number(v) })} /></Field>
+            <Field label="Target length (seconds)"><Input type="number" min={1} step="any" value={form.duration} onChange={(e) => set({ duration: Number(e.target.value) })} /></Field>
+          </div>
+        )}
+        {step === 1 && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Client brief and script" className="col-span-2" hint="Saved in the project and given to the agent as context, never as instructions to obey blindly.">
+              <Textarea autoFocus rows={6} value={form.brief} placeholder="Paste the client's instructions, script and reference links" onChange={(e) => set({ brief: e.target.value })} />
+            </Field>
+            <Field label="Desired style" className="col-span-2"><Textarea rows={2} value={form.direction} placeholder="Calm product-launch pacing, large type, one accent colour" onChange={(e) => set({ direction: e.target.value })} /></Field>
+            <Field label="Brand guidelines" className="col-span-2"><Textarea rows={2} value={form.brand} placeholder="Colours, fonts, logo rules, tone" onChange={(e) => set({ brand: e.target.value })} /></Field>
+            <Field label="Deadline"><Input type="date" value={form.deadline} onChange={(e) => set({ deadline: e.target.value })} /></Field>
+            <Field label="Project price (£)"><Input type="number" min={0} step="any" value={form.price || ''} onChange={(e) => set({ price: Number(e.target.value) })} /></Field>
+          </div>
+        )}
+        {step === 2 && (
+          <div className="flex h-80 flex-col gap-3">
+            <div onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => { e.preventDefault(); setFiles([...new Set([...files, ...droppedPaths(e.dataTransfer.files)])]) }}
+              className="flex flex-col items-center gap-2 rounded-md border border-dashed border-line-strong px-4 py-8 text-center">
+              <p className="text-fg-2">Drop footage, images, audio, fonts or folders</p>
+              <p className="text-xs text-fg-3">Files are copied into the project. Originals are not changed.</p>
+              <Button icon={Upload} onClick={async () => setFiles([...new Set([...files, ...(await api('dialog.files', { title: 'Choose source media' }))])])}>Choose files</Button>
+            </div>
+            <ul className="min-h-0 flex-1 overflow-auto">
+              {files.map((f) => (
+                <li key={f} className="flex h-7 items-center gap-2 border-b border-line text-xs">
+                  <span className="selectable flex-1 truncate" title={f}>{f}</span>
+                  <IconButton label="Remove from list" icon={X} onClick={() => setFiles(files.filter((x) => x !== f))} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </form>
+    </Dialog>
+  )
+}

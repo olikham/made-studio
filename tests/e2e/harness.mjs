@@ -1,0 +1,34 @@
+/** Drives the real built application with Playwright. All data goes to an isolated .e2e folder. */
+import { _electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+export const root = resolve(import.meta.dirname, '../..')
+export const work = join(root, '.e2e')
+export const shots = join(work, 'shots')
+const electron = createRequire(import.meta.url)('electron')
+
+export async function launch(name = 'main', env = {}) {
+  mkdirSync(shots, { recursive: true })
+  const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE'))
+  const app = await _electron.launch({
+    executablePath: electron,
+    args: [root],
+    cwd: root,
+    env: { ...base, MADE_STUDIO_DATA_DIR: join(work, name, 'data'), MADE_STUDIO_PROJECTS_ROOT: join(work, name, 'projects'), ...env }
+  })
+  const page = await app.firstWindow()
+  const errors = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.getByRole('navigation', { name: 'Main' }).waitFor({ timeout: 30_000 })
+  return {
+    app, page, errors,
+    call: (channel, input) => page.evaluate(([c, i]) => window.studio.invoke(c, i), [channel, input]),
+    shot: (file) => page.screenshot({ path: join(shots, `${file}.png`) }),
+    size: (w, h) => app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]),
+    /** Native dialogs cannot be clicked by automation; answer them with a fixed choice. */
+    chooses: (paths) => app.evaluate(({ dialog }, paths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths }) }, paths)
+  }
+}

@@ -1,0 +1,99 @@
+import { create } from 'zustand'
+import { toast } from 'sonner'
+import type { AgentInfo, Bridge, Project, RenderJob, Settings } from '@shared/types'
+
+declare global { interface Window { studio: Bridge } }
+
+export const api: Bridge['invoke'] = (channel, ...args) => window.studio.invoke(channel, ...args)
+
+/** Run an action and show any failure as a toast. Returns undefined on failure. */
+export async function attempt<T>(work: () => Promise<T>, failure = 'That did not work'): Promise<T | undefined> {
+  try { return await work() } catch (error) {
+    toast.error(failure, { description: (error as Error).message, duration: 9000 })
+    return undefined
+  }
+}
+
+export type Page =
+  | 'home' | 'projects' | 'workspace' | 'templates' | 'assets' | 'renders'
+  | 'clients' | 'opportunities' | 'outreach' | 'portfolio' | 'finances' | 'settings'
+
+interface AppState {
+  page: Page
+  projectId: string | null
+  settings: Settings | null
+  projects: Project[]
+  renders: RenderJob[]
+  agents: AgentInfo[]
+  palette: boolean
+  newProject: boolean
+  navCollapsed: boolean
+  go(page: Page, projectId?: string): void
+  loadProjects(): Promise<void>
+  loadRenders(): Promise<void>
+  loadAgents(): Promise<void>
+  saveSettings(patch: Partial<Settings>): Promise<void>
+  upsertRender(job: RenderJob): void
+}
+
+const lastProject = () => localStorage.getItem('last-project')
+
+export const useApp = create<AppState>((set, get) => ({
+  page: 'home',
+  projectId: lastProject(),
+  settings: null,
+  projects: [],
+  renders: [],
+  agents: [],
+  palette: false,
+  newProject: false,
+  navCollapsed: localStorage.getItem('nav-collapsed') === '1',
+  go(page, projectId) {
+    if (projectId) localStorage.setItem('last-project', projectId)
+    set({ page, palette: false, ...(projectId ? { projectId } : {}) })
+  },
+  async loadProjects() { await attempt(async () => set({ projects: await api('projects.list') }), 'Could not load projects') },
+  async loadRenders() { await attempt(async () => set({ renders: await api('render.list') }), 'Could not load renders') },
+  async loadAgents() { await attempt(async () => set({ agents: await api('agents.info') }), 'Could not check the agents') },
+  async saveSettings(patch) {
+    const settings = await attempt(() => api('settings.set', patch), 'Setting not saved')
+    if (settings) set({ settings })
+  },
+  upsertRender(job) {
+    const rest = get().renders.filter((r) => r.id !== job.id)
+    set({ renders: [job, ...rest].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) })
+  }
+}))
+
+export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
+
+export function timecode(seconds: number, millis = true): string {
+  const s = Math.max(0, seconds)
+  const whole = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+  return millis ? `${whole}.${String(Math.floor((s % 1) * 1000 + 0.0001)).padStart(3, '0')}` : whole
+}
+export const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
+export const duration = (ms: number) => {
+  const s = Math.round(ms / 1000)
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+}
+export const money = (n: number) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: n % 1 ? 2 : 0 }).format(n)
+export function ago(iso: string): string {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+}
+/** Whole days from today to a yyyy-mm-dd date. */
+export function daysUntil(date: string): number | null {
+  if (!date) return null
+  const now = new Date()
+  return Math.round((new Date(`${date}T00:00:00`).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86400000)
+}
+export function deadlineText(date: string): { text: string; tone: string } {
+  const d = daysUntil(date)
+  if (d === null) return { text: 'No deadline', tone: 'text-fg-4' }
+  const text = d < 0 ? `${-d}d overdue` : d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : d < 14 ? `Due in ${d}d` : new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return { text, tone: d < 0 ? 'text-bad' : d <= 2 ? 'text-warn' : 'text-fg-3' }
+}

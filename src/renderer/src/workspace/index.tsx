@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState } from 'react'
+import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
+import { toast } from 'sonner'
+import { ArrowLeft, CircleAlert, CircleCheck, CircleX, Film, Info, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
+import { api, attempt, cx, timecode, useApp } from '../lib'
+import { Button, Dialog, Empty, Field, IconButton, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch } from '../ui'
+import { AgentPanel } from './agent'
+import { LeftPanel } from './left'
+import { Preview } from './preview'
+import { Dock } from './timeline'
+import { addMarker, mark, player, seek, setRate, step, toggle, useWork } from './store'
+
+function Validation({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { validation, checking } = useWork()
+  const ICON = { error: CircleX, warning: CircleAlert, info: Info }
+  return (
+    <Dialog open={open} onClose={onClose} width={680} title="Composition check" description="hyperframes check: lint, runtime, layout, motion, contrast and audio."
+      footer={<>
+        <Button onClick={() => void useWork.getState().check()} busy={checking}>Run again</Button>
+        <Button variant="primary" disabled={!validation || (validation.ok && !validation.warningCount)} onClick={() => {
+          const list = validation!.findings.filter((f) => f.severity !== 'info').slice(0, 20).map((f) => `- [${f.severity}] ${f.code}${f.time !== null ? ` at ${f.time.toFixed(2)}s` : ''}: ${f.message}`).join('\n')
+          useWork.setState({ draft: `Fix these problems reported by hyperframes check:\n${list || validation!.failure}` })
+          onClose()
+        }}>Send problems to the agent</Button>
+      </>}>
+      {checking ? <div className="h-40"><Spinner label="Checking the composition in a headless browser" /></div> : validation && (
+        <div data-testid="validation-result" data-ok={validation.ok}>
+          <p className="flex items-center gap-2 font-medium">
+            {validation.ok ? <CircleCheck size={16} className="text-ok" /> : <CircleX size={16} className="text-bad" />}
+            {validation.ok ? 'Passed' : 'Failed'} · {validation.errorCount} errors · {validation.warningCount} warnings
+          </p>
+          {validation.failure && <pre className="selectable mt-2 rounded-sm bg-chrome p-2 font-mono text-2xs whitespace-pre-wrap text-bad">{validation.failure}</pre>}
+          <ul className="mt-2">
+            {validation.findings.map((f, i) => { const Icon = ICON[f.severity]; return (
+              <li key={i} className="flex gap-2 border-t border-line py-2">
+                <Icon size={14} aria-label={f.severity} className={cx('mt-0.5 shrink-0', f.severity === 'error' ? 'text-bad' : f.severity === 'warning' ? 'text-warn' : 'text-fg-3')} />
+                <div className="selectable min-w-0 flex-1 text-xs"><p>{f.message}</p><p className="font-mono text-2xs text-fg-3">{[f.category, f.code, f.selector, f.file].filter(Boolean).join(' · ')}</p>{f.fix && <p className="text-fg-2">{f.fix}</p>}</div>
+                {f.time !== null && <button type="button" className="tnum h-fit rounded-sm bg-accent-soft px-1 font-mono text-2xs text-accent" onClick={() => { seek(f.time!); onClose() }}>{timecode(f.time)}</button>}
+              </li>
+            ) })}
+          </ul>
+        </div>
+      )}
+    </Dialog>
+  )
+}
+
+function RenderDialog({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
+  const settings = useApp((s) => s.settings!)
+  const [form, setForm] = useState<RenderSettings | null>(null)
+  const [busy, setBusy] = useState(false)
+  const fits = (id: FormatId) => { const f = FORMATS[id]; return id === 'custom' || (f.width === project.width && f.height === project.height) || (f.width === project.width * 2 && f.height === project.height * 2) }
+  useEffect(() => {
+    if (open) setForm({ preset: fits(project.platform) ? project.platform : 'custom', format: 'mp4', quality: settings.renderQuality, fps: project.fps, resolution: 'native', gpu: settings.renderGpu })
+  }, [open])
+  if (!form) return null
+  const set = (patch: Partial<RenderSettings>) => setForm({ ...form, ...patch })
+  const size = form.preset === 'custom' ? project : FORMATS[form.preset]
+  return (
+    <Dialog open={open} onClose={onClose} title="Render" description={`${project.name} · output ${size.width}×${size.height}`}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" icon={Film} busy={busy} onClick={async () => {
+        setBusy(true)
+        const job = await attempt(() => api('render.enqueue', { projectId: project.id, settings: form }), 'Could not queue the render')
+        setBusy(false)
+        if (job) { onClose(); toast.success('Added to the render queue', { action: { label: 'View queue', onClick: () => useApp.getState().go('renders') } }) }
+      }}>Add to queue</Button></>}>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Preset" className="col-span-2" hint="Presets of another shape are unavailable. Ask the agent to make a version at that size.">
+          <Select label="Preset" value={form.preset} onChange={(preset) => set({ preset })} options={(Object.keys(FORMATS) as FormatId[]).map((id) => ({ value: id, disabled: !fits(id), label: id === 'custom' ? `Composition size · ${project.width}×${project.height}` : `${FORMATS[id].label} · ${FORMATS[id].width}×${FORMATS[id].height}` }))} />
+        </Field>
+        <Field label="Quality"><Select label="Quality" value={form.quality} onChange={(quality) => set({ quality })} options={[{ value: 'draft', label: 'Draft (fast)' }, { value: 'looks', label: 'Review (looks)' }, { value: 'delivery', label: 'Delivery (best)' }]} /></Field>
+        <Field label="Format"><Select label="Format" value={form.format} onChange={(format) => set({ format })} options={[{ value: 'mp4', label: 'MP4 (H.264)' }, { value: 'webm', label: 'WebM' }, { value: 'mov', label: 'MOV (ProRes)' }]} /></Field>
+        <Field label="Frame rate"><Select label="Frame rate" value={String(form.fps)} onChange={(v) => set({ fps: Number(v) })} options={[...new Set([project.fps, 24, 25, 30, 50, 60])].sort((a, b) => a - b).map((f) => ({ value: String(f), label: `${f} fps` }))} /></Field>
+        <div className="flex items-end pb-1"><Switch checked={form.gpu && form.format === 'mp4'} onChange={(gpu) => set({ gpu })} label="GPU encode (NVENC)" hint="Encoding step only" /></div>
+      </div>
+    </Dialog>
+  )
+}
+
+export function Workspace({ projectId }: { projectId: string }) {
+  const project = useApp((s) => s.projects.find((p) => p.id === projectId))
+  const { busy, checking, validation, projectId: open } = useWork()
+  const active = useApp((s) => s.renders.find((r) => r.projectId === projectId && (r.status === 'rendering' || r.status === 'queued')))
+  const [validate, setValidate] = useState(false)
+  const [render, setRender] = useState(false)
+  const [collapsed, setCollapsed] = useState({ left: false, right: false, bottom: false })
+  const left = useRef<ImperativePanelHandle>(null)
+  const right = useRef<ImperativePanelHandle>(null)
+  const bottom = useRef<ImperativePanelHandle>(null)
+  const flip = (ref: React.RefObject<ImperativePanelHandle | null>) => (ref.current?.isCollapsed() ? ref.current.expand() : ref.current?.collapse())
+
+  useEffect(() => {
+    void useWork.getState().open(projectId)
+    const off = window.studio.onEvent((e) => useWork.getState().onEvent(e))
+    const openRender = () => setRender(true)
+    window.addEventListener('studio:render', openRender)
+    return () => { off(); window.removeEventListener('studio:render', openRender) }
+  }, [projectId])
+
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement
+      if (e.ctrlKey && e.altKey) {
+        if (e.key === '[') flip(left)
+        else if (e.key === ']') flip(right)
+        else if (e.key === 'j') flip(bottom)
+        return
+      }
+      if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); setRender(true); return }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      // Never steal keys from fields, menus or dialogs.
+      if (target.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="listbox"], [contenteditable="true"]')) return
+      if (e.key === ' ' && target.closest('button, summary, a, [role="radio"]')) return
+      const key = e.key.toLowerCase()
+      const run = ({
+        ' ': toggle, k: () => player.current?.pause(),
+        l: () => { const p = player.current; if (!p) return; if (!p.paused) setRate(Math.min(2, useWork.getState().rate * 2)); else { setRate(1); p.play() } },
+        j: () => step(-10), arrowleft: () => step(e.shiftKey ? -project!.fps : -1), arrowright: () => step(e.shiftKey ? project!.fps : 1),
+        home: () => seek(0), end: () => seek(useWork.getState().duration), i: () => mark('in'), o: () => mark('out'),
+        x: () => useWork.setState({ range: null }), m: () => void addMarker(), f: () => window.dispatchEvent(new Event('studio:fullscreen'))
+      } as Record<string, () => void>)[key]
+      if (run) { e.preventDefault(); run() }
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [project?.fps])
+
+  if (!project) return <Empty icon={Film} title="Project not found" action={<Button onClick={() => useApp.getState().go('projects')}>Back to projects</Button>} />
+  if (open !== projectId) return <Spinner label="Opening project" />
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-panel px-2">
+        <IconButton label="Back to projects" icon={ArrowLeft} onClick={() => useApp.getState().go('projects')} />
+        <h1 className="min-w-0 truncate text-sm font-semibold">{project.name}</h1>
+        <div className="flex items-center gap-1.5 pl-1">
+          <StatusDot status={project.status} />
+          <Select label="Project status" className="w-36 !border-transparent !bg-transparent" value={project.status} options={STATUS_OPTIONS}
+            onChange={async (status) => { await attempt(() => api('projects.update', { id: project.id, patch: { status } }), 'Status not changed'); await useApp.getState().loadProjects() }} />
+        </div>
+        <span className="flex-1" />
+        {busy && <span role="status" data-testid="busy" className="text-xs text-accent">{busy === 'agent' ? 'Agent editing' : busy === 'render' ? `Rendering ${active ? `${active.progress}%` : ''}` : 'Saving'}</span>}
+        <IconButton label="Toggle assets panel" keys="Ctrl Alt [" icon={PanelLeft} active={!collapsed.left} onClick={() => flip(left)} />
+        <IconButton label="Toggle timeline" keys="Ctrl Alt J" icon={PanelBottom} active={!collapsed.bottom} onClick={() => flip(bottom)} />
+        <IconButton label="Toggle agent panel" keys="Ctrl Alt ]" icon={PanelRight} active={!collapsed.right} onClick={() => flip(right)} />
+        <span className="mx-1 h-4 w-px bg-line-strong" />
+        <Button icon={ShieldCheck} busy={checking} disabled={busy === 'agent'} onClick={() => { setValidate(true); if (!validation) void useWork.getState().check() }}>
+          Check{validation ? (validation.ok ? ' · passed' : ` · ${validation.errorCount || '!'}`) : ''}
+        </Button>
+        <Button variant="primary" icon={Film} onClick={() => setRender(true)} title="Ctrl+R">Render</Button>
+      </header>
+
+      <PanelGroup direction="horizontal" autoSaveId="workspace-columns" className="min-h-0 flex-1">
+        <Panel ref={left} id="left" order={1} defaultSize={18} minSize={13} maxSize={32} collapsible collapsedSize={0}
+          onCollapse={() => setCollapsed((c) => ({ ...c, left: true }))} onExpand={() => setCollapsed((c) => ({ ...c, left: false }))}>
+          {!collapsed.left && <LeftPanel project={project} />}
+        </Panel>
+        <PanelResizeHandle />
+        <Panel id="centre" order={2} minSize={30}>
+          <PanelGroup direction="vertical" autoSaveId="workspace-rows">
+            <Panel id="preview" order={1} minSize={30}><Preview project={project} /></Panel>
+            <PanelResizeHandle />
+            <Panel ref={bottom} id="dock" order={2} defaultSize={32} minSize={16} collapsible collapsedSize={6}
+              onCollapse={() => setCollapsed((c) => ({ ...c, bottom: true }))} onExpand={() => setCollapsed((c) => ({ ...c, bottom: false }))}>
+              <Dock project={project} />
+            </Panel>
+          </PanelGroup>
+        </Panel>
+        <PanelResizeHandle />
+        <Panel ref={right} id="right" order={3} defaultSize={28} minSize={21} maxSize={45} collapsible collapsedSize={0}
+          onCollapse={() => setCollapsed((c) => ({ ...c, right: true }))} onExpand={() => setCollapsed((c) => ({ ...c, right: false }))}>
+          <div className={cx('h-full', collapsed.right && 'hidden')}><AgentPanel project={project} /></div>
+        </Panel>
+      </PanelGroup>
+      <Validation open={validate} onClose={() => setValidate(false)} />
+      <RenderDialog project={project} open={render} onClose={() => setRender(false)} />
+    </div>
+  )
+}

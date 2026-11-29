@@ -1,0 +1,104 @@
+import { Component, StrictMode, useEffect, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Tooltip } from '@base-ui/react/tooltip'
+import { Toaster } from 'sonner'
+import '@hyperframes/player'
+import './styles.css'
+import { api, attempt, useApp } from './lib'
+import { Button, Spinner } from './ui'
+import { CommandMenu, Sidebar, TitleBar } from './shell'
+import { Home } from './pages/home'
+import { Projects } from './pages/projects'
+import { NewProject } from './pages/new-project'
+import { AssetsPage } from './pages/assets'
+import { Renders } from './pages/renders'
+import { SettingsPage } from './pages/settings'
+import { Unavailable } from './pages/unavailable'
+import { Workspace } from './workspace'
+
+class Boundary extends Component<{ children: ReactNode; page: string }, { error: Error | null }> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  componentDidUpdate(previous: { page: string }) { if (previous.page !== this.props.page && this.state.error) this.setState({ error: null }) }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-panel p-8 text-center">
+        <p className="font-semibold">This screen hit an error. Your files are safe.</p>
+        <p className="selectable max-w-lg font-mono text-xs text-fg-3">{this.state.error.message}</p>
+        <Button onClick={() => this.setState({ error: null })}>Try again</Button>
+      </div>
+    )
+  }
+}
+
+function App() {
+  const { page, projectId, settings } = useApp()
+
+  useEffect(() => {
+    const app = useApp.getState()
+    void attempt(async () => useApp.setState({ settings: await api('settings.get') }), 'Could not load settings')
+    void app.loadProjects()
+    void app.loadRenders()
+    void app.loadAgents()
+    return window.studio.onEvent((event) => {
+      if (event.type === 'render') useApp.getState().upsertRender(event.job)
+      if (event.type === 'project-changed') void useApp.getState().loadProjects()
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!settings) return
+    document.documentElement.dataset.theme = settings.theme
+    document.documentElement.dataset.accent = settings.accent
+  }, [settings?.theme, settings?.accent])
+
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey) return
+      const state = useApp.getState()
+      const key = e.key.toLowerCase()
+      if (key === 'k') { e.preventDefault(); useApp.setState({ palette: !state.palette }) }
+      else if (key === 'n') { e.preventDefault(); useApp.setState({ newProject: true }) }
+      else if (key === 'b') { e.preventDefault(); localStorage.setItem('nav-collapsed', state.navCollapsed ? '0' : '1'); useApp.setState({ navCollapsed: !state.navCollapsed }) }
+      else if (key === ',') { e.preventDefault(); state.go('settings') }
+      else if (key === '1') { e.preventDefault(); state.go('home') }
+      else if (key === '2') { e.preventDefault(); state.go('projects') }
+      else if (key === '3' && state.projectId) { e.preventDefault(); state.go('workspace') }
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [])
+
+  if (!settings) return <Spinner label="Opening Made Studio" />
+  return (
+    <div className="flex h-full flex-col">
+      <TitleBar />
+      <div className="flex min-h-0 flex-1">
+        <Sidebar />
+        <main className="min-w-0 flex-1 border-t border-l border-line">
+          <Boundary page={page}>
+            {page === 'home' && <Home />}
+            {page === 'projects' && <Projects />}
+            {page === 'workspace' && (projectId ? <Workspace key={projectId} projectId={projectId} /> : <Projects />)}
+            {page === 'assets' && <AssetsPage />}
+            {page === 'renders' && <Renders />}
+            {page === 'settings' && <SettingsPage />}
+            {(['templates', 'clients', 'opportunities', 'outreach', 'portfolio', 'finances'] as const).map((p) => page === p && <Unavailable key={p} page={p} />)}
+          </Boundary>
+        </main>
+      </div>
+      <CommandMenu />
+      <NewProject />
+    </div>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Tooltip.Provider delay={450} closeDelay={0}>
+      <App />
+      <Toaster position="bottom-right" visibleToasts={3} offset={16} />
+    </Tooltip.Provider>
+  </StrictMode>
+)

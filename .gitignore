@@ -1,0 +1,11 @@
+node_modules/
+.cache/
+out/
+dist/
+release/
+*.log
+.env*
+test-results/
+.e2e/
+
+renders/

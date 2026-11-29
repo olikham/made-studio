@@ -1,0 +1,214 @@
+import { useEffect, useRef, useState } from 'react'
+import { AudioLines, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Pause, Play, Repeat, SkipBack, History, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
+import type { Project, TimelineClip } from '@shared/types'
+import { ago, api, attempt, cx, timecode } from '../lib'
+import { Button, ContextMenu, Dialog, Empty, IconButton, Segmented, Select, Spinner, Tip } from '../ui'
+import { addMarker, player, seek, setRate, step, toggle, useWork } from './store'
+
+const COLOR: Record<string, string> = { graphics: 'var(--track-graphics)', video: 'var(--track-video)', audio: 'var(--track-audio)', captions: 'var(--track-captions)' }
+const LABEL_WIDTH = 96
+
+function Wave({ clip }: { clip: TimelineClip }) {
+  const projectId = useWork((s) => s.projectId)
+  const [peaks, setPeaks] = useState<number[]>([])
+  useEffect(() => {
+    if (clip.src && !/^[a-z]+:/i.test(clip.src)) void api('assets.peaks', { projectId, src: clip.src }).then(setPeaks, () => setPeaks([]))
+  }, [clip.src, projectId])
+  if (!peaks.length) return null
+  return (
+    <svg aria-hidden viewBox={`0 0 ${peaks.length} 100`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full opacity-45">
+      <path d={peaks.map((p, i) => `M${i + 0.5} ${50 - p * 46}V${50 + p * 46 + 0.5}`).join('')} stroke="var(--fg)" strokeWidth="0.8" fill="none" />
+    </svg>
+  )
+}
+
+function Tracks() {
+  const { timeline, timelineError, markers, range, duration } = useWork()
+  const [zoom, setZoom] = useState(1)
+  const [width, setWidth] = useState(800)
+  const [selected, setSelected] = useState<string | null>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const head = useRef<HTMLDivElement>(null)
+  const total = Math.max(duration || timeline?.duration || 1, 0.1)
+  const lane = Math.max(200, width - LABEL_WIDTH - 12) * zoom
+  const x = (t: number) => (t / total) * lane
+
+  useEffect(() => {
+    const observer = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    if (scroller.current) observer.observe(scroller.current)
+    return () => observer.disconnect()
+  }, [!!timeline])
+
+  // The playhead moves outside React so playback never re-renders the timeline.
+  useEffect(() => {
+    let frame = 0
+    const draw = () => {
+      const t = player.current && useWork.getState().ready && !player.current.paused ? player.current.currentTime : useWork.getState().time
+      if (head.current) head.current.style.transform = `translateX(${(t / total) * lane}px)`
+    }
+    const loop = () => { draw(); frame = useWork.getState().playing ? requestAnimationFrame(loop) : 0 }
+    const unsubscribe = useWork.subscribe(() => { if (!frame) loop() })
+    loop()
+    return () => { unsubscribe(); cancelAnimationFrame(frame) }
+  }, [lane, total, !!timeline])
+
+  if (!timeline) {
+    return timelineError
+      ? <Empty icon={AudioLines} title="The timeline could not be read" action={<Button onClick={() => void useWork.getState().refresh()}>Try again</Button>}>{timelineError}</Empty>
+      : <Spinner label="Reading the timeline" />
+  }
+
+  const interval = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120].find((s) => x(s) >= 62) ?? 300
+  const ticks = Array.from({ length: Math.floor(total / interval) + 1 }, (_, i) => i * interval)
+
+  const scrub = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    const element = e.currentTarget
+    const at = (clientX: number) => Math.min(total, Math.max(0, ((clientX - element.getBoundingClientRect().left) / lane) * total))
+    const start = at(e.clientX)
+    const selecting = e.shiftKey
+    element.setPointerCapture(e.pointerId)
+    if (!selecting) seek(start)
+    const move = (m: PointerEvent) => {
+      const now = at(m.clientX)
+      if (selecting) useWork.setState({ range: Math.abs(now - start) > 0.02 ? [Math.min(start, now), Math.max(start, now)] : null })
+      else seek(now)
+    }
+    const up = () => { element.removeEventListener('pointermove', move); element.removeEventListener('pointerup', up) }
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', up)
+  }
+  const pick = (clip: TimelineClip) => { setSelected(clip.id); seek(clip.start) }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto" data-testid="timeline">
+        <div className="relative" style={{ width: LABEL_WIDTH + lane + 12 }}>
+          <div className="sticky top-0 z-20 flex h-6 border-b border-line bg-panel">
+            <div className="sticky left-0 z-10 shrink-0 border-r border-line bg-panel" style={{ width: LABEL_WIDTH }} />
+            <div className="relative h-full cursor-ew-resize" style={{ width: lane }} onPointerDown={scrub}
+              role="slider" tabIndex={0} aria-label="Playhead" aria-valuemin={0} aria-valuemax={total} aria-valuenow={useWork.getState().time}>
+              {ticks.map((t) => (
+                <span key={t} className="tnum pointer-events-none absolute top-0 h-full border-l border-line-strong pl-1 font-mono text-[10px] text-fg-3" style={{ left: x(t) }}>
+                  {interval < 1 ? t.toFixed(2) : timecode(t, false)}
+                </span>
+              ))}
+              {markers.map((m) => (
+                <span key={m.id} className="absolute bottom-0" style={{ left: x(m.time) - 6 }} onPointerDown={(e) => e.stopPropagation()}>
+                  <ContextMenu items={[{ label: `Remove ${m.label}`, icon: X, onSelect: () => void api('markers.remove', { id: m.id }).then(() => useWork.getState().refresh()) }]}>
+                    <Tip label={`${m.label} · ${timecode(m.time)}`} side="top"><button type="button" aria-label={`${m.label} at ${timecode(m.time)}`} onClick={() => seek(m.time)} className="flex text-accent"><Bookmark size={12} className="fill-current" /></button></Tip>
+                  </ContextMenu>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {timeline.tracks.map((track, index) => {
+            // Overlapping nested clips are stacked into sub-rows so nothing hides.
+            const rows: TimelineClip[][] = []
+            for (const clip of [...track.clips].sort((a, b) => a.start - b.start)) {
+              const row = rows.find((r) => r[r.length - 1].end <= clip.start + 0.001)
+              if (row) row.push(clip); else rows.push([clip])
+            }
+            const tall = track.kind === 'audio' || track.kind === 'video' ? 34 : 24
+            return (
+              <div key={`${track.kind}${index}`} className="flex border-b border-line">
+                <div className="sticky left-0 z-10 flex shrink-0 items-start border-r border-line bg-panel px-2 pt-1 text-2xs text-fg-3 capitalize" style={{ width: LABEL_WIDTH }}>{track.kind}</div>
+                <div className="py-0.5" style={{ width: lane }}>
+                  {rows.map((row, r) => (
+                    <div key={r} className="relative my-px" style={{ height: tall }}>
+                      {row.map((clip) => (
+                        <button key={clip.id} type="button" data-clip={clip.label} onClick={() => pick(clip)} onDoubleClick={() => useWork.setState({ range: [clip.start, Math.min(clip.end, total)] })}
+                          title={`${clip.label} · ${timecode(clip.start)} – ${timecode(clip.end)} · ${clip.file}${clip.warnings.length ? ` · ${clip.warnings.join(' ')}` : ''}`}
+                          className={cx('absolute top-0 h-full overflow-hidden rounded-[3px] border px-1.5 text-left text-2xs text-fg', selected === clip.id ? 'border-accent' : 'border-transparent hover:border-line-strong')}
+                          style={{ left: x(clip.start), width: Math.max(3, x(Math.min(clip.end, total) - clip.start) - 1), background: `color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 62%, var(--panel))` }}>
+                          {clip.tag === 'audio' && <Wave clip={clip} />}
+                          <span className="relative block truncate" style={{ lineHeight: `${tall - 2}px` }}>{clip.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+          {!timeline.tracks.length && <p className="px-4 py-3 text-xs text-fg-3">This composition has no timed clips yet.</p>}
+
+          <div className="pointer-events-none absolute top-0 bottom-0 z-[5]" style={{ left: LABEL_WIDTH, width: lane }}>
+            {range && <div data-testid="range" className="absolute top-0 bottom-0 border-x border-accent bg-accent-soft" style={{ left: x(range[0]), width: x(range[1] - range[0]) }} />}
+          </div>
+          <div className="pointer-events-none absolute top-0 bottom-0 z-[15] w-0" style={{ left: LABEL_WIDTH }}>
+            <div ref={head} data-testid="playhead" className="relative h-full w-px bg-accent"><span className="absolute -top-px -left-1 size-0 border-x-[4.5px] border-t-[7px] border-x-transparent border-t-accent" /></div>
+          </div>
+        </div>
+      </div>
+      <div className="flex h-7 shrink-0 items-center gap-2 border-t border-line px-3 text-2xs text-fg-3">
+        <span className="flex-1 truncate">Inspection timeline read from HyperFrames. Shift-drag the ruler to select a range; ask the agent to change timing.</span>
+        <IconButton label="Zoom out" icon={ZoomOut} disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.6))} />
+        <IconButton label="Zoom in" icon={ZoomIn} disabled={zoom >= 40} onClick={() => setZoom(Math.min(40, zoom * 1.6))} />
+      </div>
+    </div>
+  )
+}
+
+function Revisions() {
+  const { checkpoints, projectId, busy } = useWork()
+  const [target, setTarget] = useState<{ sha: string; label: string } | null>(null)
+  const [working, setWorking] = useState(false)
+  return (
+    <div className="h-full overflow-auto" data-testid="revisions">
+      <div className="flex h-8 items-center justify-between border-b border-line px-3">
+        <span className="text-xs text-fg-3">Compositions are versioned. Source media is never rewritten.</span>
+        <Button size="sm" disabled={!!busy} onClick={async () => { await attempt(() => api('checkpoints.create', { projectId, label: 'Manual checkpoint' }), 'Not saved'); await useWork.getState().refresh() }}>Save checkpoint</Button>
+      </div>
+      {checkpoints.map((c) => (
+        <div key={c.sha} data-checkpoint={c.label} className="group flex h-8 items-center gap-3 border-b border-line px-3 hover:bg-hover">
+          <span className={cx('size-1.5 shrink-0 rounded-full', c.current ? 'bg-accent' : 'bg-fg-4')} />
+          <span className="min-w-0 flex-1 truncate">{c.label}</span>
+          {c.current && <span className="text-2xs text-accent">Current</span>}
+          <span className="tnum font-mono text-2xs text-fg-4">{c.sha.slice(0, 7)}</span>
+          <span className="w-16 text-right text-2xs text-fg-3">{ago(c.createdAt)}</span>
+          <Button size="sm" icon={RotateCcw} disabled={c.current || !!busy} onClick={() => setTarget(c)}>Restore</Button>
+        </div>
+      ))}
+      <Dialog open={!!target} onClose={() => setTarget(null)} title="Restore this checkpoint?" description="The current state is saved first, so you can come back to it."
+        footer={<><Button variant="ghost" onClick={() => setTarget(null)}>Cancel</Button><Button variant="primary" busy={working} onClick={async () => {
+          setWorking(true)
+          await attempt(() => api('checkpoints.restore', { projectId, sha: target!.sha }), 'Restore failed')
+          setWorking(false); setTarget(null)
+        }}>Restore</Button></>}>
+        <p>{target?.label}</p>
+      </Dialog>
+    </div>
+  )
+}
+
+export function Dock({ project }: { project: Project }) {
+  const { time, duration, playing, ready, rate, loop, range } = useWork()
+  const [tab, setTab] = useState<'timeline' | 'history'>('timeline')
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-panel">
+      <div className="@container flex h-10 shrink-0 items-center gap-2 border-b border-line px-2">
+        <Segmented label="Bottom panel" value={tab} onChange={setTab} options={[{ value: 'timeline', label: 'Timeline' }, { value: 'history', label: 'Revisions' }]} />
+        <div className="flex flex-1 items-center justify-center gap-1">
+          <IconButton label="Go to start" keys="Home" icon={SkipBack} disabled={!ready} onClick={() => seek(0)} />
+          <IconButton label="Previous frame" keys="←" icon={ChevronLeft} disabled={!ready} onClick={() => step(-1)} />
+          <Tip label={playing ? 'Pause' : 'Play'} keys="Space">
+            <button type="button" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={toggle} className="inline-flex h-7 w-9 items-center justify-center rounded-sm bg-raised text-fg transition-transform duration-100 hover:bg-hover active:scale-[0.95] disabled:opacity-40">
+              {playing ? <Pause size={15} className="fill-current" /> : <Play size={15} className="fill-current" />}
+            </button>
+          </Tip>
+          <IconButton label="Next frame" keys="→" icon={ChevronRight} disabled={!ready} onClick={() => step(1)} />
+          <IconButton label="Loop" icon={Repeat} active={loop} onClick={() => useWork.setState({ loop: !loop })} />
+          <span data-testid="timecode" className="tnum ml-2 font-mono text-xs whitespace-nowrap"><span className="text-fg">{timecode(time)}</span><span className="hidden text-fg-4 @2xl:inline"> / {timecode(duration)}</span></span>
+          <span className="tnum ml-1 hidden w-20 font-mono text-2xs whitespace-nowrap text-fg-4 @4xl:inline">frame {Math.round(time * project.fps)}</span>
+        </div>
+        {range && <span className="tnum flex items-center gap-1 rounded-sm bg-accent-soft py-0.5 pr-0.5 pl-2 font-mono text-2xs text-accent">{timecode(range[0])}–{timecode(range[1])}<IconButton label="Clear selection" keys="X" icon={X} className="size-5" onClick={() => useWork.setState({ range: null })} /></span>}
+        <Select label="Playback speed" className="w-18" value={String(rate)} onChange={(v) => setRate(Number(v))} options={[0.25, 0.5, 1, 1.5, 2].map((r) => ({ value: String(r), label: `${r}×` }))} />
+        <IconButton label="Add marker" keys="M" icon={BookmarkPlus} disabled={!ready} onClick={() => void addMarker()} />
+        <IconButton label="Revision history" icon={History} active={tab === 'history'} onClick={() => setTab(tab === 'history' ? 'timeline' : 'history')} />
+      </div>
+      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks /> : <Revisions />}</div>
+    </div>
+  )
+}

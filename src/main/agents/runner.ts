@@ -1,0 +1,221 @@
+import { randomUUID } from 'node:crypto'
+import type { ChildProcess } from 'node:child_process'
+import { z } from 'zod'
+import { ROLES, type AgentEvent, type AgentRequest, type AgentSession, type RoleId, type StudioEvent, type Timeline } from '@shared/types'
+import type { Assets } from '../assets'
+import type { Checkpoints } from '../checkpoints'
+import { writeContext } from '../context'
+import type { Database } from '../db'
+import { log } from '../env'
+import { timeline, validate } from '../hyperframes'
+import type { Locks } from '../locks'
+import { within } from '../paths'
+import { childEnv, killTree, run } from '../proc'
+import type { Projects } from '../projects'
+import type { SettingsStore } from '../settings'
+import { authHint, claudeArgs, claudeParser, codexArgs, codexParser } from './adapters'
+import { claudeCommand, claudeStatus, codexCommand, codexStatus } from './detect'
+
+export const agentRequest = z.object({
+  projectId: z.string().uuid(),
+  agent: z.enum(['claude', 'codex', 'manual']),
+  model: z.string().max(80).regex(/^[\w.\-\[\]]*$/),
+  effort: z.string().max(20).regex(/^[a-z]*$/),
+  role: z.enum(Object.keys(ROLES) as [RoleId, ...RoleId[]]),
+  text: z.string().trim().min(1, 'Write an instruction first').max(20_000),
+  time: z.number().min(0).nullable(),
+  range: z.tuple([z.number().min(0), z.number().min(0)]).nullable(),
+  attachments: z.array(z.string().max(400)).max(8),
+  resume: z.boolean()
+})
+
+export const timecode = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}`
+
+export function composePrompt(req: AgentRequest, line: Timeline | null): string {
+  const role = ROLES[req.role]
+  const parts = [
+    `You are working in a Made Studio project as the ${role.label.toLowerCase()}. ${role.brief}`,
+    'Read PROJECT_CONTEXT.md and CLAUDE.md / AGENTS.md first, then the hyperframes skill if you have not.'
+  ]
+  const describe = (from: number, to: number) =>
+    (line?.tracks.flatMap((t) => t.clips) ?? [])
+      .filter((c) => c.start <= to && c.end > from)
+      .map((c) => `  - ${c.label} [${c.kind}] ${c.start.toFixed(2)}–${c.end.toFixed(2)}s in ${c.file}${c.ref ? ` (${c.ref})` : ''}`)
+      .join('\n') || '  - nothing listed on the timeline'
+  if (req.range) {
+    const [a, b] = req.range
+    parts.push(`The request applies to the range ${timecode(a)} to ${timecode(b)} (${a.toFixed(3)}s–${b.toFixed(3)}s). On screen during it:\n${describe(a, b)}\nLeave the rest of the video unchanged unless the change requires it.`)
+  } else if (req.time !== null) {
+    parts.push(`The request refers to ${timecode(req.time)} (${req.time.toFixed(3)}s). On screen at that moment:\n${describe(req.time, req.time)}`)
+  }
+  if (req.attachments.length) {
+    parts.push(`Attached files (project-relative, open and look at them):\n${req.attachments.map((a) => `  - ${a}`).join('\n')}`)
+  }
+  parts.push(`Request:\n${req.text}`)
+  return parts.join('\n\n')
+}
+
+interface Running { sessionId: string; child: ChildProcess | null; cancelled: boolean; done: Promise<void> }
+
+export class AgentRunner {
+  private running = new Map<string, Running>()
+  constructor(
+    private db: Database, private projects: Projects, private assets: Assets, private checkpoints: Checkpoints,
+    private settings: SettingsStore, private locks: Locks, private send: (event: StudioEvent) => void
+  ) {}
+
+  recover(): void {
+    for (const row of this.db.all<{ id: string }>("SELECT id FROM sessions WHERE status = 'running'")) {
+      this.db.run("UPDATE sessions SET status = 'interrupted' WHERE id = ?", row.id)
+      this.store(row.id, { t: 'end', status: 'interrupted', durationMs: 0 })
+    }
+  }
+
+  history(projectId: string): AgentSession[] {
+    return this.db.all<Omit<AgentSession, 'events'>>('SELECT * FROM sessions WHERE projectId = ? ORDER BY startedAt DESC LIMIT 40', projectId)
+      .reverse()
+      .map((s) => ({ ...s, events: this.db.all<{ data: string }>('SELECT data FROM events WHERE sessionId = ? ORDER BY seq', s.id).map((r) => JSON.parse(r.data) as AgentEvent) }))
+  }
+
+  allow(projectId: string, rule: string): void {
+    // Only rules that were actually offered for a blocked call in this project can be granted.
+    const offered = this.db.all<{ data: string }>('SELECT e.data FROM events e JOIN sessions s ON s.id = e.sessionId WHERE s.projectId = ?', projectId)
+      .some((r) => { const e = JSON.parse(r.data) as AgentEvent; return e.t === 'denied' && e.rule === rule })
+    if (!offered) throw new Error('That permission was never requested.')
+    this.db.run('INSERT OR IGNORE INTO allowed_tools(projectId, rule) VALUES(?, ?)', projectId, rule)
+  }
+
+  private store(sessionId: string, event: AgentEvent): void {
+    this.db.run('INSERT INTO events(sessionId, data) VALUES(?, ?)', sessionId, JSON.stringify(event))
+  }
+
+  private async refreshContext(projectId: string): Promise<Timeline | null> {
+    const project = this.projects.require(projectId)
+    const line = await timeline(project.dir).catch(() => null)
+    writeContext({
+      project, timeline: line, assets: this.assets.list(projectId),
+      history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
+        'SELECT agent, role, prompt, status FROM sessions WHERE projectId = ? ORDER BY startedAt DESC LIMIT 15', projectId).reverse(),
+      version: await this.checkpoints.head(projectId, project.dir)
+    })
+    return line
+  }
+
+  async handoff(raw: AgentRequest): Promise<{ prompt: string }> {
+    const req = agentRequest.parse(raw)
+    const project = this.projects.require(req.projectId)
+    const line = await this.refreshContext(req.projectId)
+    await this.checkpoints.save(req.projectId, project.dir, 'Before manual handoff')
+    return { prompt: `Project folder: ${project.dir}\n\n${composePrompt(req, line)}` }
+  }
+
+  async start(raw: AgentRequest): Promise<{ sessionId: string }> {
+    const req = agentRequest.parse(raw)
+    if (req.agent === 'manual') throw new Error('Manual handoff does not run inside Made Studio.')
+    const agent = req.agent
+    const project = this.projects.require(req.projectId)
+    const settings = this.settings.get()
+    if (!settings.consent[agent]) throw new Error(`Allow project content to be sent to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'} before using ${agent}.`)
+    for (const path of req.attachments) within(project.dir, path)
+
+    const release = this.locks.acquire(project.id, 'agent')
+    const sessionId = randomUUID()
+    const started = Date.now()
+    const entry: Running = { sessionId, child: null, cancelled: false, done: Promise.resolve() }
+    this.running.set(project.id, entry)
+    this.db.run(
+      'INSERT INTO sessions(id,projectId,agent,model,effort,role,prompt,status,startedAt) VALUES(?,?,?,?,?,?,?,?,?)',
+      sessionId, project.id, agent, req.model, req.effort, req.role, req.text, 'running', new Date().toISOString())
+    const emit = (event: AgentEvent, live = false) => {
+      if (!live) this.store(sessionId, event)
+      this.send({ type: 'agent', projectId: project.id, sessionId, event })
+    }
+    emit({ t: 'user', text: req.text, time: req.time, range: req.range, attachments: req.attachments, role: req.role })
+    entry.done = this.execute(req, agent, project.dir, entry, emit, started)
+      .catch((error: Error) => {
+        log('error', 'agent run', error)
+        emit({ t: 'error', text: error.message, hint: authHint(agent, error.message) })
+        this.finish(sessionId, 'failed', started, emit)
+      })
+      .finally(() => {
+        this.running.delete(project.id)
+        release()
+        this.projects.touch(project.id)
+        this.send({ type: 'project-changed', projectId: project.id })
+      })
+    return { sessionId }
+  }
+
+  private finish(sessionId: string, status: 'completed' | 'failed' | 'cancelled', started: number, emit: (e: AgentEvent) => void) {
+    const durationMs = Date.now() - started
+    this.db.run('UPDATE sessions SET status = ?, durationMs = ? WHERE id = ?', status, durationMs, sessionId)
+    emit({ t: 'end', status, durationMs })
+  }
+
+  private async execute(req: AgentRequest, agent: 'claude' | 'codex', dir: string, entry: Running, emit: (e: AgentEvent, live?: boolean) => void, started: number) {
+    const settings = this.settings.get()
+    emit({ t: 'status', text: 'Checking sign-in' })
+    const auth = agent === 'claude' ? await claudeStatus(settings) : await codexStatus(settings)
+    if (!auth.ok) throw new Error(`${agent === 'claude' ? 'Claude' : 'Codex'} authentication: ${auth.detail}`)
+
+    emit({ t: 'status', text: 'Saving a checkpoint and updating project context' })
+    const line = await this.refreshContext(req.projectId)
+    const before = await this.checkpoints.save(req.projectId, dir, `Before: ${req.text}`)
+    this.db.run('UPDATE sessions SET beforeSha = ? WHERE id = ?', before, entry.sessionId)
+    if (entry.cancelled) return this.finish(entry.sessionId, 'cancelled', started, emit)
+
+    const previous = req.resume
+      ? this.db.get<{ nativeId: string }>('SELECT nativeId FROM sessions WHERE projectId = ? AND agent = ? AND nativeId IS NOT NULL ORDER BY startedAt DESC LIMIT 1', req.projectId, agent)?.nativeId ?? null
+      : null
+    const command = agent === 'claude' ? claudeCommand(settings)! : codexCommand(settings)!
+    const parser = agent === 'claude' ? claudeParser(emit) : codexParser(emit)
+    const allowed = this.db.all<{ rule: string }>('SELECT rule FROM allowed_tools WHERE projectId = ?', req.projectId).map((r) => r.rule)
+    const args = agent === 'claude'
+      ? claudeArgs({ model: req.model, effort: req.effort, resume: previous, allowed })
+      : codexArgs({
+          model: req.model, effort: req.effort, resume: previous, dir, windows: process.platform === 'win32',
+          images: req.attachments.filter((a) => /\.(png|jpe?g|webp)$/i.test(a)).map((a) => within(dir, a))
+        })
+
+    const result = await run(command.file, [...command.prefix, ...args], {
+      cwd: dir, env: childEnv(), input: composePrompt(req, line), timeoutMs: 45 * 60_000,
+      onSpawn: (child) => { entry.child = child; if (entry.cancelled) killTree(child) },
+      onLine: (text, stream) => {
+        if (stream === 'stderr') { if (/error|fail|warn/i.test(text)) emit({ t: 'log', text: text.slice(0, 600) }); return }
+        parser.line(text)
+        if (parser.state.billingBlocked && entry.child) killTree(entry.child)
+      }
+    })
+    if (parser.state.nativeId) this.db.run('UPDATE sessions SET nativeId = ? WHERE id = ?', parser.state.nativeId, entry.sessionId)
+
+    let status: 'completed' | 'failed' | 'cancelled' = entry.cancelled ? 'cancelled' : parser.state.failed || result.code !== 0 ? 'failed' : 'completed'
+    if (status === 'failed' && !parser.state.failed) {
+      const text = result.timedOut ? 'The agent ran for 45 minutes and was stopped.' : result.stderr.trim().slice(-800) || `The agent exited with code ${result.code}.`
+      emit({ t: 'error', text, hint: authHint(agent, text) })
+    }
+
+    const after = await this.checkpoints.save(req.projectId, dir, `${agent === 'claude' ? 'Claude' : 'Codex'}${status === 'completed' ? '' : ` (${status})`}: ${req.text}`)
+    this.db.run('UPDATE sessions SET afterSha = ? WHERE id = ?', after, entry.sessionId)
+    const files = (await this.checkpoints.changes(req.projectId, dir, before, after)).filter((f) => f.path !== 'PROJECT_CONTEXT.md')
+    emit({ t: 'files', files, before, after })
+    if (status === 'completed' && files.some((f) => /\.(html|css|js|json)$/i.test(f.path) && !f.path.startsWith('studio/'))) {
+      emit({ t: 'status', text: 'Validating the composition with hyperframes check' })
+      const report = await validate(dir)
+      emit({ t: 'validation', ok: report.ok, errors: report.failure ? Math.max(1, report.errorCount) : report.errorCount, warnings: report.warningCount })
+    }
+    this.finish(entry.sessionId, status, started, emit)
+    await this.refreshContext(req.projectId).catch(() => null)
+  }
+
+  stop(projectId: string): void {
+    const entry = this.running.get(projectId)
+    if (!entry) return
+    entry.cancelled = true
+    if (entry.child) killTree(entry.child)
+  }
+  async stopAll(): Promise<void> {
+    const entries = [...this.running.entries()]
+    for (const [projectId] of entries) this.stop(projectId)
+    await Promise.race([Promise.all(entries.map(([, e]) => e.done)), new Promise((r) => setTimeout(r, 4000))])
+  }
+}

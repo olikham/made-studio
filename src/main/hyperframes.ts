@@ -1,0 +1,196 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { join, relative, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { Finding, Timeline, TimelineClip, ValidationReport } from '@shared/types'
+import { hyperframesCli, log } from './env'
+import { childEnv, extractJson, killTree, nodeBin, run, type RunOptions } from './proc'
+
+export function hf(args: string[], options: RunOptions = {}) {
+  return run(nodeBin(), [hyperframesCli, ...args], { timeoutMs: 240_000, ...options })
+}
+
+const lastLines = (text: string) => text.trim().split('\n').slice(-6).join('\n')
+
+interface RawRow {
+  id: string; label: string | null; kind: string; trackKind: string; absStart: number; absEnd: number
+  file: string; trackIndex: number; src: string | null; ref: string | null; children?: RawRow[]; warnings?: unknown[]
+}
+
+export function parseTimeline(raw: { timeline?: { duration: number; tracks: { kind: string; rows: RawRow[] }[] } }): Timeline {
+  if (!raw.timeline) throw new Error('HyperFrames returned no timeline.')
+  return {
+    duration: raw.timeline.duration,
+    tracks: raw.timeline.tracks.map((track) => {
+      const clips: TimelineClip[] = []
+      const walk = (rows: RawRow[], nested: boolean) => {
+        for (const row of rows) {
+          clips.push({
+            id: `${row.file}${row.ref ?? row.id}@${row.absStart}`,
+            label: row.label || row.id || row.kind,
+            tag: row.kind,
+            kind: row.trackKind || track.kind,
+            start: row.absStart,
+            end: row.absEnd,
+            file: row.file,
+            trackIndex: row.trackIndex,
+            src: row.src,
+            ref: row.ref,
+            nested,
+            warnings: (row.warnings ?? []).map((w) => (typeof w === 'string' ? w : JSON.stringify(w)))
+          })
+          if (row.children?.length) walk(row.children, true)
+        }
+      }
+      walk(track.rows, false)
+      return { kind: track.kind, clips }
+    })
+  }
+}
+
+export async function timeline(dir: string): Promise<Timeline> {
+  const result = await hf(['timeline', dir, '--json'], { timeoutMs: 60_000 })
+  const data = extractJson<Parameters<typeof parseTimeline>[0]>(result.stdout)
+  if (!data?.timeline) throw new Error(lastLines(result.stderr || result.stdout) || 'Could not read the timeline.')
+  return parseTimeline(data)
+}
+
+const CATEGORIES = ['lint', 'runtime', 'layout', 'motion', 'contrast', 'craft', 'audio'] as const
+
+export function parseCheck(data: Record<string, unknown>): ValidationReport {
+  const findings: Finding[] = []
+  for (const category of CATEGORIES) {
+    const section = data[category] as { findings?: Record<string, unknown>[] } | undefined
+    for (const f of section?.findings ?? []) {
+      findings.push({
+        severity: f.severity === 'error' ? 'error' : f.severity === 'warning' ? 'warning' : 'info',
+        category,
+        code: String(f.code ?? ''),
+        message: String(f.message ?? f.code ?? 'Problem found'),
+        time: typeof f.time === 'number' ? f.time : null,
+        selector: typeof f.selector === 'string' ? f.selector : null,
+        file: typeof f.file === 'string' ? f.file : typeof f.sourceFile === 'string' ? f.sourceFile : null,
+        fix: typeof f.fixHint === 'string' ? f.fixHint : typeof f.fix === 'string' ? f.fix : null
+      })
+    }
+  }
+  const errorCount = findings.filter((f) => f.severity === 'error').length
+  return {
+    ok: data.ok === true && errorCount === 0,
+    errorCount,
+    warningCount: findings.filter((f) => f.severity === 'warning').length,
+    findings,
+    ranAt: new Date().toISOString(),
+    failure: null
+  }
+}
+
+export async function validate(dir: string): Promise<ValidationReport> {
+  const result = await hf(['check', dir, '--json', '--no-cache'], { timeoutMs: 360_000 })
+  const data = extractJson<Record<string, unknown>>(result.stdout)
+  if (data && ('lint' in data || 'ok' in data)) {
+    const report = parseCheck(data)
+    if (!report.ok && !report.errorCount) report.failure = String(data.error ?? lastLines(result.stderr))
+    return report
+  }
+  return {
+    ok: false, errorCount: 0, warningCount: 0, findings: [], ranAt: new Date().toISOString(),
+    failure: result.timedOut ? 'Validation timed out.' : lastLines(result.stderr || result.stdout) || 'Validation could not run.'
+  }
+}
+
+export async function snapshot(dir: string, time: number): Promise<string> {
+  const relOut = join('.studio', 'frames', randomUUID().slice(0, 8))
+  const out = join(dir, relOut)
+  mkdirSync(out, { recursive: true })
+  const result = await hf(['snapshot', dir, '--at', time.toFixed(3), '--no-end', '--output', out], { timeoutMs: 180_000 })
+  const frame = readdirSync(out).find((f) => f.endsWith('.png') && !f.includes('sheet'))
+  if (!frame) {
+    rmSync(out, { recursive: true, force: true })
+    throw new Error(`Could not capture the frame. ${lastLines(result.stderr || result.stdout)}`)
+  }
+  return relative(dir, join(out, frame)).replaceAll('\\', '/')
+}
+
+interface Server { child: ChildProcess; url: Promise<{ playerUrl: string; studioUrl: string }>; used: number }
+
+const freePort = () =>
+  new Promise<number>((done, fail) => {
+    const server = createServer()
+    server.on('error', fail)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      server.close(() => (typeof address === 'object' && address ? done(address.port) : fail(new Error('No free port'))))
+    })
+  })
+
+/** One loopback-only `hyperframes preview` server per open project, at most two at a time. */
+export class PreviewServers {
+  private servers = new Map<string, Server>()
+  /** Origins of the servers this app started, which its own window is allowed to frame. */
+  private origins = new Map<string, string>()
+  owns(url: string): boolean {
+    const origin = new URL(url).origin
+    return [...this.origins.values()].includes(origin)
+  }
+
+  async start(dir: string): Promise<{ playerUrl: string; studioUrl: string }> {
+    const key = resolve(dir).toLowerCase()
+    const existing = this.servers.get(key)
+    if (existing && existing.child.exitCode === null) {
+      existing.used = Date.now()
+      return existing.url
+    }
+    while (this.servers.size >= 2) {
+      const [oldest] = [...this.servers.entries()].sort((a, b) => a[1].used - b[1].used)
+      this.stop(oldest[0])
+    }
+    const port = await freePort()
+    const child = spawn(nodeBin(), [hyperframesCli, 'preview', dir, '--no-open', '--foreground', '--force-new', '--port', String(port)], {
+      cwd: dir, env: childEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+    })
+    let output = ''
+    const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-4000))
+    child.stdout.on('data', keep)
+    child.stderr.on('data', keep)
+    child.on('error', (error) => log('error', 'preview server', error))
+    const url = this.ready(child, dir, () => output)
+    this.servers.set(key, { child, url, used: Date.now() })
+    url.catch(() => this.stop(key))
+    return url
+  }
+
+  private async ready(child: ChildProcess, dir: string, output: () => string) {
+    const deadline = Date.now() + 60_000
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) break
+      // The server may move to another port; trust what it prints.
+      const base = /Server\s+(http:\/\/(?:localhost|127\.0\.0\.1):\d+)/.exec(output())?.[1]?.replace('localhost', '127.0.0.1')
+      if (base) {
+        try {
+          this.origins.set(resolve(dir).toLowerCase(), new URL(base).origin)
+          const response = await fetch(`${base}/api/projects`, { signal: AbortSignal.timeout(3000) })
+          const data = (await response.json()) as { projects: { id: string; dir: string }[] }
+          const project = data.projects.find((p) => resolve(p.dir).toLowerCase() === resolve(dir).toLowerCase())
+          if (project) {
+            const id = encodeURIComponent(project.id)
+            return { playerUrl: `${base}/api/projects/${id}/preview`, studioUrl: `${base}/#project/${id}` }
+          }
+        } catch { /* still starting */ }
+      }
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    throw new Error(`The HyperFrames preview did not start. ${lastLines(output())}`)
+  }
+
+  stop(key: string): void {
+    const server = this.servers.get(key.toLowerCase())
+    if (!server) return
+    this.servers.delete(key.toLowerCase())
+    this.origins.delete(key.toLowerCase())
+    killTree(server.child)
+  }
+  stopFor(dir: string): void { this.stop(resolve(dir)) }
+  stopAll(): void { for (const key of [...this.servers.keys()]) this.stop(key) }
+}

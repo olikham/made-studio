@@ -1,0 +1,80 @@
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { existsSync, readdirSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
+
+/** Append-only list: never edit a shipped migration, add a new one. */
+export const MIGRATIONS = [
+  `CREATE TABLE projects (
+     id TEXT PRIMARY KEY, dir TEXT NOT NULL UNIQUE, status TEXT NOT NULL, data TEXT NOT NULL,
+     createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
+   CREATE TABLE assets (
+     id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     name TEXT NOT NULL, kind TEXT NOT NULL, relPath TEXT NOT NULL, sourcePath TEXT NOT NULL,
+     size INTEGER NOT NULL, width INTEGER, height INTEGER, duration REAL, fingerprint TEXT NOT NULL,
+     favourite INTEGER NOT NULL DEFAULT 0, licence TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL);
+   CREATE INDEX assets_project ON assets(projectId);
+   CREATE TABLE markers (
+     id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     time REAL NOT NULL, label TEXT NOT NULL);
+   CREATE TABLE sessions (
+     id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     agent TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL, role TEXT NOT NULL, prompt TEXT NOT NULL,
+     status TEXT NOT NULL, startedAt TEXT NOT NULL, durationMs INTEGER NOT NULL DEFAULT 0,
+     beforeSha TEXT, afterSha TEXT, nativeId TEXT);
+   CREATE TABLE events (
+     seq INTEGER PRIMARY KEY AUTOINCREMENT,
+     sessionId TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, data TEXT NOT NULL);
+   CREATE INDEX events_session ON events(sessionId);
+   CREATE TABLE renders (
+     id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     status TEXT NOT NULL, data TEXT NOT NULL, createdAt TEXT NOT NULL);
+   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+   CREATE TABLE presets (id TEXT PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL);
+   CREATE TABLE allowed_tools (projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     rule TEXT NOT NULL, PRIMARY KEY (projectId, rule));`
+]
+
+type Row = Record<string, unknown>
+
+export class Database {
+  readonly sql: DatabaseSync
+  constructor(path: string) {
+    this.sql = new DatabaseSync(path)
+    this.sql.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 4000;')
+    this.migrate()
+  }
+  private migrate(): void {
+    const version = Number((this.sql.prepare('PRAGMA user_version').get() as Row).user_version)
+    if (version > MIGRATIONS.length) {
+      throw new Error('This database was created by a newer version of Made Studio.')
+    }
+    for (let i = version; i < MIGRATIONS.length; i++) {
+      this.sql.exec('BEGIN')
+      try {
+        this.sql.exec(MIGRATIONS[i])
+        this.sql.exec(`PRAGMA user_version = ${i + 1}`)
+        this.sql.exec('COMMIT')
+      } catch (error) {
+        this.sql.exec('ROLLBACK')
+        throw error
+      }
+    }
+  }
+  all<T = Row>(query: string, ...params: SQLInputValue[]): T[] {
+    return this.sql.prepare(query).all(...params) as T[]
+  }
+  get<T = Row>(query: string, ...params: SQLInputValue[]): T | undefined {
+    return this.sql.prepare(query).get(...params) as T | undefined
+  }
+  run(query: string, ...params: SQLInputValue[]): void {
+    this.sql.prepare(query).run(...params)
+  }
+  /** One consistent snapshot per day, newest seven kept. */
+  backup(dir: string): void {
+    const target = join(dir, `made-studio-${new Date().toISOString().slice(0, 10)}.db`)
+    if (existsSync(target)) return
+    this.sql.exec(`VACUUM INTO '${target.replaceAll("'", "''")}'`)
+    const old = readdirSync(dir).filter((f) => f.endsWith('.db')).sort().slice(0, -7)
+    for (const file of old) unlinkSync(join(dir, file))
+  }
+}
