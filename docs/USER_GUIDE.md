@@ -74,3 +74,32 @@ before it can be marked published or used in replies.
 Create invoices, record payments against them, and log expenses and time. Received money, outstanding
 invoices, booked work and profit before tax are shown separately. Goals are set in Settings; the
 December 2026 target is 2,000 GBP profit.
+
+## Parameters
+The **Parameters** tab (left panel of the editor) lists the values the composition exposes: text,
+colours, fonts and sizes, media and clip timing. Change them and press **Apply**; a checkpoint is
+saved before and after, so **Revisions** can take you back. To expose more values, give an element an
+`id` or `data-param="name"` (and optionally `data-param-label="Headline"`), or keep colours, fonts and
+timings in CSS variables. You can ask an editor to do this.
+
+## Templates with parameters
+Saving a project as a template records its parameters. In **Library › Template details** rename them,
+choose which ones New video asks for, and set a category. Starting a new video from the template
+shows those values on the Brief step and writes them into the new project's files.
+
+## Frame notes
+Press the pencil over the preview. Choose **Note** (N) and click the frame to place a numbered note,
+then type what should change. Box, arrow and pen marks and four colours are there too. **Attach to
+prompt** attaches the marked frame and adds the notes, with where each one is and the frame's time,
+to your instruction.
+
+## Automation, notifications and backups
+**Settings › Automation** turns on or off the check after each edit, a draft render after an edit
+that passes, the standard brief file, and reminders. It also lists what always happens and what is
+always left to you. **Notifications** covers renders, an editor finishing while you are in another
+app, and daily reminders. **Backups** sets how many database backups are kept and can back up now.
+
+## Google Sheets
+In **Outreach › Google Sheets**, paste the link from File › Share › Publish to web (CSV), or a link
+shared as "Anyone with the link can view". New rows are added as prospects; existing prospects are
+not changed and nothing is written to the sheet. Press it again later to pick up new rows.

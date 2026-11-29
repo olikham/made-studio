@@ -1,21 +1,23 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, dialog, shell, type BrowserWindow } from 'electron'
+import { app, dialog, net, shell, type BrowserWindow } from 'electron'
 import { z } from 'zod'
-import type { Api, Channel, PromptPreset } from '@shared/types'
+import { FORMATS, type Api, type Channel, type FormatId, type PromptPreset } from '@shared/types'
 import { AgentRunner } from './agents/runner'
 import { agentInfo } from './agents/detect'
 import { Editors } from './agents/editors'
 import { Library } from './library'
 import { Studio } from './studio'
+import { readParams, writeParams } from './parameters'
 import { Business } from './business'
 import { Asker, applicationPrompt, listingPrompt, mergeListing, outreachPrompt, readApplication, researchPrompt, vocabulary } from './agents/ask'
 import { RECORDS, canPublish, type RecordKind } from '@shared/business'
+import { sheetCsvUrl, sheetHostAllowed } from '@shared/sheets'
 import { Assets } from './assets'
 import { Checkpoints } from './checkpoints'
 import type { Database } from './db'
-import { appRoot, dataDir } from './env'
+import { appRoot, dataDir, dirs, log } from './env'
 import { health } from './health'
 import { PreviewServers, snapshot, timeline, validate } from './hyperframes'
 import { Locks } from './locks'
@@ -50,7 +52,37 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const studio = new Studio(db, projects, assets, checkpoints, renders)
   const business = new Business(db, projects, settings, library)
   const asker = new Asker(() => editors!, () => settings.get())
-  return { db, settings, checkpoints, projects, assets, locks, renders, agents, previews, editors, library, studio, business, asker }
+
+  agents.onFinished = ({ projectId, editor, status, edited, checked }) => {
+    const s = settings.get()
+    const project = projects.get(projectId)
+    if (s.notifyAgents && status !== 'cancelled' && !window()?.isFocused()) {
+      notify(status === 'completed' ? `${editor} finished` : `${editor} stopped with an error`, project.name)
+    }
+    // Only an edit that passed the check, so a broken composition never fills the queue.
+    if (s.automation.draftRender && status === 'completed' && edited && checked === true) {
+      const fits = (id: FormatId) => { const f = FORMATS[id]; return id === 'custom' || (f.width === project.width && f.height === project.height) }
+      try {
+        renders.enqueue(projectId, { preset: fits(project.platform) ? project.platform : 'custom', format: 'mp4', quality: 'draft', fps: project.fps, resolution: 'native', gpu: s.renderGpu })
+      } catch (error) { log('error', 'draft render', error) }
+    }
+  }
+
+  /** Desktop reminders: each due item once a day, while the setting is on. */
+  const remind = () => {
+    const s = settings.get()
+    if (!s.automation.reminders || !s.notifyReminders) return
+    const today = new Date().toISOString().slice(0, 10)
+    const due = business.reminders(0).filter((r) => r.overdue || r.date === today)
+    const fresh = due.filter((r) => s.remindedOn[`${r.kind}:${r.id}`] !== today)
+    if (!fresh.length) return
+    notify(fresh.length === 1 ? fresh[0].title : `${fresh.length} things need attention today`,
+      fresh.length === 1 ? `${fresh[0].detail}${fresh[0].overdue ? ' · overdue' : ''}` : fresh.slice(0, 3).map((r) => r.title).join(', '))
+    const kept = Object.fromEntries(Object.entries(s.remindedOn).filter(([, d]) => d === today))
+    settings.set({ remindedOn: { ...kept, ...Object.fromEntries(fresh.map((r) => [`${r.kind}:${r.id}`, today])) } })
+  }
+
+  return { db, settings, checkpoints, projects, assets, locks, renders, agents, previews, editors, library, studio, business, asker, remind }
 }
 export type Services = ReturnType<typeof createServices>
 
@@ -63,6 +95,11 @@ export function createHandlers(
   const { db, projects, assets, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, asker } = s
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
+  const backupInfo = () => {
+    const files = existsSync(dirs.backups) ? readdirSync(dirs.backups).filter((f) => f.endsWith('.db')).sort() : []
+    const latest = files.length ? statSync(join(dirs.backups, files[files.length - 1])).mtime.toISOString() : null
+    return { count: files.length, latest, dir: dirs.backups }
+  }
   /** Agent and render time per project, kept apart from the hours the user logs. */
   const durations = () => {
     const agentMs = db.all<{ projectId: string; ms: number }>('SELECT projectId, SUM(durationMs) AS ms FROM sessions GROUP BY projectId')
@@ -107,6 +144,8 @@ export function createHandlers(
       hyperframes: (JSON.parse(readFileSync(join(appRoot, 'node_modules', 'hyperframes', 'package.json'), 'utf8')) as { version: string }).version
     }),
     'app.health': () => health(settings.get()),
+    'app.backups': () => backupInfo(),
+    'app.backupNow': () => { s.db.backup(dirs.backups, settings.get().backupKeep, true); return backupInfo() },
     'settings.get': () => settings.get(),
     'settings.set': (patch) => {
       const next = settings.set(patch)
@@ -129,12 +168,12 @@ export function createHandlers(
     }),
     'projects.list': () => projects.list(),
     'projects.get': ({ id: pid }) => ({ project: projects.get(pid), busy: locks.get(pid) }),
-    'projects.create': async ({ templateId, ...input }) => {
+    'projects.create': async ({ templateId, params, ...input }) => {
       if (!templateId) return projects.create(input)
       // A template fixes the canvas: its compositions are built for that size and length.
       const t = library.getTemplate(id.parse(templateId))
       const project = await projects.create({ ...input, width: t.width, height: t.height, fps: t.fps, duration: t.duration, platform: t.platform },
-        (dir) => library.applyTemplate(t.id, dir))
+        (dir) => library.applyTemplate(t.id, dir, z.record(z.string(), z.string().max(4000)).optional().parse(params)))
       await assets.rescan(project.id).catch(() => null)
       return project
     },
@@ -243,6 +282,22 @@ export function createHandlers(
     },
     'templates.update': ({ id: tid, ...patch }) => library.updateTemplate(tid, patch),
     'templates.remove': ({ id: tid }) => library.removeTemplate(tid),
+    'templates.refreshParams': ({ id: tid }) => library.refreshTemplateParams(tid),
+    'params.list': ({ projectId }) => readParams(projects.require(projectId).dir),
+    'params.apply': async ({ projectId, values }) => {
+      const dir = projects.require(projectId).dir
+      const clean = z.record(z.string().max(400), z.string().max(4000)).parse(values)
+      const release = locks.acquire(projectId, 'checkpoint')
+      try {
+        await checkpoints.save(projectId, dir, 'Before changing parameters')
+        const result = writeParams(dir, clean)
+        if (result.changed) await checkpoints.save(projectId, dir, `Changed ${result.changed} ${result.changed === 1 ? 'parameter' : 'parameters'}`)
+        return result
+      } finally {
+        release()
+        send({ type: 'project-changed', projectId })
+      }
+    },
     'components.list': () => library.listComponents(),
     'components.files': ({ projectId }) => library.compositionFiles(projects.require(projectId)),
     'components.save': ({ projectId, ...input }) => library.saveComponent(projects.require(projectId), input),
@@ -317,6 +372,19 @@ export function createHandlers(
       if (result.canceled || !result.filePaths[0]) return null
       if (statSync(result.filePaths[0]).size > 20e6) throw new Error('That CSV is over 20 MB.')
       return business.importProspects(readFileSync(result.filePaths[0], 'utf8'))
+    },
+    'outreach.importSheet': async ({ url }) => {
+      const csvUrl = sheetCsvUrl(z.string().max(600).parse(url))
+      if (!csvUrl) throw new Error('Paste a Google Sheets link (docs.google.com/spreadsheets/…).')
+      const response = await net.fetch(csvUrl, { redirect: 'follow', credentials: 'omit', cache: 'no-store' })
+      if (!sheetHostAllowed(new URL(response.url).hostname)) throw new Error('The sheet link went somewhere unexpected, so it was not read.')
+      if (!response.ok) throw new Error(response.status === 404 ? 'That sheet was not found.' : `Google Sheets answered ${response.status}.`)
+      const type = response.headers.get('content-type') ?? ''
+      // A private sheet answers with a sign-in page instead of CSV.
+      if (!/text\/csv|text\/plain|application\/octet-stream/.test(type)) throw new Error('The sheet is not readable without signing in. In Google Sheets choose File › Share › Publish to web, pick the tab and CSV, then paste that link. Or share it as “Anyone with the link can view”.')
+      const text = await response.text()
+      if (text.length > 20e6) throw new Error('That sheet is over 20 MB.')
+      return business.importProspects(text)
     },
     'outreach.export': async () => {
       const result = await dialog.showSaveDialog(window()!, {

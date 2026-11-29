@@ -97,6 +97,7 @@ export const useWork = create<Workspace>((set, get) => ({
     if (event.type === 'project-changed') {
       // Reload the player so it shows the new files, keeping the playhead where it was.
       set({ version: get().version + 1, ready: false, validation: null })
+      window.dispatchEvent(new CustomEvent('studio:project-files', { detail: projectId }))
       void get().refresh()
       void useApp.getState().loadProjects()
     }

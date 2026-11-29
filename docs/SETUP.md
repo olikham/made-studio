@@ -71,6 +71,8 @@ npm run typecheck
 node tests/e2e/smoke.mjs
 ```
 
+`node tests/e2e/phase4.mjs` checks parameters, templates, annotations and settings.
+
 `node tests/e2e/phase3.mjs` checks the business pages (add `--live` for one real editor question).
 
 `node tests/e2e/acceptance.mjs core` then `failures` runs the full end-to-end workflow. It uses a

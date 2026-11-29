@@ -17,7 +17,7 @@ try {
   await s.chooses([image])
   await page.getByRole('button', { name: 'New video' }).first().click()
   await page.getByLabel('Project name').fill('Aurora launch short')
-  await page.getByLabel('Client', { exact: true }).fill('Northwind Audio')
+  await page.getByLabel('Client name', { exact: true }).fill('Northwind Audio')
   await page.getByLabel('Target length (seconds)').fill('6')
   await s.shot('02-new-video')
   await page.getByRole('button', { name: 'Continue' }).click()

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { remainingLabel, renderRemaining } from '@shared/render-time'
 import NumberFlow from '@number-flow/react'
 import { toast } from 'sonner'
 import { CircleCheck, CircleAlert, CircleX, FileText, Film, FolderOpen, PackageCheck, Play, RotateCcw, Square } from 'lucide-react'
@@ -54,6 +55,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
           <Progress value={job.progress} label={`Render progress for ${job.projectName}`} />
           <span className="tnum w-10 text-right text-xs"><NumberFlow value={job.progress} suffix="%" /></span>
           <span className="tnum w-52 truncate text-2xs text-fg-3">{job.stage}</span>
+          {job.status === 'rendering' && <span className="tnum w-36 truncate text-right text-2xs text-fg-3" data-testid="render-eta">{remainingLabel(renderRemaining(job.progress, job.startedAt))}</span>}
         </div>
       )}
       {job.error && <pre className="selectable mt-2 max-h-28 overflow-auto rounded-sm bg-chrome p-2 font-mono text-2xs whitespace-pre-wrap text-bad">{job.error}</pre>}

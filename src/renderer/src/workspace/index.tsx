@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
 import { ArrowLeft, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
-import { api, attempt, cx, timecode, useApp } from '../lib'
+import { keyLabel } from '@shared/shortcuts'
+import { api, attempt, cx, shortcutFor, timecode, useApp, useShortcuts } from '../lib'
 import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch } from '../ui'
 import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
 import { AgentPanel } from './agent'
@@ -80,6 +82,7 @@ function RenderDialog({ project, open, onClose }: { project: Project; open: bool
 }
 
 export function Workspace({ projectId }: { projectId: string }) {
+  const sc = useShortcuts()
   const project = useApp((s) => s.projects.find((p) => p.id === projectId))
   const { busy, checking, validation, projectId: open } = useWork()
   const active = useApp((s) => s.renders.find((r) => r.projectId === projectId && (r.status === 'rendering' || r.status === 'queued')))
@@ -103,26 +106,23 @@ export function Workspace({ projectId }: { projectId: string }) {
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
-      if (e.ctrlKey && e.altKey) {
-        if (e.key === '[') flip(left)
-        else if (e.key === ']') flip(right)
-        else if (e.key === 'j') flip(bottom)
-        return
+      if (target.closest?.('[data-recording]')) return
+      const id = shortcutFor(e, 'editor')
+      if (!id) return
+      const modified = e.ctrlKey || e.metaKey || e.altKey
+      // Plain keys never steal from fields, menus or dialogs.
+      if (!modified && target.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="listbox"], [contenteditable="true"]')) return
+      if (!modified && e.key === ' ' && target.closest('button, summary, a, [role="radio"]')) return
+      const run: Record<string, () => void> = {
+        playPause: toggle, pause: () => player.current?.pause(),
+        play: () => { const p = player.current; if (!p) return; if (!p.paused) setRate(Math.min(2, useWork.getState().rate * 2)); else { setRate(1); p.play() } },
+        back10: () => step(-10), prevFrame: () => step(-1), nextFrame: () => step(1), back1s: () => step(-project!.fps), fwd1s: () => step(project!.fps),
+        start: () => seek(0), end: () => seek(useWork.getState().duration), markIn: () => mark('in'), markOut: () => mark('out'),
+        clearRange: () => useWork.setState({ range: null }), marker: () => void addMarker(), fullscreen: () => window.dispatchEvent(new Event('studio:fullscreen')),
+        render: () => setRender(true), toggleLeft: () => flip(left), toggleRight: () => flip(right), toggleBottom: () => flip(bottom)
       }
-      if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); setRender(true); return }
-      if (e.ctrlKey || e.metaKey || e.altKey) return
-      // Never steal keys from fields, menus or dialogs.
-      if (target.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="listbox"], [contenteditable="true"]')) return
-      if (e.key === ' ' && target.closest('button, summary, a, [role="radio"]')) return
-      const key = e.key.toLowerCase()
-      const run = ({
-        ' ': toggle, k: () => player.current?.pause(),
-        l: () => { const p = player.current; if (!p) return; if (!p.paused) setRate(Math.min(2, useWork.getState().rate * 2)); else { setRate(1); p.play() } },
-        j: () => step(-10), arrowleft: () => step(e.shiftKey ? -project!.fps : -1), arrowright: () => step(e.shiftKey ? project!.fps : 1),
-        home: () => seek(0), end: () => seek(useWork.getState().duration), i: () => mark('in'), o: () => mark('out'),
-        x: () => useWork.setState({ range: null }), m: () => void addMarker(), f: () => window.dispatchEvent(new Event('studio:fullscreen'))
-      } as Record<string, () => void>)[key]
-      if (run) { e.preventDefault(); run() }
+      e.preventDefault()
+      run[id]?.()
     }
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
@@ -142,10 +142,10 @@ export function Workspace({ projectId }: { projectId: string }) {
             onChange={async (status) => { await attempt(() => api('projects.update', { id: project.id, patch: { status } }), 'Status not changed'); await useApp.getState().loadProjects() }} />
         </div>
         <span className="flex-1" />
-        {busy && <span role="status" data-testid="busy" className="text-xs text-accent">{busy === 'agent' ? 'Agent editing' : busy === 'render' ? `Rendering ${active ? `${active.progress}%` : ''}` : 'Saving'}</span>}
-        <IconButton label="Toggle assets panel" keys="Ctrl Alt [" icon={PanelLeft} active={!collapsed.left} onClick={() => flip(left)} />
-        <IconButton label="Toggle timeline" keys="Ctrl Alt J" icon={PanelBottom} active={!collapsed.bottom} onClick={() => flip(bottom)} />
-        <IconButton label="Toggle agent panel" keys="Ctrl Alt ]" icon={PanelRight} active={!collapsed.right} onClick={() => flip(right)} />
+        {busy && <span role="status" data-testid="busy" className="text-xs text-accent">{busy === 'agent' ? 'Agent editing' : busy === 'render' ? `Rendering ${active ? `${active.progress}% · ${remainingLabel(renderRemaining(active.progress, active.startedAt)).toLowerCase()}` : ''}` : 'Saving'}</span>}
+        <IconButton label="Toggle assets panel" keys={keyLabel(sc.toggleLeft)} icon={PanelLeft} active={!collapsed.left} onClick={() => flip(left)} />
+        <IconButton label="Toggle timeline" keys={keyLabel(sc.toggleBottom)} icon={PanelBottom} active={!collapsed.bottom} onClick={() => flip(bottom)} />
+        <IconButton label="Toggle agent panel" keys={keyLabel(sc.toggleRight)} icon={PanelRight} active={!collapsed.right} onClick={() => flip(right)} />
         <span className="mx-1 h-4 w-px bg-line-strong" />
         <Button icon={ShieldCheck} busy={checking} disabled={busy === 'agent'} onClick={() => { setValidate(true); if (!validation) void useWork.getState().check() }}>
           Check{validation ? (validation.ok ? ' · passed' : ` · ${validation.errorCount || '!'}`) : ''}

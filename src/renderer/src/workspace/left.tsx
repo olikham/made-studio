@@ -6,6 +6,7 @@ import { Button, ContextMenu, Empty, Field, IconButton, Input, Segmented, Textar
 import { assetMenu, KIND_ICON, useAssets } from '../pages/assets'
 import { droppedPaths, importFootage, importPaths } from '../pages/actions'
 import { seek, useWork } from './store'
+import { ProjectParams } from '../params-ui'
 
 function AssetList({ project }: { project: Project }) {
   const { assets, reload } = useAssets(project.id)
@@ -104,14 +105,15 @@ function Brief({ project }: { project: Project }) {
 }
 
 export function LeftPanel({ project }: { project: Project }) {
-  const [tab, setTab] = useState<'assets' | 'scenes' | 'brief'>('assets')
+  const [tab, setTab] = useState<'assets' | 'scenes' | 'brief' | 'params'>('assets')
+  const busy = useWork((s) => s.busy)
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
       <div className="flex h-9 shrink-0 items-center border-b border-line px-2">
-        <Segmented label="Left panel" value={tab} onChange={setTab} options={[{ value: 'assets', label: 'Assets' }, { value: 'scenes', label: 'Scenes' }, { value: 'brief', label: 'Brief' }]} />
+        <Segmented label="Left panel" value={tab} onChange={setTab} options={[{ value: 'assets', label: 'Assets' }, { value: 'scenes', label: 'Scenes' }, { value: 'brief', label: 'Brief' }, { value: 'params', label: 'Parameters' }]} />
       </div>
       <div className="min-h-0 flex-1">
-        {tab === 'assets' ? <AssetList project={project} /> : tab === 'scenes' ? <Scenes /> : <Brief key={project.id} project={project} />}
+        {tab === 'assets' ? <AssetList project={project} /> : tab === 'scenes' ? <Scenes /> : tab === 'params' ? <ProjectParams projectId={project.id} busy={!!busy} /> : <Brief key={project.id} project={project} />}
       </div>
     </div>
   )

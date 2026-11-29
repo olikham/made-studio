@@ -24,6 +24,6 @@ stopped if it reports an API key source.
    timestamp feedback, checkpoints, asset import, render/export, settings, health. *(done)*
 2. **Efficiency** — templates, reusable components, storyboard workflow, advanced assets, QA workflow. *(done)*
 3. **Business** — clients, opportunities, analysis, outreach, portfolio, finances. *(done)*
-4. **Advanced** — richer annotations, template parameters, integrations, automation. *(next)*
+4. **Advanced** — richer annotations, template parameters, integrations, automation. *(done)*
 
 Every section in the app is built. Nothing is simulated: figures come from recorded data.

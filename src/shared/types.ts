@@ -1,4 +1,5 @@
 /** Types shared by the main process, preload and renderer. */
+import type { Param } from './params'
 import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder } from './business'
 
 export const PROJECT_STATUSES = [
@@ -251,7 +252,16 @@ export interface Template {
   createdAt: string
   source: string
   thumbUrl: string | null
+  category: string
+  /** Goes up by one each time the template's details or parameters change. */
+  version: number
+  lastUsedAt: string | null
+  /** Media the compositions refer to that the template does not include. */
+  requiredAssets: string[]
+  /** Values a new video can set when it starts from this template. */
+  params: TemplateParam[]
 }
+export type TemplateParam = Param & { enabled: boolean }
 
 export interface LibraryComponent {
   id: string
@@ -362,13 +372,33 @@ export interface Settings {
   rates: Record<string, number>
   businessEmail: string
   businessWebsite: string
+  sheetsUrl: string
   linkLargeMedia: boolean
+  /** Notify when a render finishes. */
   notifications: boolean
+  /** Notify when an editor finishes while Made Studio is in the background. */
+  notifyAgents: boolean
+  notifyReminders: boolean
+  automation: Automation
+  backupKeep: number
+  shortcuts: Record<string, string>
+  remindedOn: Record<string, string>
   /** A folder of reusable stock media (music, SFX, logos) browsable from Assets. */
   libraryDir: string
   defaultEditor: string
   /** Providers the user has agreed may receive project content. */
   consent: { claude: boolean; codex: boolean }
+}
+
+export interface Automation {
+  /** Run hyperframes check after an editor changes the composition. */
+  checkAfterEdit: boolean
+  /** Queue a draft render after an edit that passes the check. */
+  draftRender: boolean
+  /** Write studio/BRIEF.md from the New video form. */
+  briefFile: boolean
+  /** Daily desktop reminders for deadlines, unpaid invoices and follow-ups. */
+  reminders: boolean
 }
 
 export interface HealthCheck {
@@ -403,6 +433,8 @@ export type StudioEvent =
 export interface Api {
   'app.info': [void, { version: string; hyperframes: string; electron: string; dataDir: string }]
   'app.health': [void, HealthCheck[]]
+  'app.backups': [void, { count: number; latest: string | null; dir: string }]
+  'app.backupNow': [void, { count: number; latest: string | null; dir: string }]
   'settings.get': [void, Settings]
   'settings.set': [Partial<Settings>, Settings]
   'dialog.folder': [{ title: string }, string | null]
@@ -412,7 +444,7 @@ export interface Api {
   'dashboard.get': [void, DashboardData]
   'projects.list': [void, Project[]]
   'projects.get': [{ id: string }, ProjectDetail]
-  'projects.create': [ProjectInput & { templateId?: string }, Project]
+  'projects.create': [ProjectInput & { templateId?: string; params?: Record<string, string> }, Project]
   'projects.import': [{ dir: string }, Project]
   'projects.update': [{ id: string; patch: Partial<ProjectInput> & { status?: ProjectStatus } }, Project]
   'projects.duplicate': [{ id: string }, Project]
@@ -458,7 +490,10 @@ export interface Api {
   'editors.signOut': [{ id: string }, void]
   'templates.list': [void, Template[]]
   'templates.save': [{ projectId: string; name: string; description: string; tags: string[]; includeMedia: boolean }, Template]
-  'templates.update': [{ id: string; name?: string; description?: string; tags?: string[] }, Template]
+  'templates.update': [{ id: string; name?: string; description?: string; tags?: string[]; category?: string; params?: { key: string; label: string; enabled: boolean }[] }, Template]
+  'templates.refreshParams': [{ id: string }, Template]
+  'params.list': [{ projectId: string }, Param[]]
+  'params.apply': [{ projectId: string; values: Record<string, string> }, { changed: number; missing: string[] }]
   'templates.remove': [{ id: string }, void]
   'components.list': [void, LibraryComponent[]]
   'components.files': [{ projectId: string }, string[]]
@@ -493,6 +528,7 @@ export interface Api {
   'portfolio.fromProject': [{ projectId: string }, PortfolioPiece]
   'portfolio.attach': [{ id: string; field: 'thumbnail' | 'preview' }, PortfolioPiece | null]
   'outreach.import': [void, { added: number; duplicates: number; skipped: number; unmapped: string[] } | null]
+  'outreach.importSheet': [{ url: string }, { added: number; duplicates: number; skipped: number; unmapped: string[] }]
   'outreach.export': [void, string | null]
   'ai.readListing': [{ id: string; editorId: string }, { record: Opportunity; filled: InferableField[]; editor: string }]
   'ai.application': [{ id: string; editorId: string }, { record: Opportunity; why: string; editor: string }]

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { FORMATS, type FormatId, type Settings } from '@shared/types'
 import type { Database } from './db'
 import { defaultRoot } from './env'
+import { sheetCsvUrl } from '@shared/sheets'
 
 const formatIds = Object.keys(FORMATS) as [FormatId, ...FormatId[]]
 const identifier = z.string().max(80).regex(/^[\w.\-\[\]]*$/, 'Letters, numbers, dots and dashes only')
@@ -34,8 +35,18 @@ export const settingsSchema = z.object({
   rates: z.record(z.string().regex(/^[A-Z]{3}$/), z.number().positive().max(100_000)),
   businessEmail: z.string().max(200),
   businessWebsite: z.string().max(300),
+  /** A Google Sheets link to read prospects from. Read only. */
+  sheetsUrl: z.string().max(600).refine((v) => !v || sheetCsvUrl(v) !== null, 'Paste a Google Sheets link.'),
   linkLargeMedia: z.boolean(),
   notifications: z.boolean(),
+  notifyAgents: z.boolean(),
+  notifyReminders: z.boolean(),
+  automation: z.object({ checkAfterEdit: z.boolean(), draftRender: z.boolean(), briefFile: z.boolean(), reminders: z.boolean() }),
+  backupKeep: z.number().int().min(1).max(90),
+  /** Only keys that differ from the defaults. */
+  shortcuts: z.record(z.string().max(40), z.string().max(40)),
+  /** Reminder ids already notified, with the day, so each is shown once a day. */
+  remindedOn: z.record(z.string().max(80), z.string().max(10)),
   libraryDir: z.string(),
   defaultEditor: z.string().max(40),
   consent: z.object({ claude: z.boolean(), codex: z.boolean() })
@@ -67,8 +78,15 @@ export function defaults(): Settings {
     rates: {},
     businessEmail: '',
     businessWebsite: '',
+    sheetsUrl: '',
     linkLargeMedia: false,
     notifications: true,
+    notifyAgents: true,
+    notifyReminders: true,
+    automation: { checkAfterEdit: true, draftRender: false, briefFile: true, reminders: true },
+    backupKeep: 7,
+    shortcuts: {},
+    remindedOn: {},
     libraryDir: join(parse(defaultRoot).dir, 'Made Studio Library'),
     defaultEditor: '',
     consent: { claude: false, codex: false }

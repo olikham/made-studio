@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { comboOf, resolveShortcuts, SHORTCUTS, type ShortcutId } from '@shared/shortcuts'
 import { toast } from 'sonner'
 import type { AgentInfo, Bridge, Editor, Project, RenderJob, Settings } from '@shared/types'
 
@@ -124,4 +125,17 @@ export function draftFor(projectId: string, text: string, role?: string): void {
   if (role) { localStorage.setItem('role', role); window.dispatchEvent(new CustomEvent('studio:role', { detail: role })) }
   window.dispatchEvent(new CustomEvent('studio:draft', { detail: { projectId, text } }))
   useApp.getState().go('workspace', projectId)
+}
+
+/** The current key for each shortcut, with the user's changes applied. */
+export function useShortcuts(): Record<ShortcutId, string> {
+  const overrides = useApp((s) => s.settings?.shortcuts)
+  return resolveShortcuts(overrides ?? {})
+}
+/** The action a key press triggers in a scope, if any. */
+export function shortcutFor(e: KeyboardEvent, scope: 'global' | 'editor'): ShortcutId | null {
+  const combo = comboOf(e)
+  if (!combo) return null
+  const map = resolveShortcuts(useApp.getState().settings?.shortcuts ?? {})
+  return SHORTCUTS.find((s) => s.scope === scope && map[s.id] === combo)?.id ?? null
 }

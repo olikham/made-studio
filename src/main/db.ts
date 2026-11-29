@@ -92,12 +92,13 @@ export class Database {
   run(query: string, ...params: SQLInputValue[]): void {
     this.sql.prepare(query).run(...params)
   }
-  /** One consistent snapshot per day, newest seven kept. */
-  backup(dir: string): void {
-    const target = join(dir, `made-studio-${new Date().toISOString().slice(0, 10)}.db`)
+  /** One consistent snapshot per day (or on request), keeping the newest `keep`. */
+  backup(dir: string, keep = 7, now = false): void {
+    const stamp = new Date().toISOString()
+    const target = join(dir, now ? `made-studio-${stamp.slice(0, 10)}-${stamp.slice(11, 19).replaceAll(':', '')}.db` : `made-studio-${stamp.slice(0, 10)}.db`)
     if (existsSync(target)) return
     this.sql.exec(`VACUUM INTO '${target.replaceAll("'", "''")}'`)
-    const old = readdirSync(dir).filter((f) => f.endsWith('.db')).sort().slice(0, -7)
+    const old = readdirSync(dir).filter((f) => f.endsWith('.db')).sort().slice(0, -keep)
     for (const file of old) unlinkSync(join(dir, file))
   }
 }

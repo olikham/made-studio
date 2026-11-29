@@ -5,7 +5,8 @@ import {
   Briefcase, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, PanelLeft,
   Clock, FileText, Plus, PoundSterling, Radar, Receipt, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
-import { api, attempt, cx, useApp, type Page } from './lib'
+import { keyLabel } from '@shared/shortcuts'
+import { api, attempt, cx, useApp, useShortcuts, type Page } from './lib'
 import { IconButton, Kbd, Tip } from './ui'
 import { importFootage } from './pages/actions'
 import { openDialog } from './pages/money'
@@ -19,6 +20,7 @@ export const Mark = () => (
 )
 
 export function TitleBar() {
+  const sc = useShortcuts()
   const { projects, projectId, page } = useApp()
   const project = projects.find((p) => p.id === projectId)
   return (
@@ -30,7 +32,7 @@ export function TitleBar() {
       <button
         type="button" onClick={() => useApp.setState({ palette: true })}
         className="no-drag absolute left-1/2 flex h-6.5 w-[min(360px,30vw)] -translate-x-1/2 items-center gap-2 rounded-sm border border-line bg-panel px-2 text-xs text-fg-3 hover:border-line-strong hover:text-fg-2">
-        <Search size={13} /><span className="flex-1 text-left">Search or run a command</span><Kbd>Ctrl K</Kbd>
+        <Search size={13} /><span className="flex-1 text-left">Search or run a command</span><Kbd>{keyLabel(sc.palette)}</Kbd>
       </button>
     </header>
   )
@@ -57,6 +59,7 @@ function useNarrow(query: string) {
 }
 
 export function Sidebar() {
+  const sc = useShortcuts()
   const { page, navCollapsed, renders, projectId } = useApp()
   const narrow = useNarrow('(max-width: 1439px)')
   const forced = narrow && page === 'workspace'
@@ -92,7 +95,7 @@ export function Sidebar() {
       <div className="flex-1" />
       {row({ page: 'settings', label: 'Settings', icon: Settings })}
       <div className={cx('flex', collapsed ? 'justify-center' : 'justify-end', forced && 'hidden')}>
-        <IconButton label={collapsed ? 'Expand navigation' : 'Collapse navigation'} keys="Ctrl B" icon={PanelLeft} side="right"
+        <IconButton label={collapsed ? 'Expand navigation' : 'Collapse navigation'} keys={keyLabel(sc.toggleNav)} icon={PanelLeft} side="right"
           onClick={() => { localStorage.setItem('nav-collapsed', collapsed ? '0' : '1'); useApp.setState({ navCollapsed: !collapsed }) }} />
       </div>
     </nav>

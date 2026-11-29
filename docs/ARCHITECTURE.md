@@ -17,6 +17,10 @@ hyperframes preview server   ◄──────    projects · assets · chec
 | `src/main/hyperframes.ts` | CLI wrapper, timeline and check parsing, preview servers |
 | `src/main/render.ts` | Queue, progress, verification, delivery |
 | `src/main/checkpoints.ts` | Git history stored outside the project |
+| `src/shared/params.ts` | Composition parameters: detect and write values in HTML and CSS, with validation |
+| `src/main/parameters.ts` | Parameters across a project's composition files; all or nothing writes |
+| `src/shared/shortcuts.ts` | Shortcut actions, default keys, key-press names and clash checks |
+| `src/shared/sheets.ts` | Google Sheets links to CSV download addresses (read only) |
 | `src/shared/business.ts` | Business record schemas and pure maths: finance summary, analysis, reminders, CSV |
 | `src/main/business.ts` | Business records, portfolio files, CSV import and export |
 | `src/main/agents/ask.ts` | One-off editor questions (read a listing, draft a reply, research, outreach) |
@@ -35,6 +39,19 @@ fields, and each filled field is marked as inferred until you edit it.
 
 CSV import parses the file locally, matches existing prospects by website, email or company, and adds
 only new ones. Export prefixes formula characters so spreadsheets do not run them.
+
+## Parameters
+Parameters are found with string patterns, never by running the composition: CSS custom properties
+and `font-family` in style blocks and style attributes, text-only elements with an `id` or
+`data-param` (outside scripts), media `src`, and `data-start`/`data-duration` on clips. A key is
+`file|kind:target`, so it stays valid while ids and property names stay the same. Values are
+validated by type (colours and fonts cannot contain `;{}<>"`, text is escaped, media paths must stay
+inside the project) and a change to several files is written only when every value is valid.
+
+## Google Sheets
+`outreach.importSheet` turns a Sheets link into its CSV export address, fetches it without cookies,
+checks that the final host is Google's, refuses anything that is not CSV (a private sheet returns a
+sign-in page), and passes the text to the same add-only import as CSV files.
 
 ## Security model
 - Context isolation and sandbox on, Node integration off. One IPC channel, checked to come from the

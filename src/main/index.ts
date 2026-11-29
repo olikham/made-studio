@@ -158,8 +158,15 @@ if (!app.requestSingleInstanceLock()) {
     app.setAppUserModelId('com.madebyollie.studio')
     writeShims(nodeBin())
     const db = new Database(join(dataDir, 'made-studio.db'))
-    try { db.backup(dirs.backups) } catch (error) { log('error', 'backup', error) }
-    const services = createServices(db, () => window, (title, body) => new Notification({ title, body }).show())
+    const services = createServices(db, () => window, (title, body) => {
+      const note = new Notification({ title, body })
+      note.on('click', () => { window?.show(); window?.focus() })
+      note.show()
+    })
+    try { db.backup(dirs.backups, services.settings.get().backupKeep) } catch (error) { log('error', 'backup', error) }
+    // Reminders once shortly after start, then hourly; each item is shown at most once a day.
+    setTimeout(() => { try { services.remind() } catch (error) { log('error', 'reminders', error) } }, 15_000)
+    setInterval(() => { try { services.remind() } catch (error) { log('error', 'reminders', error) } }, 60 * 60_000)
     services.agents.recover()
     services.renders.recover()
     serveMedia(services)

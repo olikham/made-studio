@@ -2,7 +2,8 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'rea
 import { Camera, Expand, Frame, MonitorPlay, PencilLine, RotateCcw, SquareDashed, TriangleAlert } from 'lucide-react'
 import type { HyperframesPlayer } from '@hyperframes/player'
 import type { Project } from '@shared/types'
-import { api, attempt, cx, timecode } from '../lib'
+import { keyLabel } from '@shared/shortcuts'
+import { api, attempt, cx, timecode, useShortcuts } from '../lib'
 import { Button, IconButton, Menu, Segmented, Spinner } from '../ui'
 import { Annotate } from './annotate'
 import { now, player, trustTime, useWork } from './store'
@@ -67,6 +68,7 @@ function Player({ src, project }: { src: string; project: Project }) {
 }
 
 export function Preview({ project }: { project: Project }) {
+  const sc = useShortcuts()
   const { urls, version, ready, previewError, projectId } = useWork()
   const [mode, setMode] = useState<'preview' | 'studio'>('preview')
   const [guide, setGuide] = useState<Guide>('off')
@@ -74,6 +76,7 @@ export function Preview({ project }: { project: Project }) {
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [capturing, setCapturing] = useState(false)
   const [annotating, setAnnotating] = useState<string | null>(null)
+  const [annotatedAt, setAnnotatedAt] = useState<number | null>(null)
   const [full, setFull] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
 
@@ -99,7 +102,7 @@ export function Preview({ project }: { project: Project }) {
     const frame = await attempt(() => api('frames.capture', { projectId, time }), 'Could not capture the frame')
     setCapturing(false)
     if (!frame) return
-    if (annotate) setAnnotating(frame.url)
+    if (annotate) { setAnnotating(frame.url); setAnnotatedAt(time) }
     else useWork.getState().attach(frame)
   }
 
@@ -117,7 +120,7 @@ export function Preview({ project }: { project: Project }) {
           <Segmented label="Preview size" value={zoom} onChange={setZoom} options={[{ value: 'fit', label: 'Fit' }, { value: 'actual', label: '100%' }]} />
           <IconButton label="Attach this frame to the prompt" icon={Camera} disabled={!ready || capturing} onClick={() => capture(false)} />
           <IconButton label="Annotate this frame" icon={PencilLine} disabled={!ready || capturing} onClick={() => capture(true)} />
-          <IconButton label="Fullscreen preview" keys="F" icon={Expand} disabled={!ready} onClick={() => window.dispatchEvent(new Event('studio:fullscreen'))} />
+          <IconButton label="Fullscreen preview" keys={keyLabel(sc.fullscreen)} icon={Expand} disabled={!ready} onClick={() => window.dispatchEvent(new Event('studio:fullscreen'))} />
         </>}
         <IconButton label="Reload preview" icon={RotateCcw} onClick={() => (urls ? useWork.setState((s) => ({ version: s.version + 1, ready: false, previewError: null })) : void useWork.getState().startPreview())} />
       </div>
@@ -147,7 +150,7 @@ export function Preview({ project }: { project: Project }) {
         {capturing && <div role="status" className="absolute inset-0 flex items-center justify-center bg-[oklch(0_0_0/45%)]"><span className="rounded-md bg-raised px-3 py-1.5 text-xs shadow-(--shadow)">Capturing the frame at {timecode(now())}</span></div>}
         {full && <div className="absolute right-3 bottom-3 flex items-center gap-2 rounded-md bg-[oklch(0_0_0/60%)] px-2 py-1 text-2xs text-[oklch(0.9_0_0)]"><MonitorPlay size={12} />Space plays · Esc exits</div>}
       </div>
-      <Annotate url={annotating} onClose={() => setAnnotating(null)} />
+      <Annotate url={annotating} time={annotatedAt} onClose={() => setAnnotating(null)} />
     </div>
   )
 }

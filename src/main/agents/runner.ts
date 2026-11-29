@@ -65,8 +65,12 @@ export function composePrompt(req: AgentRequest, line: Timeline | null): string 
 
 interface Running { sessionId: string; editorId: string | null; child: ChildProcess | null; cancelled: boolean; done: Promise<void> }
 
+export interface RunFinished { projectId: string; editor: string; status: 'completed' | 'failed' | 'cancelled'; edited: boolean; checked: boolean | null }
+
 export class AgentRunner {
   private running = new Map<string, Running>()
+  /** Set by the services: what happens after a run (notifications, a draft render). */
+  onFinished: (info: RunFinished) => void = () => {}
   constructor(
     private db: Database, private projects: Projects, private assets: Assets, private checkpoints: Checkpoints,
     private settings: SettingsStore, private locks: Locks, private send: (event: StudioEvent) => void,
@@ -224,12 +228,15 @@ export class AgentRunner {
     if (edited && ['brief', 'planning', 'generating'].includes(this.projects.get(req.projectId).status)) {
       this.projects.update(req.projectId, { status: 'editing' })
     }
-    if (edited) {
+    let checked: boolean | null = null
+    if (edited && settings.automation.checkAfterEdit) {
       emit({ t: 'status', text: 'Validating the composition with hyperframes check' })
       const report = await validate(dir)
+      checked = report.ok
       emit({ t: 'validation', ok: report.ok, errors: report.failure ? Math.max(1, report.errorCount) : report.errorCount, warnings: report.warningCount })
     }
     this.finish(entry.sessionId, status, started, emit)
+    try { this.onFinished({ projectId: req.projectId, editor: editor.name, status, edited, checked }) } catch (error) { log('error', 'after run', error) }
     await this.refreshContext(req.projectId).catch(() => null)
   }
 

@@ -10,16 +10,18 @@ import { dirs } from './env'
 import { hf, snapshot } from './hyperframes'
 import { isInside, mediaUrl, slugify, within } from './paths'
 import { extractJson } from './proc'
+import { readParams, writeParams } from './parameters'
 
 const meta = z.object({
   name: z.string().trim().min(1, 'Give it a name').max(80),
+  category: z.string().trim().max(40).default(''),
   description: z.string().max(2000).default(''),
   tags: z.array(z.string().trim().min(1).max(30)).max(12).default([])
 })
 
 /** Never part of a template: per-project state, agent files, outputs and history. */
 const SKIP_TOP = new Set(['renders', '.hyperframes', '.studio', 'node_modules', '.git', '.claude', '.agents'])
-const SKIP_FILES = new Set(['CLAUDE.md', 'AGENTS.md', 'PROJECT_CONTEXT.md', 'studio/project.json', 'studio/NOTES.md', 'studio/QA.md'])
+const SKIP_FILES = new Set(['CLAUDE.md', 'AGENTS.md', 'PROJECT_CONTEXT.md', 'studio/project.json', 'studio/NOTES.md', 'studio/QA.md', 'studio/BRIEF.md'])
 const MEDIA = /^assets\/(video|images|audio|fonts|documents|other)\//
 const BIG = 100 * 1024 * 1024
 
@@ -69,10 +71,11 @@ export class Library {
   listTemplates(): Template[] {
     if (!existsSync(dirs.templates)) return []
     return readdirSync(dirs.templates).flatMap((id) => {
-      const data = readJson<Omit<Template, 'thumbUrl'>>(join(dirs.templates, id, 'template.json'))
-      if (!data) return []
+      const data = readJson<Partial<Template>>(join(dirs.templates, id, 'template.json'))
+      if (!data?.id) return []
       const thumb = join(dirs.templates, id, 'thumb.png')
-      return [{ ...data, thumbUrl: existsSync(thumb) ? mediaUrl(thumb) : null }]
+      // Templates saved before Phase 4 have no category, version or parameters.
+      return [{ category: '', version: 1, lastUsedAt: null, requiredAssets: [], params: [], ...data, thumbUrl: existsSync(thumb) ? mediaUrl(thumb) : null } as Template]
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
 
@@ -100,9 +103,14 @@ export class Library {
         size += bytes
       }
       if (!existsSync(join(files, 'index.html'))) throw new Error('The project has no index.html to save.')
+      const html = walk(files).filter((f) => f.endsWith('.html')).map((f) => readFileSync(join(files, f), 'utf8')).join('\n')
       const template: Omit<Template, 'thumbUrl'> = {
         id, ...input, width: project.width, height: project.height, fps: project.fps, duration: project.duration,
-        platform: project.platform, files: count, size, createdAt: new Date().toISOString(), source: project.name
+        platform: project.platform, files: count, size, createdAt: new Date().toISOString(), source: project.name,
+        version: 1, lastUsedAt: null,
+        requiredAssets: referencedAssets(html).filter((a) => !existsSync(join(files, a))),
+        // Clip timing is easy to break by hand, so it starts switched off.
+        params: readParams(files).map((p) => ({ ...p, enabled: p.group !== 'Timing' }))
       }
       writeFileSync(join(dir, 'template.json'), JSON.stringify(template, null, 2))
       // A poster frame helps pick templates at a glance. A failure here is not worth failing the save.
@@ -118,12 +126,26 @@ export class Library {
     }
   }
 
-  updateTemplate(id: string, patch: { name?: string; description?: string; tags?: string[] }): Template {
+  updateTemplate(id: string, patch: { name?: string; description?: string; tags?: string[]; category?: string; params?: { key: string; label: string; enabled: boolean }[] }): Template {
     const path = join(this.templateDir(id), 'template.json')
-    const current = readJson<Omit<Template, 'thumbUrl'>>(path)
-    if (!current) throw new Error('That template no longer exists.')
-    const next = { ...current, ...meta.partial().parse(patch) }
+    const { thumbUrl: _thumb, ...current } = this.getTemplate(id)
+    const { params, ...rest } = patch
+    const changes = params ? z.array(z.object({ key: z.string().max(400), label: z.string().trim().min(1).max(80), enabled: z.boolean() })).max(400).parse(params) : null
+    const nextParams = changes
+      ? current.params.map((p) => { const c = changes.find((x) => x.key === p.key); return c ? { ...p, label: c.label, enabled: c.enabled } : p })
+      : current.params
+    const next = { ...current, ...meta.partial().parse(rest), params: nextParams, version: current.version + 1 }
     writeFileSync(path, JSON.stringify(next, null, 2))
+    return this.getTemplate(id)
+  }
+
+  /** Detect the parameters again, for a template saved before parameters existed. */
+  refreshTemplateParams(id: string): Template {
+    const dir = this.templateDir(id)
+    const { thumbUrl: _thumb, ...current } = this.getTemplate(id)
+    const old = new Map(current.params.map((p) => [p.key, p]))
+    const params = readParams(join(dir, 'files')).map((p) => ({ ...p, label: old.get(p.key)?.label ?? p.label, enabled: old.get(p.key)?.enabled ?? p.group !== 'Timing' }))
+    writeFileSync(join(dir, 'template.json'), JSON.stringify({ ...current, params, version: current.version + 1 }, null, 2))
     return this.getTemplate(id)
   }
 
@@ -132,11 +154,18 @@ export class Library {
     if (existsSync(dir)) await shell.trashItem(dir)
   }
 
-  /** Copy a template's files over a freshly created project. */
-  async applyTemplate(id: string, projectDir: string): Promise<void> {
-    const files = join(this.templateDir(id), 'files')
+  /** Copy a template's files over a freshly created project, then write the chosen parameter values. */
+  async applyTemplate(id: string, projectDir: string, values: Record<string, string> = {}): Promise<void> {
+    const dir = this.templateDir(id)
+    const files = join(dir, 'files')
     if (!existsSync(files)) throw new Error('That template has no files.')
     await cp(files, projectDir, { recursive: true, force: true })
+    const template = this.getTemplate(id)
+    const allowed = new Set(template.params.filter((p) => p.enabled).map((p) => p.key))
+    const chosen = Object.fromEntries(Object.entries(values).filter(([k]) => allowed.has(k)))
+    if (Object.keys(chosen).length) writeParams(projectDir, chosen)
+    const { thumbUrl: _thumb, ...data } = template
+    writeFileSync(join(dir, 'template.json'), JSON.stringify({ ...data, lastUsedAt: new Date().toISOString() }, null, 2))
   }
 
   // ---- Components ---------------------------------------------------------------------------

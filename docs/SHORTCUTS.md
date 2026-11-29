@@ -1,5 +1,8 @@
 # Keyboard shortcuts
 
+These are the defaults. Change any of them in **Settings › Keyboard shortcuts**; tooltips and the
+command menu show your keys.
+
 ## Anywhere
 | Keys | Action |
 |---|---|
@@ -35,3 +38,11 @@ Single-key shortcuts are ignored while you type or a dialog or menu is open.
 | `Ctrl+Enter` | Send |
 | `↑` / `↓` | Previous prompts (from an empty box) |
 | `Esc` | Leave the box |
+
+## Annotate frame
+| Keys | Action |
+|---|---|
+| `N` / `B` / `A` / `P` | Note / box / arrow / pen |
+| `Ctrl+Z` | Undo mark |
+| `Ctrl+Shift+Z` or `Ctrl+Y` | Redo mark |
+| `Enter` | Finish typing a note |

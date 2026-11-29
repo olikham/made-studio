@@ -88,7 +88,7 @@ async function core() {
     await s.chooses([image, tone])
     await button('New video').first().click()
     await s.page.getByLabel('Project name').fill('Aurora teaser')
-    await s.page.getByLabel('Client', { exact: true }).fill('Northwind Audio')
+    await s.page.getByLabel('Client name', { exact: true }).fill('Northwind Audio')
     await s.page.getByLabel('Target length (seconds)').fill('6')
     await button('Continue').click()
     await s.page.getByLabel('Client brief and script').fill('Six second vertical teaser for the Aurora speaker. Headline: "Hear the room". Subline: "Aurora speaker". Show the product image. Calm, premium, near-black background with a warm amber accent.')

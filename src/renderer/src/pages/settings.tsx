@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, CircleX, FolderOpen, RotateCcw } from 'lucide-react'
 import { FORMATS, PROVIDER_LABEL, type FormatId, type HealthCheck, type Settings } from '@shared/types'
-import { api, attempt, cx, useApp } from '../lib'
+import { toast } from 'sonner'
+import { comboOf, keyLabel, SHORTCUTS, shortcutProblem, type ShortcutId } from '@shared/shortcuts'
+import { api, attempt, cx, useApp, useShortcuts } from '../lib'
 import { EditorsManager, MANUAL } from '../editors'
 import { Button, Field, Input, Page, Segmented, Select, Switch } from '../ui'
 
@@ -49,6 +51,112 @@ function Health() {
   )
 }
 
+const ALWAYS_ON = [
+  'Project folders, the project manifest and agent instructions when a video is created',
+  'A checkpoint before every edit, restore and parameter change',
+  'The preview reloads after files change',
+  'Every finished render is verified and recorded',
+  'Delivery folders are created when you deliver'
+]
+const ALWAYS_ASKS = [
+  ['Messages', 'Never sent by Made Studio. Drafts are copied and sent by you.'],
+  ['Publishing', 'Portfolio pieces are marked published only by you, and client work needs permission. Your website is never changed.'],
+  ['Money', 'Nothing is bought or paid. Finance records are what you enter.'],
+  ['Deleting', 'Files go to the Recycle Bin after you confirm.'],
+  ['Client data', 'Project content goes to Anthropic or OpenAI only after you allow it below, and only when you start an edit or ask an editor.']
+] as const
+
+function Automation() {
+  const s = useApp((st) => st.settings!)
+  const save = (patch: Partial<Settings['automation']>) => void useApp.getState().saveSettings({ automation: { ...s.automation, ...patch } })
+  return (
+    <Group title="Automation">
+      <Switch checked={s.automation.checkAfterEdit} onChange={(checkAfterEdit) => save({ checkAfterEdit })} label="Check the composition after each edit" hint="Runs hyperframes check when an editor changes the video, and shows the result in the conversation." />
+      <Switch checked={s.automation.draftRender} onChange={(draftRender) => save({ draftRender })} label="Queue a draft render after a successful edit" hint="Only when the check passes. Renders run on this computer and land in the project's renders folder." />
+      <Switch checked={s.automation.briefFile} onChange={(briefFile) => save({ briefFile })} label="Write a standard brief when a video is created" hint="Saves studio/BRIEF.md from the New video form: client, canvas, deadline, price, brief, style and brand." />
+      <Switch checked={s.automation.reminders} onChange={(reminders) => save({ reminders })} label="Remind me about deadlines, invoices and follow-ups" hint="Shown on Home, and as a desktop notification when daily reminders are on." />
+      <div className="grid grid-cols-2 gap-4 pt-1" data-testid="automation-policy">
+        <div>
+          <h3 className="label mb-1.5">Always on</h3>
+          <ul className="flex flex-col gap-1 text-xs text-fg-2">{ALWAYS_ON.map((t) => <li key={t} className="flex gap-1.5"><CircleCheck size={12} className="mt-0.5 shrink-0 text-ok" />{t}</li>)}</ul>
+        </div>
+        <div>
+          <h3 className="label mb-1.5">Always left to you</h3>
+          <dl className="flex flex-col gap-1 text-xs">{ALWAYS_ASKS.map(([k, v]) => <div key={k}><dt className="inline font-medium">{k}. </dt><dd className="inline text-fg-2">{v}</dd></div>)}</dl>
+        </div>
+      </div>
+    </Group>
+  )
+}
+
+function Shortcuts() {
+  const overrides = useApp((st) => st.settings!.shortcuts)
+  const current = useShortcuts()
+  const [recording, setRecording] = useState<ShortcutId | null>(null)
+  const [problem, setProblem] = useState<{ id: ShortcutId; text: string } | null>(null)
+  const save = (next: Record<string, string>) => void useApp.getState().saveSettings({ shortcuts: next })
+  const assign = (id: ShortcutId, combo: string) => {
+    const issue = shortcutProblem(id, combo, current)
+    if (issue) { setProblem({ id, text: issue }); return }
+    const def = SHORTCUTS.find((s) => s.id === id)!
+    const { [id]: _old, ...rest } = overrides
+    save(combo === def.keys ? rest : { ...rest, [id]: combo })
+    setProblem(null)
+    setRecording(null)
+  }
+  const rows = (scope: 'global' | 'editor') => SHORTCUTS.filter((s) => s.scope === scope).map((s) => {
+    const changed = s.id in overrides
+    const live = recording === s.id
+    return (
+      <li key={s.id} className="flex h-8 items-center gap-2 border-b border-line" data-shortcut={s.id}>
+        <span className="flex-1">{s.label}</span>
+        {problem?.id === s.id && <span role="alert" className="text-2xs text-bad">{problem.text}</span>}
+        <button type="button" data-recording={live || undefined} aria-label={live ? `Press the new keys for ${s.label}` : `Change the keys for ${s.label}`}
+          className={cx('min-w-28 rounded-sm border px-2 py-0.5 text-right text-xs', live ? 'border-accent text-accent' : 'border-line-strong text-fg-2 hover:border-fg-4')}
+          onClick={() => { setProblem(null); setRecording(live ? null : s.id) }}
+          onBlur={() => live && setRecording(null)}
+          onKeyDown={(e) => {
+            if (!live) return
+            e.preventDefault(); e.stopPropagation()
+            if (e.key === 'Escape') { setRecording(null); setProblem(null); return }
+            const combo = comboOf(e.nativeEvent)
+            if (combo) assign(s.id, combo)
+          }}>
+          {live ? 'Press keys…' : keyLabel(current[s.id])}
+        </button>
+        <button type="button" className={cx('w-10 text-2xs', changed ? 'text-fg-3 hover:text-fg' : 'invisible')} disabled={!changed}
+          onClick={() => { const { [s.id]: _old, ...rest } = overrides; save(rest); setProblem(null) }}>Reset</button>
+      </li>
+    )
+  })
+  return (
+    <Group title="Keyboard shortcuts">
+      <p className="text-xs text-fg-3">Click a shortcut, then press the new keys. Esc cancels. Shortcuts that work everywhere need Ctrl or Alt; plain keys in the editor are ignored while you type.</p>
+      <div><h3 className="label mb-1">Anywhere</h3><ul>{rows('global')}</ul></div>
+      <div><h3 className="label mb-1">Editor</h3><ul>{rows('editor')}</ul></div>
+      <div><Button disabled={!Object.keys(overrides).length} onClick={() => { save({}); setProblem(null) }}>Reset all shortcuts</Button></div>
+    </Group>
+  )
+}
+
+function Backups() {
+  const keep = useApp((st) => st.settings!.backupKeep)
+  const [info, setInfo] = useState<{ count: number; latest: string | null; dir: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { void api('app.backups').then(setInfo, () => setInfo(null)) }, [])
+  return (
+    <Group title="Backups">
+      <p className="text-xs text-fg-3">The database (projects list, conversations, clients, finances) is backed up when Made Studio starts, once a day. Your projects folder holds footage and compositions; back it up separately.</p>
+      <Field label="Backups to keep"><Select label="Backups to keep" value={String(keep)} onChange={(v) => void useApp.getState().saveSettings({ backupKeep: Number(v) })} options={[3, 7, 14, 30, 90].map((n) => ({ value: String(n), label: `${n}` }))} /></Field>
+      {info && <p className="tnum text-xs text-fg-2" role="status">{info.count ? `${info.count} kept · latest ${new Date(info.latest!).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'No backups yet'}</p>}
+      <div className="flex gap-2">
+        <Button busy={busy} onClick={async () => { setBusy(true); const next = await attempt(() => api('app.backupNow'), 'Backup failed'); setBusy(false); if (next) { setInfo(next); toast.success('Database backed up') } }}>Back up now</Button>
+        {info && <Button icon={FolderOpen} onClick={() => void attempt(() => api('shell.openPath', { path: info.dir }))}>Open backups folder</Button>}
+      </div>
+    </Group>
+  )
+}
+
 export function SettingsPage() {
   const { settings, agents, saveSettings } = useApp()
   const [info, setInfo] = useState<{ version: string; hyperframes: string; electron: string; dataDir: string } | null>(null)
@@ -62,7 +170,12 @@ export function SettingsPage() {
         <div className="flex items-center justify-between"><span>Theme</span><Segmented label="Theme" value={s.theme} onChange={(theme) => saveSettings({ theme })} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} /></div>
         <div className="flex items-center justify-between"><span>Accent colour</span><Segmented label="Accent colour" value={s.accent} onChange={(accent) => saveSettings({ accent })}
           options={(['amber', 'azure', 'jade', 'coral', 'steel'] as const).map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }))} /></div>
-        <Switch checked={s.notifications} onChange={(notifications) => saveSettings({ notifications })} label="Notify me when a render finishes" />
+      </Group>
+      <Automation />
+      <Group title="Notifications">
+        <Switch checked={s.notifications} onChange={(notifications) => saveSettings({ notifications })} label="When a render finishes" />
+        <Switch checked={s.notifyAgents} onChange={(notifyAgents) => saveSettings({ notifyAgents })} label="When an editor finishes while Made Studio is in the background" />
+        <Switch checked={s.notifyReminders} onChange={(notifyReminders) => saveSettings({ notifyReminders })} label="Daily reminders" hint="Deadlines, unpaid invoices and follow-ups that are due today or overdue. Each is shown once a day." />
       </Group>
       <Group title="Folders">
         <Saved name="projectsRoot" label="Projects folder" folder hint="New projects are created here. Existing projects stay where they are." />
@@ -114,8 +227,9 @@ export function SettingsPage() {
           {[['Made Studio', info.version], ['HyperFrames', info.hyperframes], ['Electron', info.electron], ['Data, logs and backups', info.dataDir]].map(([k, v]) => <div key={k} className="contents"><dt className="text-fg-3">{k}</dt><dd className="break-all">{v}</dd></div>)}
         </dl>}
         <div className="flex gap-2">{info && <Button icon={FolderOpen} onClick={() => void attempt(() => api('shell.openPath', { path: info.dataDir }))}>Open data folder</Button>}</div>
-        <p className="text-xs text-fg-3">The database is backed up once a day (seven kept). Back up your projects folder separately; it holds your footage.</p>
       </Group>
+      <Shortcuts />
+      <Backups />
     </Page>
   )
 }

@@ -1,6 +1,7 @@
 /** Shared pieces for the business pages: record loading, autosaving detail forms, editor choice, list layout. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Sparkles } from 'lucide-react'
+import { toast } from 'sonner'
 import type { RecordKind, RecordTypes } from '@shared/business'
 import { api, attempt, cx, useApp } from '../lib'
 import { Field, Input, Select, Textarea, Tip } from '../ui'
@@ -173,6 +174,5 @@ export const shortDate = (d: string) => (d ? new Date(`${d}T00:00:00Z`).toLocale
 
 export async function copy(text: string, what = 'Copied') {
   await navigator.clipboard.writeText(text)
-  const { toast } = await import('sonner')
   toast.success(what)
 }

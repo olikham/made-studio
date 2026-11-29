@@ -46,6 +46,17 @@ export function adaptStarter(html: string, input: ProjectInput): string {
     .replace(/>Title</, () => `>${escapeHtml(name)}<`)
 }
 
+/** Pure: the standard project brief written when a project is created. */
+export function briefFile(p: ProjectInput): string {
+  const section = (title: string, body: string) => `## ${title}\n${body.trim() || '_Not given._'}\n`
+  const facts = [
+    ['Client', p.client || 'Not given'], ['Project type', p.type || 'Not given'], ['Canvas', `${p.width}×${p.height}, ${p.fps} fps, ${p.duration}s`],
+    ['Deadline', p.deadline || 'None'], ['Price', p.price ? `£${p.price}` : 'Not set']
+  ].map(([k, v]) => `- **${k}:** ${v}`).join('\n')
+  return [`# Brief: ${p.name}`, '', facts, '', section('Client brief and script', p.brief), section('Desired style', p.direction), section('Brand guidelines', p.brand),
+    section('Description', p.description), '_Written by Made Studio when the project was created. Edit it freely; it is a record of what was asked for._', ''].join('\n')
+}
+
 export class Projects {
   constructor(private db: Database, private settings: SettingsStore, private checkpoints: Checkpoints) {}
 
@@ -118,6 +129,10 @@ export class Projects {
     }
     copyFileSync(gsapFile, join(dir, 'assets', 'vendor', 'gsap.min.js'))
     writeFileSync(index, adaptStarter(readFileSync(index, 'utf8'), input))
+    if (this.settings.get().automation.briefFile) {
+      mkdirSync(join(dir, 'studio'), { recursive: true })
+      writeFileSync(join(dir, 'studio', 'BRIEF.md'), briefFile(input))
+    }
     if (template) await template(dir)
     writeFileSync(join(dir, 'CLAUDE.md'), AGENT_INSTRUCTIONS)
     writeFileSync(join(dir, 'AGENTS.md'), AGENT_INSTRUCTIONS)

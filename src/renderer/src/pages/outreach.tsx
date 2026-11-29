@@ -1,10 +1,11 @@
 /** Outreach: prospects, research, drafted first messages and contact history. Nothing is ever sent from here. */
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Copy, Download, Globe, Plus, Search, Send, Sparkles, Trash2, Upload } from 'lucide-react'
+import { Copy, Download, Globe, Plus, Search, Send, Sheet, Sparkles, Trash2, Upload } from 'lucide-react'
+import { sheetCsvUrl } from '@shared/sheets'
 import { PROSPECT_LABELS, PROSPECT_STATUSES, type Contact, type Prospect, type ProspectStatus } from '@shared/business'
 import { api, attempt, money, useApp } from '../lib'
-import { Button, Empty, IconButton, Input, Page, Select, Spinner, Switch, Textarea, Tip } from '../ui'
+import { Button, Dialog, Empty, Field, IconButton, Input, Page, Select, Spinner, Switch, Textarea, Tip } from '../ui'
 import {
   AskEditorSelect, ListRow, MasterDetail, NumberField, SaveState, Section, TextField,
   copy, shortDate, today, useAskEditor, useAutosave, useRecords
@@ -140,6 +141,7 @@ export function Outreach() {
       description: [result.duplicates && `${result.duplicates} already here were left unchanged`, result.skipped && `${result.skipped} rows had no company`, result.unmapped.length && `Ignored columns: ${result.unmapped.slice(0, 5).join(', ')}`].filter(Boolean).join('. ') || undefined
     })
   }
+  const [sheetOpen, setSheetOpen] = useState(false)
   const exportCsv = async () => {
     const path = await attempt(() => api('outreach.export'), 'Export failed')
     if (path) toast.success('Prospects exported', { description: path })
@@ -150,12 +152,13 @@ export function Outreach() {
     <Page title="Outreach" actions={<>
       <AskEditorSelect value={editorId} onChange={setEditorId} />
       <Tip label="Adds new prospects from a CSV. Existing ones are never overwritten."><Button icon={Upload} onClick={() => void importCsv()}>Import CSV</Button></Tip>
+      <Tip label="Reads your Google Sheets CRM and adds new prospects. The sheet is never changed."><Button icon={Sheet} onClick={() => setSheetOpen(true)}>Google Sheets</Button></Tip>
       <Tip label="Columns match a typical outreach sheet, so you can paste it into Google Sheets as a new tab"><Button icon={Download} disabled={!items?.length} onClick={() => void exportCsv()}>Export CSV</Button></Tip>
       <Button variant="primary" icon={Plus} onClick={() => openDialog('prospect')}>New prospect</Button>
     </>}>
       {!items ? <Spinner label="Loading prospects" /> : !items.length ? (
         <Empty icon={Send} title="No prospects yet" action={<><Button variant="primary" icon={Plus} onClick={() => openDialog('prospect')}>New prospect</Button><Button icon={Upload} onClick={() => void importCsv()}>Import CSV</Button></>}>
-          Companies you want to work with. Import your Google Sheets CRM as a CSV export; the Sheet itself is never read or changed.
+          Companies you want to work with. Import a CSV or read your Google Sheets CRM; the sheet is never changed.
         </Empty>
       ) : (
         <MasterDetail
@@ -179,6 +182,45 @@ export function Outreach() {
           detail={current && <Detail key={current.id} p={current} editorId={editorId} save={(id, data) => save(id, data)}
             remove={() => { if (confirm(`Delete ${current.company}?`)) void remove(current.id) }} />} />
       )}
+      <SheetImport open={sheetOpen} onClose={() => setSheetOpen(false)} onDone={reload} />
     </Page>
+  )
+}
+
+/** Read-only import from a Google Sheets link: new rows become prospects, existing prospects are left alone. */
+function SheetImport({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => Promise<void> | void }) {
+  const saved = useApp((s) => s.settings?.sheetsUrl ?? '')
+  const [url, setUrl] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (open) setUrl(saved) }, [open])
+  const valid = sheetCsvUrl(url) !== null
+  const run = async () => {
+    setBusy(true)
+    const result = await attempt(() => api('outreach.importSheet', { url }), 'Could not read the sheet')
+    setBusy(false)
+    if (!result) return
+    await onDone()
+    void useApp.getState().saveSettings({ sheetsUrl: url.trim() })
+    onClose()
+    toast.success(result.added ? `Added ${result.added} new prospects` : 'No new prospects', {
+      description: [result.duplicates && `${result.duplicates} already here were left unchanged`, result.skipped && `${result.skipped} rows had no company`, result.unmapped.length && `Ignored columns: ${result.unmapped.slice(0, 5).join(', ')}`].filter(Boolean).join('. ') || undefined
+    })
+  }
+  return (
+    <Dialog open={open} onClose={onClose} width={560} title="Read from Google Sheets"
+      description="Adds rows that are not already here. Nothing in Made Studio is overwritten and the sheet is never changed."
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!valid} onClick={() => void run()}>{saved && saved === url ? 'Read again' : 'Read sheet'}</Button></>}>
+      <div className="flex flex-col gap-3">
+        <Field label="Sheet link" hint={url && !valid ? 'Paste a docs.google.com/spreadsheets link.' : 'The link is remembered so you can read the sheet again later.'}>
+          <Input autoFocus value={url} placeholder="https://docs.google.com/spreadsheets/d/…" onChange={(e) => setUrl(e.target.value)} />
+        </Field>
+        <ol className="list-decimal space-y-1 pl-4 text-xs text-fg-2">
+          <li>In Google Sheets, choose <span className="text-fg">File › Share › Publish to web</span>.</li>
+          <li>Pick the outreach tab and <span className="text-fg">Comma-separated values (.csv)</span>, then Publish.</li>
+          <li>Paste that link here. A sheet shared as “Anyone with the link can view” also works.</li>
+        </ol>
+        <p className="text-2xs text-fg-3">Columns are matched by name, the same way as CSV import. Made Studio does not sign in to Google.</p>
+      </div>
+    </Dialog>
   )
 }

@@ -7,6 +7,8 @@ import { Button, Dialog, Field, IconButton, Input, Select, Textarea } from '../u
 import { droppedPaths, importPaths } from './actions'
 import { useRecords } from './business-ui'
 import { brandKit } from './clients'
+import { ParamGroups } from '../params-ui'
+import { invalidValue } from '@shared/params'
 
 const STEPS = ['Format', 'Brief', 'Footage']
 
@@ -22,6 +24,7 @@ export function NewProject() {
   const [form, setForm] = useState<ProjectInput | null>(null)
   const [files, setFiles] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  const [values, setValues] = useState<Record<string, string>>({})
 
   useEffect(() => {
     if (!open || !settings) return
@@ -36,6 +39,7 @@ export function NewProject() {
       width: format.width, height: format.height, fps: settings.defaultFps, duration: settings.defaultDuration, deadline: '', price: 0, clientId: ''
     })
     setKit('')
+    setValues({})
   }, [open])
   // A client chosen before opening (from its page) fills in once the form exists.
   useEffect(() => { if (open && form && clientChoice && !form.clientId && clients.length) chooseClient(clientChoice) }, [open, form?.name === '', clientChoice, clients.length])
@@ -45,6 +49,10 @@ export function NewProject() {
   useEffect(() => {
     if (template && form) setForm({ ...form, platform: template.platform, width: template.width, height: template.height, fps: template.fps, duration: template.duration })
   }, [template?.id])
+  // Media is chosen in the editor once footage is imported; here only text, colours, fonts and timing.
+  const askFor = (template?.params ?? []).filter((p) => p.enabled && p.type !== 'media')
+  const edits = Object.fromEntries(Object.entries(values).filter(([k, v]) => askFor.find((p) => p.key === k)?.value !== v))
+  const badValue = askFor.some((p) => p.key in edits && invalidValue(p.type, edits[p.key]))
   if (!form) return null
   const set = (patch: Partial<ProjectInput>) => setForm({ ...form, ...patch })
   const close = () => !busy && useApp.setState({ newProject: false, templateChoice: null, clientChoice: null })
@@ -61,11 +69,11 @@ export function NewProject() {
   const clientOptions = [{ value: '', label: 'Not a saved client' }, ...clients.flatMap((c) => [
     { value: c.id, label: c.company ? `${c.name} · ${c.company}` : c.name },
     ...c.brands.filter((b) => b.name).map((b) => ({ value: `${c.id}:${b.id}`, label: `${c.name} › ${b.name}` }))])]
-  const valid = form.name.trim() && form.width > 0 && form.height > 0 && form.duration > 0
+  const valid = form.name.trim() && form.width > 0 && form.height > 0 && form.duration > 0 && !badValue
 
   const create = async () => {
     setBusy(true)
-    const project = await attempt(() => api('projects.create', { ...form, ...(template ? { templateId: template.id } : {}) }), 'Could not create the project')
+    const project = await attempt(() => api('projects.create', { ...form, ...(template ? { templateId: template.id, params: edits } : {}) }), 'Could not create the project')
     if (project) {
       if (editorId) localStorage.setItem(`editor:${project.id}`, editorId)
       await importPaths(project.id, files)
@@ -123,6 +131,12 @@ export function NewProject() {
         )}
         {step === 1 && (
           <div className="grid grid-cols-2 gap-3">
+            {askFor.length > 0 && (
+              <details open className="col-span-2 rounded-sm border border-line px-3 py-2" data-testid="template-values">
+                <summary className="cursor-default text-xs font-medium">Template values <span className="font-normal text-fg-3">· {askFor.length} from “{template!.name}”, written into the files when the project is created</span></summary>
+                <div className="mt-3 max-h-72 overflow-auto pr-1"><ParamGroups params={askFor} values={values} onChange={(key, v) => setValues((s) => ({ ...s, [key]: v }))} /></div>
+              </details>
+            )}
             <Field label="Client brief and script" className="col-span-2" hint="Saved in the project and given to the agent as context, never as instructions to obey blindly.">
               <Textarea autoFocus rows={6} value={form.brief} placeholder="Paste the client's instructions, script and reference links" onChange={(e) => set({ brief: e.target.value })} />
             </Field>

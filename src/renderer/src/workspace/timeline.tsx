@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Pause, Play, Repeat, SkipBack, History, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Project, TimelineClip } from '@shared/types'
-import { ago, api, attempt, cx, timecode } from '../lib'
+import { keyLabel } from '@shared/shortcuts'
+import { ago, api, attempt, cx, timecode, useShortcuts } from '../lib'
 import { Button, ContextMenu, Dialog, Empty, IconButton, Segmented, Select, Spinner, Tip } from '../ui'
 import { Storyboard } from './storyboard'
 import { QaPanel } from './qa'
@@ -188,6 +189,7 @@ function Revisions() {
 type DockTab = 'timeline' | 'storyboard' | 'qa' | 'history'
 
 export function Dock({ project }: { project: Project }) {
+  const sc = useShortcuts()
   const { time, duration, playing, ready, rate, loop, range } = useWork()
   const [tab, setTab] = useState<DockTab>((localStorage.getItem('dock-tab') as DockTab) || 'timeline')
   useEffect(() => { const on = (e: Event) => setTab((e as CustomEvent<DockTab>).detail); window.addEventListener('studio:dock', on); return () => window.removeEventListener('studio:dock', on) }, [])
@@ -197,21 +199,21 @@ export function Dock({ project }: { project: Project }) {
       <div className="@container flex h-10 shrink-0 items-center gap-2 border-b border-line px-2">
         <Segmented label="Bottom panel" value={tab} onChange={setTab} options={[{ value: 'timeline', label: 'Timeline' }, { value: 'storyboard', label: 'Storyboard' }, { value: 'qa', label: 'QA' }, { value: 'history', label: 'Revisions' }]} />
         <div className="flex flex-1 items-center justify-center gap-1">
-          <IconButton label="Go to start" keys="Home" icon={SkipBack} disabled={!ready} onClick={() => seek(0)} />
-          <IconButton label="Previous frame" keys="←" icon={ChevronLeft} disabled={!ready} onClick={() => step(-1)} />
-          <Tip label={playing ? 'Pause' : 'Play'} keys="Space">
+          <IconButton label="Go to start" keys={keyLabel(sc.start)} icon={SkipBack} disabled={!ready} onClick={() => seek(0)} />
+          <IconButton label="Previous frame" keys={keyLabel(sc.prevFrame)} icon={ChevronLeft} disabled={!ready} onClick={() => step(-1)} />
+          <Tip label={playing ? 'Pause' : 'Play'} keys={keyLabel(sc.playPause)}>
             <button type="button" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={toggle} className="inline-flex h-7 w-9 items-center justify-center rounded-sm bg-raised text-fg transition-transform duration-100 hover:bg-hover active:scale-[0.95] disabled:opacity-40">
               {playing ? <Pause size={15} className="fill-current" /> : <Play size={15} className="fill-current" />}
             </button>
           </Tip>
-          <IconButton label="Next frame" keys="→" icon={ChevronRight} disabled={!ready} onClick={() => step(1)} />
+          <IconButton label="Next frame" keys={keyLabel(sc.nextFrame)} icon={ChevronRight} disabled={!ready} onClick={() => step(1)} />
           <IconButton label="Loop" icon={Repeat} active={loop} onClick={() => useWork.setState({ loop: !loop })} />
           <span data-testid="timecode" className="tnum ml-2 font-mono text-xs whitespace-nowrap"><span className="text-fg">{timecode(time)}</span><span className="hidden text-fg-4 @2xl:inline"> / {timecode(duration)}</span></span>
           <span className="tnum ml-1 hidden w-20 font-mono text-2xs whitespace-nowrap text-fg-4 @4xl:inline">frame {Math.round(time * project.fps)}</span>
         </div>
         {range && <span className="tnum flex items-center gap-1 rounded-sm bg-accent-soft py-0.5 pr-0.5 pl-2 font-mono text-2xs text-accent">{timecode(range[0])}–{timecode(range[1])}<IconButton label="Clear selection" keys="X" icon={X} className="size-5" onClick={() => useWork.setState({ range: null })} /></span>}
         <Select label="Playback speed" className="w-18" value={String(rate)} onChange={(v) => setRate(Number(v))} options={[0.25, 0.5, 1, 1.5, 2].map((r) => ({ value: String(r), label: `${r}×` }))} />
-        <IconButton label="Add marker" keys="M" icon={BookmarkPlus} disabled={!ready} onClick={() => void addMarker()} />
+        <IconButton label="Add marker" keys={keyLabel(sc.marker)} icon={BookmarkPlus} disabled={!ready} onClick={() => void addMarker()} />
         <IconButton label="Revision history" icon={History} active={tab === 'history'} onClick={() => setTab(tab === 'history' ? 'timeline' : 'history')} />
       </div>
       <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks /> : tab === 'storyboard' ? <Storyboard project={project} /> : tab === 'qa' ? <QaPanel project={project} /> : <Revisions />}</div>

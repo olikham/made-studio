@@ -1,27 +1,30 @@
-import { Component, StrictMode, useEffect, type ReactNode } from 'react'
+import { Component, lazy, StrictMode, Suspense, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Toaster } from 'sonner'
 import '@hyperframes/player'
 import './styles.css'
-import { api, attempt, useApp } from './lib'
+import { api, attempt, shortcutFor, useApp } from './lib'
 import { Button, Spinner } from './ui'
 import { CommandMenu, Sidebar, TitleBar } from './shell'
 import { Home } from './pages/home'
 import { Projects } from './pages/projects'
 import { NewProject } from './pages/new-project'
 import { AssetsPage } from './pages/assets'
-import { Renders } from './pages/renders'
-import { SettingsPage } from './pages/settings'
 import { Workspace } from './workspace'
 import { EditorsDialog } from './editors'
-import { Templates } from './pages/templates'
 import { Clients } from './pages/clients'
-import { Opportunities } from './pages/opportunities'
-import { Outreach } from './pages/outreach'
-import { Portfolio } from './pages/portfolio'
-import { Finances } from './pages/finances'
 import { BusinessDialogs } from './pages/money'
+
+// Pages used less often load on first visit, so the editor and Home open sooner.
+const lazyPage = <K extends string>(load: () => Promise<Record<K, () => ReactNode>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })))
+const Renders = lazyPage(() => import('./pages/renders'), 'Renders')
+const SettingsPage = lazyPage(() => import('./pages/settings'), 'SettingsPage')
+const Templates = lazyPage(() => import('./pages/templates'), 'Templates')
+const Opportunities = lazyPage(() => import('./pages/opportunities'), 'Opportunities')
+const Outreach = lazyPage(() => import('./pages/outreach'), 'Outreach')
+const Portfolio = lazyPage(() => import('./pages/portfolio'), 'Portfolio')
+const Finances = lazyPage(() => import('./pages/finances'), 'Finances')
 
 class Boundary extends Component<{ children: ReactNode; page: string }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -64,16 +67,19 @@ function App() {
 
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey) return
+      // A shortcut being recorded in Settings must not also run.
+      if ((e.target as HTMLElement).closest?.('[data-recording]')) return
+      const id = shortcutFor(e, 'global')
+      if (!id) return
       const state = useApp.getState()
-      const key = e.key.toLowerCase()
-      if (key === 'k') { e.preventDefault(); useApp.setState({ palette: !state.palette }) }
-      else if (key === 'n') { e.preventDefault(); useApp.setState({ newProject: true }) }
-      else if (key === 'b') { e.preventDefault(); localStorage.setItem('nav-collapsed', state.navCollapsed ? '0' : '1'); useApp.setState({ navCollapsed: !state.navCollapsed }) }
-      else if (key === ',') { e.preventDefault(); state.go('settings') }
-      else if (key === '1') { e.preventDefault(); state.go('home') }
-      else if (key === '2') { e.preventDefault(); state.go('projects') }
-      else if (key === '3' && state.projectId) { e.preventDefault(); state.go('workspace') }
+      e.preventDefault()
+      if (id === 'palette') useApp.setState({ palette: !state.palette })
+      else if (id === 'newProject') useApp.setState({ newProject: true })
+      else if (id === 'toggleNav') { localStorage.setItem('nav-collapsed', state.navCollapsed ? '0' : '1'); useApp.setState({ navCollapsed: !state.navCollapsed }) }
+      else if (id === 'settings') state.go('settings')
+      else if (id === 'home') state.go('home')
+      else if (id === 'projects') state.go('projects')
+      else if (id === 'editor' && state.projectId) state.go('workspace')
     }
     window.addEventListener('keydown', keys)
     return () => window.removeEventListener('keydown', keys)
@@ -87,6 +93,7 @@ function App() {
         <Sidebar />
         <main className="min-w-0 flex-1 border-t border-l border-line">
           <Boundary page={page}>
+            <Suspense fallback={<Spinner label="Opening" />}>
             {page === 'home' && <Home />}
             {page === 'projects' && <Projects />}
             {page === 'workspace' && (projectId ? <Workspace key={projectId} projectId={projectId} /> : <Projects />)}
@@ -99,6 +106,7 @@ function App() {
             {page === 'outreach' && <Outreach />}
             {page === 'portfolio' && <Portfolio />}
             {page === 'finances' && <Finances />}
+            </Suspense>
           </Boundary>
         </main>
       </div>

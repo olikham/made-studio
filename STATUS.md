@@ -53,15 +53,44 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 - **Home** uses only recorded figures: today's tasks (deadlines, unpaid invoices, follow-ups), new
   opportunities, money this month, goals, and quick actions for client, opportunity and payment.
 
+## Phase 4: working
+- **Parameters.** Made Studio reads the values a composition exposes: CSS variables for colours,
+  fonts, sizes and timings, `font-family` declarations, text in elements with an `id` or
+  `data-param`, image/video/audio sources, and clip start and length. The editor's **Parameters** tab
+  changes them in place, with a checkpoint before and after and a check that values cannot break out
+  of their place in the file. Nothing is written if any value is invalid.
+- **Templates** now store their parameters, a category, a version, the last time they were used and
+  any media they need but do not include. In Template details you rename parameters and choose which
+  ones New video asks for (timing starts switched off). New video shows them on the Brief step and
+  writes the values into the files. The Library filters by category.
+- **Frame annotations**: numbered notes with a text field each, box, arrow and pen, four mark
+  colours, undo, redo and clear, and tool keys (N, B, A, P). Notes are added to the instruction with
+  where they are on the frame and the frame's time; the marked frame is attached.
+- **Automation** settings: check after each edit, queue a draft render after an edit that passes the
+  check (off by default), write `studio/BRIEF.md` when a video is created, and reminders. The page
+  lists what always happens and what is always left to you.
+- **Notifications**: renders, an editor finishing while the app is in the background, and daily
+  desktop reminders for deadlines, unpaid invoices and follow-ups (each once a day).
+- **Backups**: how many to keep, "Back up now", the latest backup and the folder.
+- **Keyboard shortcuts** are editable in Settings, with clash and reserved-key checks. Tooltips show
+  the current keys.
+- **Google Sheets** (read only): paste a published or link-shared Sheets link in Outreach; new rows
+  are added as prospects, existing ones are never changed, and the sheet is never written to. No
+  Google sign-in is involved.
+- **Render estimate**: time left on the render queue and in the editor header, from progress so far.
+- **Performance**: Render queue, Library, Opportunities, Outreach, Portfolio, Finances and Settings
+  load when first opened.
+
 ## Not built
-- Google Sheets sync, email sending, or any automatic outreach (intentionally manual).
+- Writing to Google Sheets, email sending, or any automatic outreach (intentionally manual).
 - Tax calculations (profit is before tax) and invoice PDFs.
 
 Gaps inside built areas:
-- Settings: no editable shortcuts, automation page, backup options or HyperFrames path.
-- Timeline: inspection only. No preview quality control and no render time-remaining estimate.
-- Reminders appear on Home only; notifications cover finished renders.
-- AI reading and drafts need a signed-in editor; each question uses a little plan usage.
+- Template media parameters are chosen in the editor's Parameters tab, not in New video (the
+  footage is not imported yet at that point).
+- Changing a clip's start or length does not move the animations inside it; an editor can do that.
+- Timeline: inspection only. No preview quality control.
+- HyperFrames is a pinned dependency, so there is no setting for its path.
 - No `.exe` installer. No official API integrations.
 
 ## Known issues
@@ -82,7 +111,13 @@ Gaps inside built areas:
 None.
 
 ## Tests
-- Type check: pass. Unit tests: 64/64.
+- Type check: pass. Unit tests: 77/77.
+- `node tests/e2e/phase4.mjs` against the built app: 10/10. Parameters edited in place with
+  checkpoints, a bad value blocked, template parameters renamed and switched off, New video writing
+  template values and `studio/BRIEF.md`, numbered frame notes in the instruction, automation and
+  notification settings, Back up now, a changed shortcut working in the editor and refusing a clash,
+  the Google Sheets dialog, on-demand pages and the light theme. No console errors.
+- `node tests/e2e/phase3.mjs`: 9/9 after the Phase 4 changes. `node tests/e2e/smoke.mjs`: passes.
 - `node tests/e2e/phase3.mjs --live` against the built app: 10/10, including a real Haiku read of a
   pasted listing and a drafted reply. Clients, brand kit into a new video, CSV import without
   duplicates, portfolio permission, finance figures and Home all checked. No console errors.
@@ -93,5 +128,5 @@ None.
 
 ## Next
 1. Enter real clients, invoices and payments so December's profit reflects reality.
-2. Sign in a second Claude or ChatGPT account and make one real client video with it.
-3. Phase 4: richer annotations, template parameters, integrations (Google Sheets), automation.
+2. Save one finished client video as a template and start the next one from it with new values.
+3. Sign in a second Claude or ChatGPT account and make one real client video with it.
