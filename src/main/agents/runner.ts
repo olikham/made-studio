@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import { z } from 'zod'
-import { ROLES, type AgentEvent, type AgentRequest, type AgentSession, type RoleId, type StudioEvent, type Timeline } from '@shared/types'
+import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSession, type RoleId, type StudioEvent, type Timeline } from '@shared/types'
 import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
 import { writeContext } from '../context'
@@ -74,7 +74,7 @@ export class AgentRunner {
   history(projectId: string): AgentSession[] {
     return this.db.all<Omit<AgentSession, 'events'>>('SELECT * FROM sessions WHERE projectId = ? ORDER BY startedAt DESC LIMIT 40', projectId)
       .reverse()
-      .map((s) => ({ ...s, events: this.db.all<{ data: string }>('SELECT data FROM events WHERE sessionId = ? ORDER BY seq', s.id).map((r) => JSON.parse(r.data) as AgentEvent) }))
+      .map((s) => ({ ...s, events: this.db.all<{ data: string }>('SELECT data FROM events WHERE sessionId = ? ORDER BY seq', s.id).reduce<AgentEvent[]>((all, r) => mergeEvent(all, JSON.parse(r.data) as AgentEvent), []) }))
   }
 
   allow(projectId: string, rule: string): void {

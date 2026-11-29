@@ -14,11 +14,14 @@ export async function launch(name = 'main', env = {}) {
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE'))
   const app = await _electron.launch({
     executablePath: electron,
-    args: [root],
+    // Keep painting while other windows cover the app, or screenshots and clicks stall.
+    args: [root, '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion'],
     cwd: root,
     env: { ...base, MADE_STUDIO_DATA_DIR: join(work, name, 'data'), MADE_STUDIO_PROJECTS_ROOT: join(work, name, 'projects'), ...env }
   })
   const page = await app.firstWindow()
+  // Keep frames coming even if the window is minimised while the test runs.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.setBackgroundThrottling(false)))
   const errors = []
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', (e) => errors.push(e.message))

@@ -10,8 +10,9 @@ const identifier = z.string().max(80).regex(/^[\w.\-\[\]]*$/, 'Letters, numbers,
 export const settingsSchema = z.object({
   projectsRoot: z.string().min(3),
   exportsDir: z.string().min(3),
-  claudePath: z.string(),
-  codexPath: z.string(),
+  // A custom path must still point at something named like the tool it replaces.
+  claudePath: z.string().refine((p) => !p || /claude[^\\/]*$/i.test(p), 'The Claude path must point to the claude program.'),
+  codexPath: z.string().refine((p) => !p || /codex[^\\/]*$/i.test(p), 'The Codex path must point to the codex program.'),
   defaultAgent: z.enum(['claude', 'codex', 'manual']),
   claudeModel: identifier,
   claudeEffort: identifier,

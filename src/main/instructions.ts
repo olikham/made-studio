@@ -14,6 +14,8 @@ This folder is a client video built with HyperFrames and managed by Made Studio.
 - Allowed: lint, check, timeline, snapshot, compositions, info, docs, catalog, add, keyframes, audio, beats.
 - Never run preview, render, publish, share, cloud, lambda, auth, upgrade or skills: Made Studio owns
   preview and rendering, and nothing may be uploaded.
+- Read and edit files with your file tools. Shell scripts (sed, cat, python) are blocked; run each
+  hyperframes command on its own, without cd.
 - Preserve existing media in assets/. Never delete, overwrite or re-encode source files.
 - Do not add external dependencies or network requests. GSAP is vendored at assets/vendor/gsap.min.js.
 - Keep scene timings accurate; the root data-duration is the video length.

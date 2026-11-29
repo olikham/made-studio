@@ -38,7 +38,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
         <div className="tnum w-24 text-right text-xs text-fg-3"><Elapsed job={job} /></div>
         <div className="tnum w-20 text-right text-xs text-fg-3">{job.size ? bytes(job.size) : ''}</div>
         <div role="status" className={cx('w-24 text-right text-xs capitalize', job.status === 'completed' ? 'text-ok' : job.status === 'failed' ? 'text-bad' : 'text-fg-2')}>{job.status}</div>
-        <div className="flex w-72 justify-end gap-1.5">
+        <div className="flex min-w-80 shrink-0 justify-end gap-1.5 pl-2">
           {running && <Button size="sm" icon={Square} onClick={() => void attempt(() => api('render.cancel', { id: job.id }))}>Cancel</Button>}
           {['failed', 'cancelled', 'interrupted'].includes(job.status) && <Button size="sm" icon={RotateCcw} onClick={() => void attempt(() => api('render.retry', { id: job.id }), 'Could not retry')}>Retry</Button>}
           {job.url && <>

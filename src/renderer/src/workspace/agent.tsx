@@ -150,7 +150,8 @@ export function AgentPanel({ project }: { project: Project }) {
   const input = useRef<HTMLTextAreaElement>(null)
 
   const info = agents.find((a) => a.id === agent)
-  const model = agent === 'claude' ? settings!.claudeModel : settings!.codexModel || info?.models[0]?.id || ''
+  // A saved model the installed CLI no longer lists falls back to its first one.
+  const model = agent === 'claude' ? settings!.claudeModel : (info?.models.some((m) => m.id === settings!.codexModel) ? settings!.codexModel : info?.models[0]?.id ?? '')
   const efforts = info?.models.find((m) => m.id === model)?.efforts ?? ['low', 'medium', 'high']
   const effort = agent === 'claude' ? settings!.claudeEffort : settings!.codexEffort
   const running = sessions?.find((s) => s.status === 'running')

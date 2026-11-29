@@ -89,7 +89,7 @@ export function createHandlers(s: Services, window: () => BrowserWindow | null, 
     'projects.list': () => projects.list(),
     'projects.get': ({ id: pid }) => ({ project: projects.get(pid), busy: locks.get(pid) }),
     'projects.create': (input) => projects.create(input),
-    // The folder is chosen in a native dialog, so the renderer cannot register arbitrary paths silently.
+    // Import validates that the folder really is a HyperFrames composition and never overwrites its files.
     'projects.import': ({ dir }) => projects.import(dir),
     'projects.update': ({ id: pid, patch }) => projects.update(id.parse(pid), patch),
     'projects.duplicate': ({ id: pid }) => projects.duplicate(pid),

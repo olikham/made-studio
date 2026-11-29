@@ -5,7 +5,7 @@ import type { Project } from '@shared/types'
 import { api, attempt, cx, timecode } from '../lib'
 import { Button, IconButton, Menu, Segmented, Spinner } from '../ui'
 import { Annotate } from './annotate'
-import { player, useWork } from './store'
+import { now, player, trustTime, useWork } from './store'
 
 /** Approximate areas covered by each platform's own interface, as fractions: top, right, bottom, left. */
 const GUIDES = {
@@ -49,9 +49,9 @@ function Player({ src, project }: { src: string; project: Project }) {
         useWork.setState({ ready: true, duration, previewError: null })
       }),
       on('durationchange', (e) => useWork.setState({ duration: (e as CustomEvent<{ duration: number }>).detail.duration })),
-      on('timeupdate', (e) => useWork.setState({ time: (e as CustomEvent<{ currentTime: number }>).detail.currentTime })),
+      on('timeupdate', (e) => { const time = (e as CustomEvent<{ currentTime: number }>).detail.currentTime; if (trustTime(time)) useWork.setState({ time }) }),
       on('play', () => useWork.setState({ playing: true })),
-      on('pause', () => useWork.setState({ playing: false, time: element.currentTime })),
+      on('pause', () => useWork.setState({ playing: false, ...(trustTime(element.currentTime) ? { time: element.currentTime } : {}) })),
       on('ended', () => useWork.setState({ playing: false })),
       on('error', (e) => useWork.setState({ previewError: (e as CustomEvent<{ message: string }>).detail?.message ?? 'The composition failed to load.' }))
     ]
@@ -94,7 +94,7 @@ export function Preview({ project }: { project: Project }) {
 
   const capture = async (annotate: boolean) => {
     player.current?.pause()
-    const time = player.current?.currentTime ?? 0
+    const time = now()
     setCapturing(true)
     const frame = await attempt(() => api('frames.capture', { projectId, time }), 'Could not capture the frame')
     setCapturing(false)
@@ -144,7 +144,7 @@ export function Preview({ project }: { project: Project }) {
             </div>
           </div>
         )}
-        {capturing && <div role="status" className="absolute inset-0 flex items-center justify-center bg-[oklch(0_0_0/45%)]"><span className="rounded-md bg-raised px-3 py-1.5 text-xs shadow-(--shadow)">Capturing the frame at {timecode(player.current?.currentTime ?? 0)}</span></div>}
+        {capturing && <div role="status" className="absolute inset-0 flex items-center justify-center bg-[oklch(0_0_0/45%)]"><span className="rounded-md bg-raised px-3 py-1.5 text-xs shadow-(--shadow)">Capturing the frame at {timecode(now())}</span></div>}
         {full && <div className="absolute right-3 bottom-3 flex items-center gap-2 rounded-md bg-[oklch(0_0_0/60%)] px-2 py-1 text-2xs text-[oklch(0.9_0_0)]"><MonitorPlay size={12} />Space plays · Esc exits</div>}
       </div>
       <Annotate url={annotating} onClose={() => setAnnotating(null)} />

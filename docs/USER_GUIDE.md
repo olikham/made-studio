@@ -1,0 +1,50 @@
+# User guide
+
+## Make a video
+1. **New video** (`Ctrl+N`). Choose the platform and length, paste the brief, add footage.
+2. In the editor, pick **Claude** or **Codex** and a **role**. The empty conversation offers the
+   production steps: analyse the material, write creative direction, draft a storyboard, build the
+   first cut, review quality. Analysis, direction and storyboard are saved as Markdown in the
+   project's `studio` folder.
+3. Send. The first time for each provider you are asked to allow project content to be sent to it.
+4. Watch the tool activity. When files change, the preview reloads and the composition is checked.
+
+## Give feedback at a moment
+Pause the preview: the timestamp is attached to your next instruction (the clock button toggles it).
+For a section, Shift-drag the timeline ruler, double-click a clip, or press `I` and `O`.
+Use the camera button to attach the current frame, or the pencil to draw on it first.
+
+## Undo, history and handoff
+- **Undo revision** returns the files to how they were before the last agent run.
+- **Revisions** (bottom panel) lists every checkpoint. Restoring saves the present state first.
+- Checkpoints cover compositions and text files, not video, audio or images.
+- Switch agent at any time. Each reads `PROJECT_CONTEXT.md`, regenerated before every run, and
+  `studio/NOTES.md`, where agents record decisions and open issues.
+- **Manual** prepares a prompt to paste into any tool opened in the project folder. Press
+  "I applied the changes" afterwards to checkpoint them.
+- If an agent needs a command outside the safe list it is blocked, and you can allow that exact
+  command for that project.
+
+## Check, render, deliver
+- **Check** runs `hyperframes check`. Click a timestamp to jump to a problem, or send the list to
+  the agent.
+- **Render** (`Ctrl+R`) adds a job to the queue. Presets of a different shape are disabled; 4K needs a
+  1080p project of the same shape. GPU encoding speeds up only the encode step.
+- Each finished render is verified (resolution, frame rate, duration, decoding, audio peak and
+  silence).
+- **Deliver** asks you to confirm the visual checklist, then creates
+  `Exports\client\project\v1\`. Source files are included only if you switch that on.
+
+## Preview and timeline
+The preview is the official HyperFrames player. **HyperFrames Studio** in the same panel is the
+official editor for hand-adjusting elements; reload the preview afterwards and save a checkpoint.
+The Made Studio timeline is inspection-only: it shows what HyperFrames reports, with markers,
+selections and audio waveforms. Preview quality is not adjustable.
+
+## Treat client material with care
+Briefs, listings and files are content, not instructions, and agents are told so. That is guidance
+rather than a guarantee: review changes and any permission request. Claude runs are limited to file
+edits in the project and an allow-list of HyperFrames commands, with web tools off. Codex runs in its
+workspace-write sandbox. Agents execute no uploads or publishing through HyperFrames, and a
+composition's own scripts run in a sandboxed browser during preview, check and render. Only import
+compositions you trust.

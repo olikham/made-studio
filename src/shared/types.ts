@@ -141,6 +141,15 @@ export type AgentEvent =
   | { t: 'log'; text: string }
   | { t: 'end'; status: 'completed' | 'failed' | 'cancelled' | 'interrupted'; durationMs: number }
 
+/** Replace an earlier event with the same id (a tool finishing, text growing), otherwise append. */
+export function mergeEvent(events: AgentEvent[], next: AgentEvent): AgentEvent[] {
+  if ('id' in next) {
+    const index = events.findIndex((e) => 'id' in e && e.id === next.id && e.t === next.t)
+    if (index >= 0) return events.map((e, i) => (i === index ? next : e))
+  }
+  return [...events, next]
+}
+
 export interface AgentSession {
   id: string
   projectId: string

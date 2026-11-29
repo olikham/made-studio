@@ -1,0 +1,37 @@
+# Keyboard shortcuts
+
+## Anywhere
+| Keys | Action |
+|---|---|
+| `Ctrl+K` | Command menu |
+| `Ctrl+N` | New video |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Home / Projects / Editor |
+| `Ctrl+,` | Settings |
+| `Ctrl+B` | Collapse navigation |
+| `Esc` | Close dialog, menu or fullscreen |
+
+## Editor
+| Keys | Action |
+|---|---|
+| `Space` | Play or pause |
+| `K` | Pause |
+| `L` | Play; press again to double the speed (up to 2×) |
+| `J` | Step back 10 frames |
+| `←` / `→` | One frame |
+| `Shift+←` / `Shift+→` | One second |
+| `Home` / `End` | Start / end |
+| `I` / `O` | Set selection in / out |
+| `X` | Clear selection |
+| `M` | Add marker |
+| `F` | Fullscreen preview |
+| `Ctrl+R` | Render |
+| `Ctrl+Alt+[` / `]` / `J` | Toggle assets / agent / timeline panel |
+
+Single-key shortcuts are ignored while you type or a dialog or menu is open.
+
+## Agent composer
+| Keys | Action |
+|---|---|
+| `Ctrl+Enter` | Send |
+| `↑` / `↓` | Previous prompts (from an empty box) |
+| `Esc` | Leave the box |

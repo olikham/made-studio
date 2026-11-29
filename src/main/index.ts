@@ -14,7 +14,7 @@ import { nodeBin } from './proc'
 const __dir = import.meta.dirname
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'msmedia', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+  { scheme: 'msmedia', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
 ])
 // The preview player is driven from our own buttons, which Chromium does not count as a gesture in its frame.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
@@ -31,7 +31,7 @@ function serveMedia(services: Services) {
     const path = new URL(request.url).searchParams.get('p') ?? ''
     const type = MIME[extname(path).toLowerCase()]
     const roots = [dirs.cache, ...services.projects.list().map((p) => p.dir), services.settings.get().exportsDir]
-    if (!type || !roots.some((root) => isInside(root, path))) return new Response('Forbidden', { status: 403 })
+    if (!type || !roots.some((root) => isInside(root, path))) return new Response('Forbidden', { status: 403, headers: { 'Access-Control-Allow-Origin': '*' } })
     let size: number
     try { size = statSync(path).size } catch { return new Response('Not found', { status: 404 }) }
     const range = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') ?? '')

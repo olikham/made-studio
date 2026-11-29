@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AgentInfo, Settings } from '@shared/types'
 import { findExecutable, nodeBin, run } from '../proc'
@@ -48,20 +47,28 @@ export async function codexStatus(settings: Settings): Promise<{ ok: boolean; de
   return { ok: false, detail: 'Not signed in. Run "codex login".' }
 }
 
-/** Models the installed Codex CLI itself reports (its local catalogue; no secrets are read). */
-export function codexModels(): AgentInfo['models'] {
+interface CatalogModel { slug: string; display_name: string; visibility: string; supported_reasoning_levels?: { effort: string }[] }
+
+export function parseCatalog(text: string): AgentInfo['models'] {
+  const data = JSON.parse(text.slice(text.indexOf('{'))) as { models: CatalogModel[] }
+  return data.models.filter((m) => m.visibility === 'list')
+    .map((m) => ({ id: m.slug, label: m.display_name, efforts: (m.supported_reasoning_levels ?? []).map((l) => l.effort) }))
+}
+
+/**
+ * Models the installed Codex CLI reports for itself. Its cache file is not used: other Codex apps
+ * share it and can list models this CLI version cannot run.
+ */
+export async function codexModels(settings: Settings): Promise<AgentInfo['models']> {
+  const command = codexCommand(settings)
+  if (!command) return []
   try {
-    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
-    const cache = JSON.parse(readFileSync(join(home, 'models_cache.json'), 'utf8')) as {
-      models: { slug: string; display_name: string; visibility: string; supported_reasoning_levels?: { effort: string }[] }[]
-    }
-    return cache.models.filter((m) => m.visibility === 'list')
-      .map((m) => ({ id: m.slug, label: m.display_name, efforts: (m.supported_reasoning_levels ?? []).map((l) => l.effort) }))
+    const result = await run(command.file, [...command.prefix, 'debug', 'models'], { timeoutMs: 30_000 })
+    return parseCatalog(result.stdout)
   } catch {
     return []
   }
 }
-
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 export const claudeModels: AgentInfo['models'] = [
   { id: 'sonnet', label: 'Sonnet (latest)', efforts: CLAUDE_EFFORTS },
@@ -71,10 +78,10 @@ export const claudeModels: AgentInfo['models'] = [
 ]
 
 export async function agentInfo(settings: Settings): Promise<AgentInfo[]> {
-  const [claude, codex] = await Promise.all([claudeStatus(settings), codexStatus(settings)])
+  const [claude, codex, models] = await Promise.all([claudeStatus(settings), codexStatus(settings), codexModels(settings)])
   return [
     { id: 'claude', label: 'Claude', available: claude.ok, detail: claude.detail, models: claudeModels },
-    { id: 'codex', label: 'Codex', available: codex.ok, detail: codex.detail, models: codexModels() },
+    { id: 'codex', label: 'Codex', available: codex.ok, detail: codex.detail, models },
     { id: 'manual', label: 'Manual handoff', available: true, detail: 'Copy a prepared prompt into any tool.', models: [] }
   ]
 }
