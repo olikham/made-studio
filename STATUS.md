@@ -81,6 +81,18 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 - **Performance**: Render queue, Library, Opportunities, Outreach, Portfolio, Finances and Settings
   load when first opened.
 
+## Editors page: working
+- **Editors** in the navigation: one square per editor with its 5-hour and weekly plan limits (percent
+  used, a bar that turns amber at 80% and red at the limit, and when each resets), plus a square to
+  add an editor. The card menu checks limits, opens the editor's settings, signs in or out and removes it.
+- ChatGPT limits come from Codex's official app-server (`account/rateLimits/read`), use no allowance,
+  and refresh when the page opens and every five minutes while it is open, and after each Codex edit.
+- Claude limits come from the `rate_limit_event` Claude Code prints during every edit, so they update
+  as you work. Limits from earlier edits are read back from history. **Check** on a Claude card sends
+  one tiny Haiku prompt (a sliver of the 5-hour allowance) to read them now. No tokens are read.
+- Tests: `tests/usage.test.ts` (8), `node tests/e2e/editors.mjs` 5/5 (`--live` adds the Claude
+  check: 6/6). No console errors.
+
 ## Not built
 - Writing to Google Sheets, email sending, or any automatic outreach (intentionally manual).
 - Tax calculations (profit is before tax) and invoice PDFs.
@@ -111,7 +123,7 @@ Gaps inside built areas:
 None.
 
 ## Tests
-- Type check: pass. Unit tests: 77/77.
+- Type check: pass. Unit tests: 85/85.
 - `node tests/e2e/phase4.mjs` against the built app: 10/10. Parameters edited in place with
   checkpoints, a bad value blocked, template parameters renamed and switched off, New video writing
   template values and `studio/BRIEF.md`, numbered frame notes in the instruction, automation and

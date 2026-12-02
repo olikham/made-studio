@@ -54,7 +54,10 @@ export const MIGRATIONS = [
      kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, clientId TEXT NOT NULL DEFAULT '',
      projectId TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY (kind, id));
    CREATE INDEX records_client ON records(clientId);
-   CREATE INDEX records_project ON records(projectId);`
+   CREATE INDEX records_project ON records(projectId);`,
+  // Plan limits per editor, as last seen (fractions and reset times as JSON).
+  `CREATE TABLE editor_usage (
+     editorId TEXT PRIMARY KEY REFERENCES editors(id) ON DELETE CASCADE, data TEXT NOT NULL, checkedAt TEXT NOT NULL, source TEXT NOT NULL);`
 ]
 
 type Row = Record<string, unknown>

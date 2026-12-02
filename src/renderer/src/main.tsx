@@ -25,6 +25,7 @@ const Opportunities = lazyPage(() => import('./pages/opportunities'), 'Opportuni
 const Outreach = lazyPage(() => import('./pages/outreach'), 'Outreach')
 const Portfolio = lazyPage(() => import('./pages/portfolio'), 'Portfolio')
 const Finances = lazyPage(() => import('./pages/finances'), 'Finances')
+const EditorsPage = lazyPage(() => import('./pages/editors'), 'EditorsPage')
 
 class Boundary extends Component<{ children: ReactNode; page: string }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -106,6 +107,7 @@ function App() {
             {page === 'outreach' && <Outreach />}
             {page === 'portfolio' && <Portfolio />}
             {page === 'finances' && <Finances />}
+            {page === 'editors' && <EditorsPage />}
             </Suspense>
           </Boundary>
         </main>

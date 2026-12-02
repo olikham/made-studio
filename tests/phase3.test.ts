@@ -213,7 +213,7 @@ describe('records store', () => {
     const { tmpdir } = await import('node:os')
     const { join } = await import('node:path')
     const db = new Database(join(mkdtempSync(join(tmpdir(), 'ms3-')), 'db.sqlite'))
-    expect(MIGRATIONS.length).toBe(3)
+    expect(MIGRATIONS.length).toBe(4)
     const settings = new SettingsStore(db)
     expect(settings.get()).toMatchObject({ monthlyProfitGoal: 0, rates: {}, decemberProfitTarget: 2000 })
     const projects = { list: () => [], get: () => { throw new Error('none') } } as never

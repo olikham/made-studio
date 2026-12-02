@@ -3,13 +3,14 @@ import type { ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { ROLES, type Editor, type EditorInput, type Provider, type RoleId, type SignInState, type StudioEvent } from '@shared/types'
+import { ROLES, type Editor, type EditorInput, type EditorUsage, type Provider, type RoleId, type SignInState, type StudioEvent, type UsageSource } from '@shared/types'
 import type { Database } from '../db'
 import { dirs, log, signInOpener } from '../env'
 import { isInside } from '../paths'
 import { childEnv, killTree, run } from '../proc'
 import type { SettingsStore } from '../settings'
 import { claudeCommand, claudeStatus, codexCommand, codexStatus, type Home, type SignIn } from './detect'
+import { claudeUsage, codexUsage, NO_USAGE, planLabel, readLimitsEvent } from './usage'
 
 interface Row { id: string; provider: Provider; name: string; managed: number; model: string; effort: string; role: RoleId; createdAt: string }
 
@@ -56,6 +57,7 @@ interface Attempt { child: ChildProcess | null; window: Electron.BrowserWindow |
 export class Editors {
   private status = new Map<string, { at: number; value: SignIn }>()
   private attempts = new Map<string, Attempt>()
+  private checking = new Map<string, Promise<EditorUsage>>()
 
   constructor(
     private db: Database, private settings: SettingsStore, private send: (event: StudioEvent) => void,
@@ -106,8 +108,66 @@ export class Editors {
     const working = [...this.working().entries()].filter(([, editorId]) => editorId === row.id).map(([projectId]) => projectId)
     return {
       id: row.id, provider: row.provider, name: row.name, managed: !!row.managed, model: row.model, effort: row.effort, role: row.role,
-      createdAt: row.createdAt, signedIn: status.ok, detail: status.detail, account: status.account, working
+      createdAt: row.createdAt, signedIn: status.ok, detail: status.detail, account: status.account, working, usage: this.usage(row.id)
     }
+  }
+
+  /** The limits last seen for one editor. Claude edits made before this was stored are read back from history. */
+  usage(id: string): EditorUsage {
+    const row = this.db.get<{ data: string; checkedAt: string; source: UsageSource }>('SELECT data, checkedAt, source FROM editor_usage WHERE editorId = ?', id)
+    if (row) return { ...NO_USAGE, ...(JSON.parse(row.data) as Partial<EditorUsage>), checkedAt: row.checkedAt, source: row.source }
+    const past = this.db.get<{ data: string; startedAt: string }>(
+      `SELECT e.data, s.startedAt FROM events e JOIN sessions s ON s.id = e.sessionId
+       WHERE s.editorId = ? AND e.data LIKE '{"t":"limits"%' ORDER BY e.seq DESC LIMIT 1`, id)
+    if (!past) return NO_USAGE
+    const event = JSON.parse(past.data) as { windows: { label: string; used: number; resetsAt: number; key?: string }[] }
+    return { ...NO_USAGE, ...readLimitsEvent(event.windows), checkedAt: past.startedAt, source: 'edit' }
+  }
+
+  /** Store what an account reported. Fields left out keep their last known value. */
+  recordUsage(id: string, value: Partial<Omit<EditorUsage, 'checkedAt' | 'source'>>, source: UsageSource): EditorUsage {
+    if (!this.db.get('SELECT 1 FROM editors WHERE id = ?', id)) return NO_USAGE
+    const previous = this.usage(id)
+    const next: EditorUsage = {
+      fiveHour: value.fiveHour !== undefined ? value.fiveHour : previous.fiveHour,
+      week: value.week !== undefined ? value.week : previous.week,
+      plan: value.plan ?? previous.plan, account: value.account ?? previous.account,
+      checkedAt: new Date().toISOString(), source
+    }
+    const { checkedAt, source: _, ...data } = next
+    this.db.run('INSERT INTO editor_usage(editorId, data, checkedAt, source) VALUES(?,?,?,?) ON CONFLICT(editorId) DO UPDATE SET data = excluded.data, checkedAt = excluded.checkedAt, source = excluded.source',
+      id, JSON.stringify(data), checkedAt, source)
+    this.send({ type: 'editors-changed' })
+    return next
+  }
+
+  /**
+   * Read an editor's limits now. ChatGPT editors ask Codex directly (free); Claude editors send one
+   * tiny Haiku prompt, which uses a sliver of the 5-hour allowance, because Claude Code only reports
+   * its limits while it works.
+   */
+  checkUsage(id: string): Promise<EditorUsage> {
+    const running = this.checking.get(id)
+    if (running) return running
+    const work = (async () => {
+      const row = this.row(id)
+      const status = await this.signIn(row)
+      if (!status.ok) throw new Error(`${row.name} is not signed in.`)
+      const { env } = this.resolve(id)
+      const s = this.settings.get()
+      if (row.provider === 'codex') {
+        const command = codexCommand(s)
+        if (!command) throw new Error('The Codex command-line tool is not installed.')
+        const value = await codexUsage(command, env)
+        return this.recordUsage(id, { ...value, plan: planLabel(value.plan) }, 'live')
+      }
+      if ([...this.working().values()].includes(id)) throw new Error(`${row.name} is editing right now; its limits update as it works.`)
+      const command = claudeCommand(s)
+      if (!command) throw new Error('Claude Code is not installed.')
+      return this.recordUsage(id, { ...(await claudeUsage(command, env)), plan: status.detail.replace(/^Claude /, '') || null, account: status.account }, 'check')
+    })().finally(() => this.checking.delete(id))
+    this.checking.set(id, work)
+    return work
   }
 
   list(fresh = false): Promise<Editor[]> { return Promise.all(this.rows().map((r) => this.toEditor(r, fresh))) }

@@ -274,6 +274,7 @@ export function createHandlers(
     'editors.signInCancel': ({ id: eid }) => editors.cancel(id.parse(eid)),
     'editors.signInExternal': ({ id: eid }) => editors.external(id.parse(eid), (url) => void shell.openExternal(url)),
     'editors.signOut': ({ id: eid }) => editors.signOut(id.parse(eid)),
+    'editors.checkUsage': ({ id: eid }) => editors.checkUsage(id.parse(eid)),
 
     'templates.list': () => library.listTemplates(),
     'templates.save': async ({ projectId, ...input }) => {

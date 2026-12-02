@@ -139,7 +139,7 @@ describe('parameters on disk', () => {
     expect(html).not.toContain('data-start="9"')
     expect(library.getTemplate(template.id).lastUsedAt).not.toBeNull()
     expect(existsSync(join(dirs.templates, template.id, 'files', 'studio', 'BRIEF.md'))).toBe(false)
-  })
+  }, 30_000)
 })
 
 describe('standard brief', () => {

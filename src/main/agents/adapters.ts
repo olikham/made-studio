@@ -130,7 +130,7 @@ export function claudeParser(emit: Emit): Parser {
       const windows = data.rate_limit_info?.unifiedWindows
       if (windows) {
         const names: Record<string, string> = { five_hour: '5-hour', seven_day: 'Weekly' }
-        emit({ t: 'limits', windows: Object.entries<any>(windows).map(([k, v]) => ({ label: names[k] ?? k, used: v.utilization, resetsAt: v.resetsAt })) })
+        emit({ t: 'limits', windows: Object.entries<any>(windows).map(([k, v]) => ({ key: k, label: names[k] ?? k, used: v.utilization, resetsAt: v.resetsAt })) })
       }
       return
     }

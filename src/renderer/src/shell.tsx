@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
 import {
-  Briefcase, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, PanelLeft,
+  Bot, Briefcase, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, PanelLeft,
   Clock, FileText, Plus, PoundSterling, Radar, Receipt, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
 import { keyLabel } from '@shared/shortcuts'
@@ -45,6 +45,7 @@ export const NAV: { page: Page; label: string; icon: LucideIcon; phase?: number;
   { page: 'templates', label: 'Library', icon: LayoutTemplate },
   { page: 'assets', label: 'Assets', icon: Images },
   { page: 'renders', label: 'Render queue', icon: ListVideo },
+  { page: 'editors', label: 'Editors', icon: Bot },
   { page: 'clients', label: 'Clients', icon: Users, gap: true },
   { page: 'opportunities', label: 'Opportunities', icon: Radar },
   { page: 'outreach', label: 'Outreach', icon: Send },
@@ -139,7 +140,7 @@ export function CommandMenu() {
                   const project = await attempt(() => api('projects.import', { dir }), 'Import failed')
                   if (project) { await app().loadProjects(); app().go('workspace', project.id) }
                 })}
-                {entry('Add or manage editors', Users, () => useApp.setState({ editorsDialog: true }), undefined, 'editors accounts sign in claude chatgpt codex')}
+                {entry('Add or manage editors', Users, () => app().go('editors'), undefined, 'editors accounts sign in claude chatgpt codex usage limits')}
                 {entry('Create a client', UserPlus, () => openDialog('client'), undefined, 'new client customer')}
                 {entry('Add a job listing', Radar, () => openDialog('opportunity'), undefined, 'add opportunity discord job listing')}
                 {entry('Add a prospect', Send, () => openDialog('prospect'), undefined, 'new prospect outreach lead')}

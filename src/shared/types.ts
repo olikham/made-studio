@@ -146,7 +146,7 @@ export type AgentEvent =
   | { t: 'files'; files: { path: string; change: string }[]; before: string; after: string }
   | { t: 'validation'; ok: boolean; errors: number; warnings: number }
   | { t: 'usage'; input: number; output: number; cached: number }
-  | { t: 'limits'; windows: { label: string; used: number; resetsAt: number }[] }
+  | { t: 'limits'; windows: { label: string; used: number; resetsAt: number; key?: string }[] }
   | { t: 'error'; text: string; hint?: string }
   | { t: 'log'; text: string }
   | { t: 'end'; status: 'completed' | 'failed' | 'cancelled' | 'interrupted'; durationMs: number }
@@ -224,6 +224,22 @@ export interface Editor {
   account: string | null
   /** Projects this editor is working on right now. */
   working: string[]
+  /** The account's plan limits as last seen. */
+  usage: EditorUsage
+}
+
+/** One plan-limit window. `used` is a fraction (0–1); `resetsAt` is in Unix seconds. */
+export interface UsageWindow { used: number; resetsAt: number | null }
+export type UsageSource = 'live' | 'edit' | 'check'
+export interface EditorUsage {
+  fiveHour: UsageWindow | null
+  week: UsageWindow | null
+  /** When these figures were read (ISO), or null if never. */
+  checkedAt: string | null
+  /** live: asked the provider directly; edit: reported during an edit; check: a tiny test prompt. */
+  source: UsageSource | null
+  plan: string | null
+  account: string | null
 }
 export interface EditorInput { provider: Provider; name: string; managed: boolean; model?: string; effort?: string; role?: RoleId }
 
@@ -488,6 +504,7 @@ export interface Api {
   'editors.signInCancel': [{ id: string }, void]
   'editors.signInExternal': [{ id: string }, void]
   'editors.signOut': [{ id: string }, void]
+  'editors.checkUsage': [{ id: string }, EditorUsage]
   'templates.list': [void, Template[]]
   'templates.save': [{ projectId: string; name: string; description: string; tags: string[]; includeMedia: boolean }, Template]
   'templates.update': [{ id: string; name?: string; description?: string; tags?: string[]; category?: string; params?: { key: string; label: string; enabled: boolean }[] }, Template]

@@ -152,7 +152,7 @@ export function SignInDialog({ editor, onClose }: { editor: Editor | null; onClo
   )
 }
 
-function AddEditor({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (e: Editor) => void }) {
+export function AddEditor({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (e: Editor) => void }) {
   const editors = useApp((s) => s.editors) ?? []
   const [provider, setProvider] = useState<Provider>('claude')
   const [name, setName] = useState('')
@@ -197,7 +197,7 @@ function AddEditor({ open, onClose, onCreated }: { open: boolean; onClose: () =>
 
 const ROLE_OPTIONS = (Object.keys(ROLES) as RoleId[]).map((value) => ({ value, label: ROLES[value].label }))
 
-function EditorRow({ editor, onSignIn }: { editor: Editor; onSignIn: (e: Editor) => void }) {
+export function EditorRow({ editor, onSignIn }: { editor: Editor; onSignIn: (e: Editor) => void }) {
   const projects = useApp((s) => s.projects)
   const models = modelsFor(editor.provider)
   const efforts = models.find((m) => m.id === editor.model)?.efforts ?? ['low', 'medium', 'high', 'xhigh', 'max']

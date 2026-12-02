@@ -17,6 +17,7 @@ import type { SettingsStore } from '../settings'
 import { authHint, claudeArgs, claudeParser, codexArgs, codexParser } from './adapters'
 import { claudeCommand, codexCommand } from './detect'
 import type { Editors } from './editors'
+import { readLimitsEvent } from './usage'
 
 export const agentRequest = z.object({
   projectId: z.string().uuid(),
@@ -149,6 +150,9 @@ export class AgentRunner {
     this.send({ type: 'editors-changed' })
     const emit = (event: AgentEvent, live = false) => {
       if (!live) this.store(sessionId, event)
+      if (event.t === 'limits') {
+        try { this.editors().recordUsage(editor.id, readLimitsEvent(event.windows), 'edit') } catch (error) { log('error', 'record limits', error) }
+      }
       this.send({ type: 'agent', projectId: project.id, sessionId, event })
     }
     emit({ t: 'user', text: req.text, time: req.time, range: req.range, attachments: req.attachments, role: req.role })
@@ -159,6 +163,8 @@ export class AgentRunner {
         this.finish(sessionId, 'failed', started, emit)
       })
       .finally(() => {
+        // Codex does not print its limits while it works; ask it once the edit is over (free).
+        if (agent === 'codex') this.editors().checkUsage(editor.id).catch(() => null)
         this.running.delete(project.id)
         release()
         this.projects.touch(project.id)

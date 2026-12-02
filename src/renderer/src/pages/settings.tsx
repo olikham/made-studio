@@ -184,7 +184,7 @@ export function SettingsPage() {
         <Switch checked={s.linkLargeMedia} onChange={(linkLargeMedia) => saveSettings({ linkLargeMedia })} label="Hard-link large media instead of copying" hint="Files over 200 MB on the same drive take no extra space, but editing the original also changes the project copy." />
       </Group>
       <Group title="Editors">
-        <p className="text-xs text-fg-3">An editor is one Claude or ChatGPT account. Add one per account; each keeps its own sign-in, so several accounts are signed in at once and can edit different projects at the same time. You choose the editor when you start an edit.</p>
+        <p className="text-xs text-fg-3">An editor is one Claude or ChatGPT account. Add one per account; each keeps its own sign-in, so several accounts are signed in at once and can edit different projects at the same time. You choose the editor when you start an edit. <button type="button" className="text-accent hover:underline" onClick={() => useApp.getState().go('editors')}>See each editor's usage limits</button>.</p>
         <EditorsManager />
         <Field label="Default editor for new videos">
           <Select label="Default editor" value={s.defaultEditor || (editors?.[0]?.id ?? MANUAL)} onChange={(defaultEditor) => saveSettings({ defaultEditor })}

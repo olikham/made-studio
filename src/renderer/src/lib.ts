@@ -16,7 +16,7 @@ export async function attempt<T>(work: () => Promise<T>, failure = 'That did not
 }
 
 export type Page =
-  | 'home' | 'projects' | 'workspace' | 'templates' | 'assets' | 'renders'
+  | 'home' | 'projects' | 'workspace' | 'templates' | 'assets' | 'renders' | 'editors'
   | 'clients' | 'opportunities' | 'outreach' | 'portfolio' | 'finances' | 'settings'
 
 export type BusinessDialog = 'payment' | 'invoice' | 'expense' | 'time' | 'client' | 'opportunity' | 'prospect'
