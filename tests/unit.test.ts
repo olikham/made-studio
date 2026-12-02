@@ -124,7 +124,7 @@ describe('agent history and models', () => {
 })
 
 describe('prompts', () => {
-  const line: Timeline = { duration: 10, tracks: [{ kind: 'graphics', clips: [{ id: '1', label: 'headline', tag: 'h1', kind: 'graphics', start: 0, end: 4, file: 'index.html', trackIndex: 0, src: null, ref: '#headline', nested: false, warnings: [] }] }] }
+  const line: Timeline = { duration: 10, tracks: [{ kind: 'graphics', clips: [{ id: '1', label: 'headline', tag: 'h1', kind: 'graphics', start: 0, end: 4, file: 'index.html', trackIndex: 0, src: null, ref: '#headline', nested: false, warnings: [], elementId: 'headline', localStart: 0, editable: true }] }] }
   const base: AgentRequest = { projectId: '00000000-0000-4000-8000-000000000000', agent: 'claude', editorId: null, model: '', effort: '', role: 'editor', text: 'Make it bigger', time: 14.25, range: null, attachments: [], resume: false }
   it('attaches the timestamp and what is on screen', () => {
     expect(composePrompt({ ...base, time: 2 }, line)).toContain('00:02.000')

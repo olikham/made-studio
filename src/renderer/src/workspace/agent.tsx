@@ -5,9 +5,10 @@ import {
   Paperclip, Pencil, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen
 } from 'lucide-react'
 import { ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId } from '@shared/types'
-import { api, attempt, cx, duration, timecode, useApp } from '../lib'
+import { ago, api, attempt, cx, duration, timecode, useApp } from '../lib'
+import { NEAR_LIMIT, peakUse, roomiestEditor, usageSummary } from '@shared/limits'
 import { Button, Dialog, IconButton, Menu, Select, Textarea } from '../ui'
-import { EditorPicker, editorStatus, MANUAL, Monogram, preferredEditor, SignInDialog } from '../editors'
+import { EditorPicker, editorStatus, MANUAL, Monogram, preferredEditor, SignInDialog, UsageBadge } from '../editors'
 import { seek, useWork } from './store'
 
 const STARTERS: { label: string; role: RoleId; text: string }[] = [
@@ -170,8 +171,11 @@ export function AgentPanel({ project }: { project: Project }) {
   const saveEditor = (patch: Partial<Pick<Editor, 'model' | 'effort'>>) => editor &&
     void attempt(() => api('editors.update', { id: editor.id, ...patch }), 'Not saved').then(() => useApp.getState().loadEditors())
   const running = sessions?.find((s) => s.status === 'running')
-  // Plan limits belong to an account, so show the ones this editor last reported.
-  const limits = useMemo(() => [...(sessions ?? [])].reverse().filter((s) => s.editorId === editorId).flatMap((s) => s.events).filter((e) => e.t === 'limits').at(0), [sessions, editorId])
+  // Plan limits belong to an account: show this editor's, and point to one with room when it is nearly out.
+  const now = Date.now()
+  const peak = editor?.signedIn ? peakUse(editor.usage, now) : null
+  const summary = editor ? usageSummary(editor.usage, now) : null
+  const roomier = peak !== null && peak >= NEAR_LIMIT && !running ? roomiestEditor(editors, editorId, now) : null
 
   // Pausing the preview is the natural way to point at a moment, so it attaches the timestamp.
   useEffect(() => useWork.subscribe((s, previous) => { if (previous.playing && !s.playing && s.time > 0.05) setUseTime(true) }), [])
@@ -225,9 +229,16 @@ export function AgentPanel({ project }: { project: Project }) {
             <Select label="Role" value={role} options={(Object.keys(ROLES) as RoleId[]).map((value) => ({ value, label: ROLES[value].label }))} onChange={(v) => { setRole(v); localStorage.setItem('role', v) }} />
           </div>
         )}
-        {limits?.t === 'limits' && (
-          <div className="tnum flex gap-3 text-2xs text-fg-3" title="Reported by Claude Code during the last run">
-            {limits.windows.map((w) => <span key={w.label}>{w.label} limit {Math.round(w.used * 100)}% used</span>)}<span className="ml-auto hidden @md:inline">as last reported</span>
+        {summary && agent !== 'manual' && (
+          <div className={cx('tnum flex items-center gap-2 text-2xs', peak !== null && peak >= NEAR_LIMIT ? 'text-warn' : 'text-fg-3')} data-testid="editor-limits">
+            <span className="truncate">Limits used: {summary}{peak !== null && peak >= 1 ? ' · limit reached' : ''}</span>
+            <span className="ml-auto hidden shrink-0 text-fg-4 @md:inline">{editor?.usage.checkedAt ? `read ${ago(editor.usage.checkedAt)}` : ''}</span>
+          </div>
+        )}
+        {roomier && (
+          <div className="flex items-center gap-2 rounded-sm border border-warn/40 bg-warn/10 px-2 py-1 text-2xs" role="status">
+            <span className="min-w-0 flex-1">{editor!.name} is nearly out. {roomier.name} has {usageSummary(roomier.usage, now) ? `more room (${usageSummary(roomier.usage, now)})` : 'room'}.</span>
+            <Button size="sm" onClick={() => pickEditor(roomier.id)}>Use {roomier.name}</Button>
           </div>
         )}
       </div>
@@ -246,9 +257,10 @@ export function AgentPanel({ project }: { project: Project }) {
                       <Monogram editor={e} />
                       <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-xs">{e.name}</span>
                         <span className={cx('block truncate text-2xs', e.signedIn ? 'text-fg-3' : 'text-warn')}>{editorStatus(e)}</span></span>
+                      <UsageBadge editor={e} />
                     </button>
                   ))}
-                  <button type="button" onClick={() => useApp.setState({ editorsDialog: true })} className="flex h-8 items-center gap-2 rounded-sm px-2.5 text-xs text-fg-3 hover:bg-hover hover:text-fg">
+                  <button type="button" onClick={() => useApp.getState().go('editors')} className="flex h-8 items-center gap-2 rounded-sm px-2.5 text-xs text-fg-3 hover:bg-hover hover:text-fg">
                     <Pencil size={13} />Add another Claude or ChatGPT account
                   </button>
                 </div>
@@ -301,7 +313,7 @@ export function AgentPanel({ project }: { project: Project }) {
               : <Button variant="primary" icon={agent === 'manual' ? Copy : ArrowUp} busy={sending} disabled={!draft.trim() || !!busy || (agent !== 'manual' && (info?.available === false || !editor?.signedIn))} onClick={send} title="Ctrl+Enter">{agent === 'manual' ? 'Prepare handoff' : 'Send'}</Button>}
           </div>
         </div>
-        <p className="mt-1 text-2xs text-fg-4">{busy === 'render' ? 'Editing is paused while this project renders.' : agent === 'manual' ? 'Nothing is sent. You paste the prompt where you choose.' : `${editor?.name ?? 'The editor'} sends your instruction and the files it reads to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'}. Ctrl+Enter to send.`}</p>
+        <p className="mt-1 truncate text-2xs text-fg-4" title={agent === 'claude' || agent === 'codex' ? `${editor?.name ?? 'The editor'} sends your instruction and the files it reads to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'}.` : undefined}>{busy === 'render' ? 'Editing is paused while this project renders.' : agent === 'manual' ? 'Nothing is sent. You paste the prompt where you choose.' : `Sent to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'} with the files it reads · Ctrl+Enter to send`}</p>
       </div>
 
       <SignInDialog editor={signing} onClose={() => setSigning(null)} />

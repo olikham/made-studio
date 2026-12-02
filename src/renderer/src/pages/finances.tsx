@@ -1,7 +1,8 @@
 /** Finances: money actually received, kept apart from unpaid invoices, booked work, costs and profit. */
 import { useEffect, useMemo, useState } from 'react'
 import NumberFlow from '@number-flow/react'
-import { ChevronLeft, ChevronRight, Clock, FileText, PoundSterling, Receipt, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, FileDown, FileText, PoundSterling, Receipt, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { EXPENSE_LABELS, addMonths, expenseIn, gbp, invoiceStates, type FinanceSummary } from '@shared/business'
 import { api, attempt, cx, duration, money, useApp } from '../lib'
 import { Button, IconButton, Page, Progress, Segmented, Spinner, Tip } from '../ui'
@@ -145,7 +146,14 @@ function Ledger({ s, month }: { s: FinanceSummary; month: string }) {
           {st.invoice.status === 'void' ? 'Void' : st.settled ? 'Paid' : st.invoice.status === 'draft' ? 'Draft' : st.overdue ? 'Overdue' : st.paid ? `${money(st.due)} left` : 'Unpaid'}
         </span>
         <span className="tnum w-24 text-right">{money(gbp(st.invoice))}</span>
-        <span className="flex w-40 justify-end gap-1">
+        <span className="flex w-48 justify-end gap-1">
+          <IconButton label={`Save invoice ${st.invoice.number} as PDF`} icon={FileDown} onClick={async () => {
+            if (!useApp.getState().settings?.paymentDetails.trim() && st.invoice.status !== 'void' && !st.settled) {
+              toast.message('Tip: add your payment details', { description: 'Settings › Business › Payment details are printed on unpaid invoices.' })
+            }
+            const path = await attempt(() => api('invoices.pdf', { id: st.invoice.id }), 'Invoice PDF not saved')
+            if (path) toast.success('Invoice saved as PDF', { description: path })
+          }} />
           {st.invoice.status === 'draft' && <Button size="sm" onClick={() => void invoices.save(st.invoice.id, { ...st.invoice, status: 'sent' })}>Mark sent</Button>}
           {st.invoice.status === 'sent' && !st.settled && <Button size="sm" icon={PoundSterling} onClick={() => openDialog('payment', { invoiceId: st.invoice.id, clientId: st.invoice.clientId, projectId: st.invoice.projectId })}>Paid</Button>}
           {st.invoice.status !== 'void' && !st.paid && <Tip label="Cancel this invoice. It stays in the list for your records."><Button size="sm" variant="ghost" onClick={() => void invoices.save(st.invoice.id, { ...st.invoice, status: 'void' })}>Void</Button></Tip>}

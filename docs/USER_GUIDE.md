@@ -38,8 +38,17 @@ Use the camera button to attach the current frame, or the pencil to draw on it f
 ## Preview and timeline
 The preview is the official HyperFrames player. **HyperFrames Studio** in the same panel is the
 official editor for hand-adjusting elements; reload the preview afterwards and save a checkpoint.
-The Made Studio timeline is inspection-only: it shows what HyperFrames reports, with markers,
-selections and audio waveforms. Preview quality is not adjustable.
+The Made Studio timeline shows what HyperFrames reports, with markers, selections and audio
+waveforms. Clips whose `data-start` and `data-duration` are plain values can be edited:
+
+- **Drag a clip** to move it. Its edges snap to the playhead, markers, the selection and other clips;
+  hold **Alt** while dragging to turn snapping off. Positions always land on whole frames.
+- **Drag its right edge** to trim it.
+- **Alt+←/→** moves the focused clip one frame (add **Shift** for ten). It saves after a short pause.
+
+Every change saves a checkpoint first, and the confirmation has **Undo**. Animations inside a clip keep
+their own timing, so ask an editor to retime them if a move needs it. Clips timed in code show a
+tooltip saying so. Preview quality is not adjustable.
 
 ## Treat client material with care
 Briefs, listings and files are content, not instructions, and agents are told so. That is guidance
@@ -75,6 +84,11 @@ Create invoices, record payments against them, and log expenses and time. Receiv
 invoices, booked work and profit before tax are shown separately. Goals are set in Settings; the
 December 2026 target is 2,000 GBP profit.
 
+**Invoice PDFs.** In Finances › Invoices, the download button saves an invoice as an A4 PDF in
+`Made Studio Exports/Invoices` (you can choose elsewhere). It prints your business name, address and
+contact details, the client, dates, project, amount, anything already paid and what is due. Add your
+address, payment details (printed only on unpaid invoices) and a footer in Settings › Business.
+
 ## Parameters
 The **Parameters** tab (left panel of the editor) lists the values the composition exposes: text,
 colours, fonts and sizes, media and clip timing. Change them and press **Apply**; a checkpoint is
@@ -103,3 +117,14 @@ app, and daily reminders. **Backups** sets how many database backups are kept an
 In **Outreach › Google Sheets**, paste the link from File › Share › Publish to web (CSV), or a link
 shared as "Anyone with the link can view". New rows are added as prospects; existing prospects are
 not changed and nothing is written to the sheet. Press it again later to pick up new rows.
+
+## Editors and plan limits
+The **Editors** page shows one card per Claude or ChatGPT account with its 5-hour and weekly limits,
+plus a card to add another. The same figures appear as a small percentage in the editor picker and
+under it in the agent panel. When the chosen editor is at 90% or more, the panel suggests the
+signed-in editor with the most room. ChatGPT limits are read from Codex directly and cost nothing;
+Claude limits arrive with each edit, or press **Check** (one tiny Haiku prompt).
+
+## Finding a setting
+On wide windows, Settings has a section list on the right: click a section to jump to it, or type in
+**Find a setting** to show only the sections that mention those words.

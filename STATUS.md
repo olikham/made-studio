@@ -93,15 +93,29 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 - Tests: `tests/usage.test.ts` (8), `node tests/e2e/editors.mjs` 5/5 (`--live` adds the Claude
   check: 6/6). No console errors.
 
+## Improvements: working
+- **Timeline editing.** Clips with plain `data-start`/`data-duration` can be dragged to move, trimmed
+  from the right edge and nudged with Alt+←/→ (Shift: ten frames). Snapping to the playhead, markers,
+  the selection and other clips (Alt turns it off); whole frames always. A checkpoint before and after
+  every change, and Undo in the confirmation. Clips timed in code say so in their tooltip.
+- **Limits where you choose.** The editor picker, the "Who edits" list and the agent panel show each
+  editor's plan limits. At 90% the panel suggests the signed-in editor with the most room. ChatGPT
+  editors now show their plan and email; their limits are read once shortly after start-up.
+- **Invoice PDFs.** Save any invoice as an A4 PDF (business address, payment details and footer from
+  Settings › Business). Printed in a hidden, script-free window in its own session.
+- **Settings** has a section list with a filter on wide windows.
+- Toasts sit bottom centre, clear of the agent composer; the composer's note is one line.
+- Tests: `tests/improvements.test.ts` (11); `node tests/e2e/improvements.mjs` (run after smoke.mjs).
+
 ## Not built
 - Writing to Google Sheets, email sending, or any automatic outreach (intentionally manual).
-- Tax calculations (profit is before tax) and invoice PDFs.
+- Tax calculations (profit is before tax).
 
 Gaps inside built areas:
 - Template media parameters are chosen in the editor's Parameters tab, not in New video (the
   footage is not imported yet at that point).
 - Changing a clip's start or length does not move the animations inside it; an editor can do that.
-- Timeline: inspection only. No preview quality control.
+- Timeline: move and trim only (no splitting, adding or deleting clips). No preview quality control.
 - HyperFrames is a pinned dependency, so there is no setting for its path.
 - No `.exe` installer. No official API integrations.
 
@@ -123,7 +137,7 @@ Gaps inside built areas:
 None.
 
 ## Tests
-- Type check: pass. Unit tests: 85/85.
+- Type check: pass. Unit tests: 96/96.
 - `node tests/e2e/phase4.mjs` against the built app: 10/10. Parameters edited in place with
   checkpoints, a bad value blocked, template parameters renamed and switched off, New video writing
   template values and `studio/BRIEF.md`, numbered frame notes in the instruction, automation and

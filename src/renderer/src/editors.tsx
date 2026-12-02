@@ -2,8 +2,9 @@
 import { useEffect, useState } from 'react'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { toast } from 'sonner'
-import { Check, ChevronDown, Copy, ExternalLink, LogIn, LogOut, Plus, Settings2, Trash2, UserRound, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Copy, ExternalLink, Gauge, LogIn, LogOut, Plus, Settings2, Trash2, UserRound, type LucideIcon } from 'lucide-react'
 import { PROVIDER_LABEL, ROLES, type Editor, type Provider, type RoleId, type SignInState } from '@shared/types'
+import { NEAR_LIMIT, peakUse, usageSummary } from '@shared/limits'
 import { api, attempt, cx, useApp } from './lib'
 import { Button, Dialog, Field, IconButton, Input, Segmented, Select, Spinner } from './ui'
 
@@ -22,6 +23,20 @@ export function Monogram({ editor, size = 20 }: { editor: Pick<Editor, 'name' | 
 }
 
 export const editorStatus = (e: Editor) => (e.signedIn ? [e.detail, e.account].filter(Boolean).join(' · ') : e.detail)
+
+/** The fuller of an editor's two limit windows as a small percentage, toned amber near the limit. */
+export function UsageBadge({ editor }: { editor: Editor }) {
+  const now = Date.now()
+  const peak = editor.signedIn ? peakUse(editor.usage, now) : null
+  if (peak === null) return null
+  const summary = usageSummary(editor.usage, now)
+  return (
+    <span title={`Plan limits used: ${summary}`} aria-label={`Plan limits used: ${summary}`}
+      className={cx('tnum shrink-0 rounded-sm px-1 font-mono text-2xs', peak >= 1 ? 'bg-bad/15 text-bad' : peak >= NEAR_LIMIT ? 'bg-warn/15 text-warn' : 'text-fg-3')}>
+      {Math.round(peak * 100)}%
+    </span>
+  )
+}
 
 export function modelsFor(provider: Provider) {
   return useApp.getState().agents.find((a) => a.id === provider)?.models ?? []
@@ -47,9 +62,10 @@ export function EditorPicker({ value, onChange, disabled }: { value: string; onC
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block truncate text-xs font-medium">{current ? current.name : 'Manual handoff'}</span>
           <span className={cx('block truncate text-2xs', current && !current.signedIn ? 'text-warn' : 'text-fg-3')}>
-            {current ? `${PROVIDER_LABEL[current.provider]} · ${editorStatus(current)}` : 'Copy a prepared prompt into any tool'}
+            {current ? (current.signedIn ? editorStatus(current) : `${PROVIDER_LABEL[current.provider]} · ${editorStatus(current)}`) : 'Copy a prepared prompt into any tool'}
           </span>
         </span>
+        {current && <UsageBadge editor={current} />}
         <ChevronDown size={13} className="shrink-0 text-fg-3" />
       </BaseMenu.Trigger>
       <BaseMenu.Portal>
@@ -70,6 +86,7 @@ export function EditorPicker({ value, onChange, disabled }: { value: string; onC
                           {editorStatus(e)}{e.working.length ? ` · editing ${e.working.length} ${e.working.length === 1 ? 'project' : 'projects'}` : ''}
                         </span>
                       </span>
+                      <UsageBadge editor={e} />
                       {e.id === value && <Check size={13} className="text-accent" />}
                     </BaseMenu.Item>
                   ))}
@@ -82,6 +99,9 @@ export function EditorPicker({ value, onChange, disabled }: { value: string; onC
             </BaseMenu.Item>
             <BaseMenu.Item onClick={() => useApp.setState({ editorsDialog: true })} className={row}>
               <Settings2 size={15} className="text-fg-3" /><span className="flex-1 text-xs">Add or manage editors</span>
+            </BaseMenu.Item>
+            <BaseMenu.Item onClick={() => useApp.getState().go('editors')} className={row}>
+              <Gauge size={15} className="text-fg-3" /><span className="flex-1 text-xs">See usage limits</span>
             </BaseMenu.Item>
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
@@ -212,7 +232,7 @@ export function EditorRow({ editor, onSignIn }: { editor: Editor; onSignIn: (e: 
           <Input aria-label="Editor name" key={editor.name} defaultValue={editor.name} maxLength={60} className="!h-6 !border-transparent !bg-transparent !px-0 font-medium hover:!border-line-strong focus:!border-accent focus:!px-1.5"
             onBlur={(e) => { const name = e.target.value.trim(); if (name && name !== editor.name) save({ name }) }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
           <p className={cx('truncate text-2xs', editor.signedIn ? 'text-fg-3' : 'text-warn')}>
-            {PROVIDER_LABEL[editor.provider]} · {editorStatus(editor)}{editor.managed ? '' : ' · this computer’s sign-in'}
+            {editor.signedIn ? editorStatus(editor) : `${PROVIDER_LABEL[editor.provider]} · ${editorStatus(editor)}`}{editor.managed ? '' : ' · this computer’s sign-in'}
             {editor.working.length > 0 && ` · editing ${editor.working.map((id) => projects.find((p) => p.id === id)?.name ?? 'a project').join(', ')}`}
           </p>
         </div>

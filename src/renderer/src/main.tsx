@@ -124,7 +124,8 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Tooltip.Provider delay={450} closeDelay={0}>
       <App />
-      <Toaster position="bottom-right" visibleToasts={3} offset={16} />
+      {/* Bottom centre keeps toasts off the agent composer, which sits bottom right in the editor. */}
+      <Toaster position="bottom-center" visibleToasts={3} offset={16} />
     </Tooltip.Provider>
   </StrictMode>
 )

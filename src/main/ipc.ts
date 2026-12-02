@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, dialog, net, shell, type BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog, net, shell } from 'electron'
 import { z } from 'zod'
 import { FORMATS, type Api, type Channel, type FormatId, type PromptPreset } from '@shared/types'
 import { AgentRunner } from './agents/runner'
@@ -12,7 +12,8 @@ import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
 import { Business } from './business'
 import { Asker, applicationPrompt, listingPrompt, mergeListing, outreachPrompt, readApplication, researchPrompt, vocabulary } from './agents/ask'
-import { RECORDS, canPublish, type RecordKind } from '@shared/business'
+import { RECORDS, canPublish, gbp, type RecordKind } from '@shared/business'
+import { invoiceFileName, invoiceHtml } from '@shared/invoice'
 import { sheetCsvUrl, sheetHostAllowed } from '@shared/sheets'
 import { Assets } from './assets'
 import { Checkpoints } from './checkpoints'
@@ -47,6 +48,10 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const agents = new AgentRunner(db, projects, assets, checkpoints, settings, locks, send, () => editors!)
   editors = new Editors(db, settings, send, () => agents.working())
   editors.seed()
+  // ChatGPT limits cost nothing to read, so fetch them once the app has settled (Claude's arrive with edits).
+  setTimeout(() => {
+    for (const row of db.all<{ id: string }>("SELECT id FROM editors WHERE provider = 'codex'")) editors!.checkUsage(row.id).catch(() => null)
+  }, 8_000).unref?.()
   const previews = new PreviewServers()
   const library = new Library()
   const studio = new Studio(db, projects, assets, checkpoints, renders)
@@ -284,6 +289,28 @@ export function createHandlers(
     'templates.update': ({ id: tid, ...patch }) => library.updateTemplate(tid, patch),
     'templates.remove': ({ id: tid }) => library.removeTemplate(tid),
     'templates.refreshParams': ({ id: tid }) => library.refreshTemplateParams(tid),
+    'timeline.edit': async ({ projectId, file, elementId, start, duration, label }) => {
+      const dir = projects.require(projectId).dir
+      const seconds = z.number().finite().min(0).max(36_000)
+      const base = `${z.string().max(400).parse(file)}|time:${z.string().max(200).parse(elementId)}`
+      const format = (n: number) => String(Math.round(n * 1000) / 1000)
+      const values: Record<string, string> = {}
+      if (start !== undefined) values[`${base}:start`] = format(seconds.parse(start))
+      if (duration !== undefined) values[`${base}:duration`] = format(seconds.min(0.01).parse(duration))
+      if (!Object.keys(values).length) throw new Error('Nothing to change.')
+      const release = locks.acquire(projectId, 'checkpoint')
+      try {
+        const known = new Set(readParams(dir).map((p) => p.key))
+        if (Object.keys(values).some((k) => !known.has(k))) throw new Error('That clip’s timing is no longer a plain value in the file. Reload the timeline.')
+        const before = await checkpoints.save(projectId, dir, `Before: ${String(label).slice(0, 100)}`)
+        const result = writeParams(dir, values)
+        if (result.changed) await checkpoints.save(projectId, dir, String(label).slice(0, 120))
+        return { before, changed: result.changed }
+      } finally {
+        release()
+        send({ type: 'project-changed', projectId })
+      }
+    },
     'params.list': ({ projectId }) => readParams(projects.require(projectId).dir),
     'params.apply': async ({ projectId, values }) => {
       const dir = projects.require(projectId).dir
@@ -386,6 +413,38 @@ export function createHandlers(
       const text = await response.text()
       if (text.length > 20e6) throw new Error('That sheet is over 20 MB.')
       return business.importProspects(text)
+    },
+    'invoices.pdf': async ({ id: iid }) => {
+      const invoice = business.get('invoices', id.parse(iid))
+      const client = invoice.clientId ? business.list('clients').find((c) => c.id === invoice.clientId) ?? null : null
+      const project = invoice.projectId ? projects.list().find((p) => p.id === invoice.projectId)?.name ?? null : null
+      // Payments may be in another currency: convert through GBP using each record's own rate.
+      const linked = business.list('payments').filter((p) => p.invoiceId === invoice.id)
+      const paid = linked.reduce((n, p) => n + (p.currency === invoice.currency ? p.amount : invoice.rate > 0 ? gbp(p) / invoice.rate : 0), 0)
+      const s = settings.get()
+      const html = invoiceHtml({
+        invoice, client, project, paid,
+        business: { name: s.businessName, email: s.businessEmail, website: s.businessWebsite, address: s.businessAddress, paymentDetails: s.paymentDetails, footer: s.invoiceFooter }
+      })
+      const folder = join(s.exportsDir, 'Invoices')
+      mkdirSync(folder, { recursive: true })
+      const result = await dialog.showSaveDialog(window()!, {
+        title: 'Save invoice as PDF', defaultPath: join(folder, invoiceFileName({ invoice, client })), filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      })
+      if (result.canceled || !result.filePath) return null
+      // A hidden, script-free window in its own session prints the page; it can load nothing from outside.
+      const printer = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, partition: 'invoice-print' } })
+      try {
+        printer.webContents.on('will-navigate', (e) => e.preventDefault())
+        printer.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_d, done) => done({ cancel: true }))
+        await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+        const pdf = await printer.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } })
+        writeFileSync(result.filePath, pdf)
+      } finally {
+        printer.destroy()
+      }
+      shell.showItemInFolder(result.filePath)
+      return result.filePath
     },
     'outreach.export': async () => {
       const result = await dialog.showSaveDialog(window()!, {

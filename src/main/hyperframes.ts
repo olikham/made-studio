@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { Finding, Timeline, TimelineClip, ValidationReport } from '@shared/types'
 import { hyperframesCli, log } from './env'
 import { childEnv, extractJson, killTree, nodeBin, run, type RunOptions } from './proc'
+import { readParams } from './parameters'
 
 export function hf(args: string[], options: RunOptions = {}) {
   return run(nodeBin(), [hyperframesCli, ...args], { timeoutMs: 240_000, ...options })
@@ -16,6 +17,7 @@ const lastLines = (text: string) => text.trim().split('\n').slice(-6).join('\n')
 interface RawRow {
   id: string; label: string | null; kind: string; trackKind: string; absStart: number; absEnd: number
   file: string; trackIndex: number; src: string | null; ref: string | null; children?: RawRow[]; warnings?: unknown[]
+  elementId?: string | null; start?: number
 }
 
 export function parseTimeline(raw: { timeline?: { duration: number; tracks: { kind: string; rows: RawRow[] }[] } }): Timeline {
@@ -38,7 +40,10 @@ export function parseTimeline(raw: { timeline?: { duration: number; tracks: { ki
             src: row.src,
             ref: row.ref,
             nested,
-            warnings: (row.warnings ?? []).map((w) => (typeof w === 'string' ? w : JSON.stringify(w)))
+            warnings: (row.warnings ?? []).map((w) => (typeof w === 'string' ? w : JSON.stringify(w))),
+            elementId: row.elementId ?? null,
+            localStart: typeof row.start === 'number' ? row.start : row.absStart,
+            editable: false
           })
           if (row.children?.length) walk(row.children, true)
         }
@@ -53,7 +58,18 @@ export async function timeline(dir: string): Promise<Timeline> {
   const result = await hf(['timeline', dir, '--json'], { timeoutMs: 60_000 })
   const data = extractJson<Parameters<typeof parseTimeline>[0]>(result.stdout)
   if (!data?.timeline) throw new Error(lastLines(result.stderr || result.stdout) || 'Could not read the timeline.')
-  return parseTimeline(data)
+  return markEditable(parseTimeline(data), new Set(readParams(dir).map((p) => p.key)))
+}
+
+/** Pure: a clip can be moved and trimmed when both of its timing attributes are rewritable parameters. */
+export function markEditable(t: Timeline, keys: Set<string>): Timeline {
+  for (const track of t.tracks) {
+    for (const clip of track.clips) {
+      const base = clip.elementId ? `${clip.file}|time:${clip.elementId}` : null
+      clip.editable = !!base && keys.has(`${base}:start`) && keys.has(`${base}:duration`)
+    }
+  }
+  return t
 }
 
 const CATEGORIES = ['lint', 'runtime', 'layout', 'motion', 'contrast', 'craft', 'audio'] as const

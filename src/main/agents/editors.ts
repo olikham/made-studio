@@ -106,9 +106,12 @@ export class Editors {
   private async toEditor(row: Row, fresh = false): Promise<Editor> {
     const status = await this.signIn(row, fresh)
     const working = [...this.working().entries()].filter(([, editorId]) => editorId === row.id).map(([projectId]) => projectId)
+    const usage = this.usage(row.id)
+    // `codex login status` names neither the plan nor the account; the limits read does.
+    const detail = status.ok && row.provider === 'codex' && usage.plan ? `ChatGPT ${usage.plan}` : status.detail
     return {
       id: row.id, provider: row.provider, name: row.name, managed: !!row.managed, model: row.model, effort: row.effort, role: row.role,
-      createdAt: row.createdAt, signedIn: status.ok, detail: status.detail, account: status.account, working, usage: this.usage(row.id)
+      createdAt: row.createdAt, signedIn: status.ok, detail, account: status.account ?? (status.ok ? usage.account : null), working, usage
     }
   }
 

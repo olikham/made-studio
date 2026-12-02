@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { AudioLines, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Pause, Play, Repeat, SkipBack, History, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Project, TimelineClip } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
+import { dragResult, timingChange } from '@shared/timeline-edit'
 import { ago, api, attempt, cx, timecode, useShortcuts } from '../lib'
 import { Button, ContextMenu, Dialog, Empty, IconButton, Segmented, Select, Spinner, Tip } from '../ui'
 import { Storyboard } from './storyboard'
@@ -25,9 +27,16 @@ function Wave({ clip }: { clip: TimelineClip }) {
   )
 }
 
-function Tracks() {
-  const { timeline, timelineError, markers, range, duration } = useWork()
+type Edge = { start: number; end: number }
+
+function Tracks({ fps }: { fps: number }) {
+  const { timeline, timelineError, markers, range, duration, projectId, busy } = useWork()
   const [zoom, setZoom] = useState(1)
+  // A clip being dragged or nudged shows where it will land until the new timeline arrives.
+  const [moving, setMoving] = useState<({ id: string } & Edge) | null>(null)
+  const dragged = useRef(false)
+  const nudge = useRef<{ clip: TimelineClip; dt: number; timer: ReturnType<typeof setTimeout> } | null>(null)
+  useEffect(() => setMoving(null), [timeline])
   const [width, setWidth] = useState(800)
   const [selected, setSelected] = useState<string | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -81,7 +90,68 @@ function Tracks() {
     element.addEventListener('pointermove', move)
     element.addEventListener('pointerup', up)
   }
-  const pick = (clip: TimelineClip) => { setSelected(clip.id); seek(clip.start) }
+  const pick = (clip: TimelineClip) => {
+    if (dragged.current) { dragged.current = false; return }
+    setSelected(clip.id); seek(clip.start)
+  }
+
+  const commit = async (clip: TimelineClip, next: Edge) => {
+    const change = timingChange(clip, next)
+    if (change.start === undefined && change.duration === undefined) return setMoving(null)
+    const label = change.start === undefined
+      ? `Trimmed ${clip.label} to ${(next.end - next.start).toFixed(2)}s`
+      : `Moved ${clip.label} to ${timecode(next.start)}`
+    const result = await attempt(() => api('timeline.edit', { projectId, file: clip.file, elementId: clip.elementId!, ...change, label }), 'Timing not changed')
+    if (!result) return setMoving(null)
+    toast.success(label, {
+      description: 'Animations inside the clip keep their own timing.',
+      action: { label: 'Undo', onClick: () => void attempt(() => api('checkpoints.restore', { projectId, sha: result.before }), 'Undo failed') }
+    })
+  }
+
+  const snapPoints = (clip: TimelineClip) => [
+    0, total, useWork.getState().time, ...markers.map((m) => m.time), ...(range ?? []),
+    ...timeline.tracks.flatMap((t) => t.clips).filter((c) => c.id !== clip.id).flatMap((c) => [c.start, c.end])
+  ]
+
+  const grab = (e: React.PointerEvent<HTMLButtonElement>, clip: TimelineClip) => {
+    if (!clip.editable || e.button !== 0 || busy) return
+    const element = e.currentTarget
+    const mode = e.clientX > element.getBoundingClientRect().right - 7 ? 'trim' : 'move'
+    const x0 = e.clientX
+    const points = snapPoints(clip)
+    let last: Edge | null = null
+    element.setPointerCapture(e.pointerId)
+    const move = (m: PointerEvent) => {
+      const dx = m.clientX - x0
+      if (!last && Math.abs(dx) < 3) return
+      // Alt turns snapping off; positions still land on whole frames.
+      last = dragResult(clip, mode, (dx / lane) * total, { points, threshold: (6 / lane) * total, fps, snap: !m.altKey })
+      setMoving({ id: clip.id, ...last })
+    }
+    const up = () => {
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', up)
+      element.removeEventListener('pointercancel', up)
+      if (last) { dragged.current = true; void commit(clip, last) }
+    }
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', up)
+    element.addEventListener('pointercancel', up)
+  }
+
+  /** Alt+Left/Right moves the focused clip a frame (Shift: ten); a pause of half a second saves it. */
+  const nudgeKey = (e: React.KeyboardEvent<HTMLButtonElement>, clip: TimelineClip) => {
+    if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !clip.editable || busy) return
+    e.preventDefault()
+    e.stopPropagation()
+    const base = nudge.current?.clip.id === clip.id ? nudge.current : null
+    if (base) clearTimeout(base.timer)
+    const dt = (base?.dt ?? 0) + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1) / fps
+    const next = dragResult(clip, 'move', dt, { points: [], threshold: 0, fps, snap: false })
+    setMoving({ id: clip.id, ...next })
+    nudge.current = { clip, dt, timer: setTimeout(() => { nudge.current = null; void commit(clip, next) }, 500) }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -120,15 +190,27 @@ function Tracks() {
                 <div className="py-0.5" style={{ width: lane }}>
                   {rows.map((row, r) => (
                     <div key={r} className="relative my-px" style={{ height: tall }}>
-                      {row.map((clip) => (
-                        <button key={clip.id} type="button" data-clip={clip.label} onClick={() => pick(clip)} onDoubleClick={() => useWork.setState({ range: [clip.start, Math.min(clip.end, total)] })}
-                          title={`${clip.label} · ${timecode(clip.start)} – ${timecode(clip.end)} · ${clip.file}${clip.warnings.length ? ` · ${clip.warnings.join(' ')}` : ''}`}
-                          className={cx('absolute top-0 h-full overflow-hidden rounded-[3px] border px-1.5 text-left text-2xs text-fg', selected === clip.id ? 'border-accent' : 'border-transparent hover:border-line-strong')}
-                          style={{ left: x(clip.start), width: Math.max(3, x(Math.min(clip.end, total) - clip.start) - 1), background: `color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 62%, var(--panel))` }}>
-                          {clip.tag === 'audio' && <Wave clip={clip} />}
-                          <span className="relative block truncate" style={{ lineHeight: `${tall - 2}px` }}>{clip.label}</span>
-                        </button>
-                      ))}
+                      {row.map((clip) => {
+                        const live = moving?.id === clip.id ? moving : null
+                        const start = live?.start ?? clip.start
+                        const end = live?.end ?? clip.end
+                        return (
+                          <button key={clip.id} type="button" data-clip={clip.label} data-editable={clip.editable || undefined}
+                            onClick={() => pick(clip)} onPointerDown={(e) => grab(e, clip)} onKeyDown={(e) => nudgeKey(e, clip)}
+                            onDoubleClick={() => useWork.setState({ range: [clip.start, Math.min(clip.end, total)] })}
+                            title={`${clip.label} · ${timecode(clip.start)} – ${timecode(clip.end)} · ${clip.file}${clip.editable ? ' · drag to move, drag the right edge to trim, Alt+←/→ to nudge' : ' · timing is set in code; ask the editor to change it'}${clip.warnings.length ? ` · ${clip.warnings.join(' ')}` : ''}`}
+                            className={cx('group absolute top-0 h-full touch-none overflow-hidden rounded-[3px] border px-1.5 text-left text-2xs text-fg',
+                              clip.editable && !busy && 'cursor-grab active:cursor-grabbing',
+                              live ? 'z-10 border-accent shadow-(--shadow)' : selected === clip.id ? 'border-accent' : 'border-transparent hover:border-line-strong')}
+                            style={{ left: x(start), width: Math.max(3, x(Math.min(end, total) - start) - 1), background: `color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 62%, var(--panel))` }}>
+                            {clip.tag === 'audio' && <Wave clip={clip} />}
+                            <span className="relative block truncate" style={{ lineHeight: `${tall - 2}px` }}>
+                              {live ? <span className="tnum font-mono">{timecode(start)} · {(end - start).toFixed(2)}s</span> : clip.label}
+                            </span>
+                            {clip.editable && !busy && <span aria-hidden className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize bg-fg/0 transition-colors duration-100 group-hover:bg-fg/35" />}
+                          </button>
+                        )
+                      })}
                     </div>
                   ))}
                 </div>
@@ -146,7 +228,7 @@ function Tracks() {
         </div>
       </div>
       <div className="flex h-7 shrink-0 items-center gap-2 border-t border-line px-3 text-2xs text-fg-3">
-        <span className="flex-1 truncate">Inspection timeline read from HyperFrames. Shift-drag the ruler to select a range; ask the agent to change timing.</span>
+        <span className="flex-1 truncate">{busy ? 'Timing is locked while the project is busy.' : 'Drag a clip to move it, drag its right edge to trim; Alt+←/→ nudges a frame. Hold Alt while dragging to skip snapping. Shift-drag the ruler to select a range.'}</span>
         <IconButton label="Zoom out" icon={ZoomOut} disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.6))} />
         <IconButton label="Zoom in" icon={ZoomIn} disabled={zoom >= 40} onClick={() => setZoom(Math.min(40, zoom * 1.6))} />
       </div>
@@ -216,7 +298,7 @@ export function Dock({ project }: { project: Project }) {
         <IconButton label="Add marker" keys={keyLabel(sc.marker)} icon={BookmarkPlus} disabled={!ready} onClick={() => void addMarker()} />
         <IconButton label="Revision history" icon={History} active={tab === 'history'} onClick={() => setTab(tab === 'history' ? 'timeline' : 'history')} />
       </div>
-      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks /> : tab === 'storyboard' ? <Storyboard project={project} /> : tab === 'qa' ? <QaPanel project={project} /> : <Revisions />}</div>
+      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks fps={project.fps} /> : tab === 'storyboard' ? <Storyboard project={project} /> : tab === 'qa' ? <QaPanel project={project} /> : <Revisions />}</div>
     </div>
   )
 }

@@ -94,6 +94,12 @@ export interface TimelineClip {
   ref: string | null
   nested: boolean
   warnings: string[]
+  /** The element's id, when it has one. */
+  elementId: string | null
+  /** Start relative to its parent composition (what `data-start` holds). */
+  localStart: number
+  /** True when its start and length are plain `data-start`/`data-duration` values Made Studio can rewrite. */
+  editable: boolean
 }
 export interface TimelineTrack { kind: string; clips: TimelineClip[] }
 export interface Timeline { duration: number; tracks: TimelineTrack[] }
@@ -388,6 +394,10 @@ export interface Settings {
   rates: Record<string, number>
   businessEmail: string
   businessWebsite: string
+  /** Printed on invoices. */
+  businessAddress: string
+  paymentDetails: string
+  invoiceFooter: string
   sheetsUrl: string
   linkLargeMedia: boolean
   /** Notify when a render finishes. */
@@ -472,6 +482,8 @@ export interface Api {
   'assets.peaks': [{ projectId: string; src: string }, number[]]
   'preview.start': [{ projectId: string }, { playerUrl: string; studioUrl: string }]
   'timeline.get': [{ projectId: string }, Timeline]
+  'invoices.pdf': [{ id: string }, string | null]
+  'timeline.edit': [{ projectId: string; file: string; elementId: string; start?: number; duration?: number; label: string }, { before: string; changed: number }]
   'validate.run': [{ projectId: string }, ValidationReport]
   'frames.capture': [{ projectId: string; time: number }, { relPath: string; url: string }]
   'frames.save': [{ projectId: string; dataUrl: string }, { relPath: string; url: string }]

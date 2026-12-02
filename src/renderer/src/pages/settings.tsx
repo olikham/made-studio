@@ -1,27 +1,30 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, CircleX, FolderOpen, RotateCcw } from 'lucide-react'
 import { FORMATS, PROVIDER_LABEL, type FormatId, type HealthCheck, type Settings } from '@shared/types'
 import { toast } from 'sonner'
 import { comboOf, keyLabel, SHORTCUTS, shortcutProblem, type ShortcutId } from '@shared/shortcuts'
 import { api, attempt, cx, useApp, useShortcuts } from '../lib'
 import { EditorsManager, MANUAL } from '../editors'
-import { Button, Field, Input, Page, Segmented, Select, Switch } from '../ui'
+import { Button, Field, Input, Page, Segmented, Select, Switch, Textarea } from '../ui'
+
+const slug = (title: string) => `settings-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
 
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="grid grid-cols-[180px_minmax(0,560px)] gap-6 border-b border-line px-6 py-5">
+  <section id={slug(title)} data-settings-section={title} className="grid scroll-mt-2 grid-cols-[180px_minmax(0,560px)] gap-6 border-b border-line px-6 py-5">
     <h2 className="font-semibold">{title}</h2>
     <div className="flex flex-col gap-3">{children}</div>
   </section>
 )
 
 /** Text and number settings save when the field loses focus. */
-function Saved({ name, label, hint, type = 'text', folder }: { name: keyof Settings; label: string; hint?: string; type?: 'text' | 'number'; folder?: boolean }) {
+function Saved({ name, label, hint, type = 'text', folder, rows }: { name: keyof Settings; label: string; hint?: string; type?: 'text' | 'number'; folder?: boolean; rows?: number }) {
   const value = String(useApp((s) => s.settings![name]))
   const save = (next: string) => { if (next !== value) void useApp.getState().saveSettings({ [name]: type === 'number' ? Number(next) : next }) }
   return (
     <Field label={label} hint={hint}>
       <span className="flex gap-2">
-        <Input key={value} type={type} defaultValue={value} onBlur={(e) => save(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        {rows ? <Textarea key={value} aria-label={label} rows={rows} defaultValue={value} onBlur={(e) => save(e.target.value)} />
+          : <Input key={value} type={type} defaultValue={value} onBlur={(e) => save(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />}
         {folder && <Button icon={FolderOpen} onClick={async () => { const dir = await api('dialog.folder', { title: label }); if (dir) save(dir) }}>Browse</Button>}
       </span>
     </Field>
@@ -157,7 +160,54 @@ function Backups() {
   )
 }
 
+/** Jump list beside the settings, with a filter that hides sections that do not mention the words typed. */
+function SettingsIndex({ root }: { root: React.RefObject<HTMLDivElement | null> }) {
+  const [sections, setSections] = useState<string[]>([])
+  const [active, setActive] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const all = [...el.querySelectorAll<HTMLElement>('[data-settings-section]')]
+    setSections(all.map((n) => n.dataset.settingsSection!))
+    const scroller = el.closest('.overflow-auto')
+    // The current section is the last one whose top has passed the top of the view.
+    const update = () => {
+      const top = (scroller?.getBoundingClientRect().top ?? 0) + 24
+      const passed = all.filter((n) => !n.hidden && n.getBoundingClientRect().top <= top)
+      setActive((passed.at(-1) ?? all.find((n) => !n.hidden))?.dataset.settingsSection ?? null)
+    }
+    update()
+    scroller?.addEventListener('scroll', update, { passive: true })
+    return () => scroller?.removeEventListener('scroll', update)
+  }, [root])
+  const [matches, setMatches] = useState<string[] | null>(null)
+  useEffect(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const hits: string[] = []
+    for (const n of root.current?.querySelectorAll<HTMLElement>('[data-settings-section]') ?? []) {
+      const text = n.textContent!.toLowerCase()
+      n.hidden = !words.every((w) => text.includes(w))
+      if (!n.hidden) hits.push(n.dataset.settingsSection!)
+    }
+    setMatches(words.length ? hits : null)
+  }, [query, root])
+  const shown = (title: string) => !matches || matches.includes(title)
+  return (
+    <nav aria-label="Settings sections" className="sticky top-0 hidden w-52 shrink-0 flex-col gap-0.5 self-start p-4 xl:flex">
+      <Input type="search" aria-label="Find a setting" placeholder="Find a setting" value={query} onChange={(e) => setQuery(e.target.value)} className="mb-2" />
+      {sections.filter(shown).map((t) => (
+        <button key={t} type="button" aria-current={active === t ? 'true' : undefined}
+          onClick={() => document.getElementById(slug(t))?.scrollIntoView({ block: 'start' })}
+          className={cx('h-7 truncate rounded-sm px-2 text-left text-xs', active === t ? 'bg-hover text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg')}>{t}</button>
+      ))}
+      {matches?.length === 0 && <p className="px-2 text-2xs text-fg-3">No setting mentions that.</p>}
+    </nav>
+  )
+}
+
 export function SettingsPage() {
+  const body = useRef<HTMLDivElement>(null)
   const { settings, agents, saveSettings } = useApp()
   const [info, setInfo] = useState<{ version: string; hyperframes: string; electron: string; dataDir: string } | null>(null)
   useEffect(() => { void api('app.info').then(setInfo) }, [])
@@ -166,6 +216,8 @@ export function SettingsPage() {
 
   return (
     <Page title="Settings">
+      <div className="flex">
+      <div ref={body} className="min-w-0 flex-1">
       <Group title="Appearance">
         <div className="flex items-center justify-between"><span>Theme</span><Segmented label="Theme" value={s.theme} onChange={(theme) => saveSettings({ theme })} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} /></div>
         <div className="flex items-center justify-between"><span>Accent colour</span><Segmented label="Accent colour" value={s.accent} onChange={(accent) => saveSettings({ accent })}
@@ -217,6 +269,9 @@ export function SettingsPage() {
         <Saved name="businessName" label="Business name" />
         <Saved name="businessEmail" label="Business email" hint="Used only in drafts you review." />
         <Saved name="businessWebsite" label="Website" hint="Editors may mention it in drafted replies. Made Studio never changes your website." />
+        <Saved name="businessAddress" label="Address" rows={3} hint="Printed at the top of invoice PDFs." />
+        <Saved name="paymentDetails" label="Payment details" rows={3} hint="How clients pay you, for example bank details or a payment link. Printed only on unpaid invoices. Stored on this computer." />
+        <Saved name="invoiceFooter" label="Invoice footer" rows={2} hint="For example payment terms. Leave empty for “Thank you for your business.”" />
         <Saved name="decemberProfitTarget" label="December 2026 profit target (£)" type="number" />
         <Saved name="monthlyProfitGoal" label="Monthly profit goal (£)" type="number" hint="For every other month. 0 means no goal." />
         <Saved name="monthlyRevenueGoal" label="Monthly revenue goal (£)" type="number" hint="Money received in a month. 0 means no goal." />
@@ -230,6 +285,9 @@ export function SettingsPage() {
       </Group>
       <Shortcuts />
       <Backups />
+      </div>
+      <SettingsIndex root={body} />
+      </div>
     </Page>
   )
 }
