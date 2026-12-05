@@ -95,7 +95,7 @@ function App() {
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main className="min-w-0 flex-1 border-t border-l border-line">
+        <main className="mr-1.5 mb-1.5 min-w-0 flex-1 overflow-hidden rounded-lg border border-line bg-panel shadow-[0_1px_2px_oklch(0_0_0/20%)]">
             <Boundary page={page}>
               <Suspense fallback={<Spinner label="Opening" />}>
               {page === 'home' && <Home />}

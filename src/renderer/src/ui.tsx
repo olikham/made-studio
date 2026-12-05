@@ -12,10 +12,10 @@ import { cx } from './lib'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-on-accent hover:brightness-110 font-medium',
-  secondary: 'bg-raised text-fg border border-line-strong hover:bg-hover',
+  primary: 'bg-accent text-on-accent hover:brightness-110 font-medium shadow-[inset_0_1px_0_oklch(1_0_0/18%)]',
+  secondary: 'bg-raised text-fg border border-line hover:bg-hover hover:border-line-strong shadow-[inset_0_1px_0_oklch(1_0_0/3%)]',
   ghost: 'text-fg-2 hover:bg-hover hover:text-fg',
-  danger: 'text-bad border border-line-strong bg-raised hover:bg-hover'
+  danger: 'text-bad border border-line bg-raised hover:bg-hover hover:border-line-strong'
 }
 
 export function Button({ variant = 'secondary', size = 'md', icon: Icon, busy, className, children, ...props }:
@@ -24,7 +24,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, busy, c
     <button
       type="button" {...props} disabled={props.disabled || busy}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm transition-[background-color,filter,transform] duration-100 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45',
+        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-[background-color,border-color,filter,transform] duration-100 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45',
         size === 'sm' ? 'h-6 px-2 text-xs' : size === 'lg' ? 'h-8 px-3.5' : 'h-7 px-2.5', variants[variant], className)}
     >
       {busy ? <LoaderCircle size={14} className="spin" /> : Icon && <Icon size={14} strokeWidth={1.75} />}
@@ -64,10 +64,10 @@ export function IconButton({ label, keys, icon: Icon, active, side, className, .
 }
 
 export const Kbd = ({ children }: { children: ReactNode }) => (
-  <kbd className="rounded-sm border border-line-strong px-1 font-sans text-2xs leading-4 text-fg-3">{children}</kbd>
+  <kbd className="rounded-sm border border-line bg-field px-1 font-sans text-2xs leading-4 text-fg-3">{children}</kbd>
 )
 
-const field = 'rounded-sm border border-line-strong bg-chrome px-2 text-fg placeholder:text-fg-4 transition-colors duration-100 hover:border-fg-4 focus:border-accent focus:outline-none disabled:opacity-45'
+const field = 'rounded-md border border-line bg-field px-2 text-fg placeholder:text-fg-4 transition-[border-color,box-shadow] duration-100 hover:border-line-strong focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-ring)] focus:outline-none disabled:opacity-45'
 /** Fields fill their container unless the caller gives a width. */
 const fill = (className?: string) => !/(^|\s)w-/.test(className ?? '') && 'w-full'
 export const Input = ({ className, ...props }: ComponentProps<'input'>) => <input {...props} className={cx(field, 'h-7', fill(className), className)} />
@@ -189,10 +189,10 @@ export function Switch({ checked, onChange, label, hint }: { checked: boolean; o
 
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; label: string; options: { value: T; label: string; icon?: LucideIcon }[] }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-sm border border-line bg-chrome p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-md border border-line bg-field p-0.5">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} aria-label={o.label}
-          className={cx('flex h-5.5 items-center gap-1.5 rounded-[3px] px-2 text-xs transition-colors duration-100', value === o.value ? 'bg-hover text-fg' : 'text-fg-3 hover:text-fg')}>
+          className={cx('flex h-5.5 items-center gap-1.5 rounded-sm px-2 text-xs transition-colors duration-100', value === o.value ? 'bg-hover text-fg shadow-[inset_0_0_0_1px_var(--line)]' : 'text-fg-3 hover:text-fg')}>
           {o.icon ? <o.icon size={13} /> : o.label}
         </button>
       ))}
@@ -234,8 +234,8 @@ export const Progress = ({ value, label }: { value: number; label: string }) => 
 export function Page({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
-      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
-        <h1 className="truncate text-sm font-semibold">{title}</h1>
+      <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-line px-5">
+        <h1 className="truncate text-lg font-semibold tracking-[-0.015em]">{title}</h1>
         <div className="flex items-center gap-2">{actions}</div>
       </header>
       <div className="min-h-0 flex-1 overflow-auto">{children}</div>

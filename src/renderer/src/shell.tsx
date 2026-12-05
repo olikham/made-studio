@@ -25,13 +25,13 @@ export function TitleBar() {
   const project = projects.find((p) => p.id === projectId)
   return (
     // Right padding leaves room for the native window controls.
-    <header className="drag flex h-10 shrink-0 items-center gap-3 pr-36 pl-3.5">
+    <header className="drag flex h-11 shrink-0 items-center gap-2.5 pr-36 pl-4">
       <Mark />
-      <span className="text-xs font-semibold tracking-[-0.005em]">Made Studio</span>
-      {page === 'workspace' && project && <span className="truncate text-xs text-fg-3">{project.client ? `${project.client} / ` : ''}{project.name}</span>}
+      <span className="text-[13px] font-semibold tracking-[-0.01em]">Made Studio</span>
+      {page === 'workspace' && project && <span className="truncate text-xs text-fg-3"><span className="mx-1.5 text-fg-4">/</span>{project.client ? `${project.client} / ` : ''}{project.name}</span>}
       <button
         type="button" onClick={() => useApp.setState({ palette: true })}
-        className="no-drag absolute left-1/2 flex h-6.5 w-[min(360px,30vw)] -translate-x-1/2 items-center gap-2 rounded-sm border border-line bg-panel px-2 text-xs text-fg-3 hover:border-line-strong hover:text-fg-2">
+        className="no-drag absolute left-1/2 flex h-7 w-[min(380px,30vw)] -translate-x-1/2 items-center gap-2 rounded-md border border-line bg-field px-2.5 text-xs text-fg-4 transition-colors duration-100 hover:border-line-strong hover:text-fg-3">
         <Search size={13} /><span className="flex-1 text-left">Search or run a command</span><Kbd>{keyLabel(sc.palette)}</Kbd>
       </button>
     </header>
@@ -101,8 +101,8 @@ export function Sidebar() {
         onClick={() => useApp.getState().go(item.page)}
         className={cx('flex h-7.5 w-full items-center gap-2.5 rounded-md px-2 transition-colors duration-100 disabled:opacity-35',
           collapsed ? 'justify-center' : indent && 'pl-3',
-          current ? 'bg-hover font-medium text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg')}>
-        <item.icon size={15} strokeWidth={1.75} className={current ? 'text-accent' : 'text-fg-3'} />
+          current ? 'bg-raised font-medium text-fg shadow-[inset_0_0_0_1px_var(--line)]' : 'text-fg-2 hover:bg-raised/70 hover:text-fg')}>
+        <item.icon size={15} strokeWidth={current ? 2 : 1.75} className={current ? 'text-accent' : 'text-fg-3'} />
         {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
         {item.page === 'renders' && active > 0 && (collapsed
           ? <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-accent" />
@@ -117,27 +117,30 @@ export function Sidebar() {
   }
   const heading = (title: string) => collapsed
     ? <li key={title} aria-hidden className="mx-2 my-2 h-px bg-line" />
-    : <li key={title} className="label px-2 pt-4 pb-1">{title}</li>
+    : <li key={title} className="px-2 pt-5 pb-1.5 text-2xs font-medium text-fg-4">{title}</li>
 
   return (
-    <nav aria-label="Main" className={cx('flex shrink-0 flex-col overflow-auto px-2 pt-1 pb-2', collapsed ? 'w-12' : 'w-52')}>
+    <nav aria-label="Main" className={cx('flex shrink-0 flex-col overflow-auto px-2 pt-1 pb-2', collapsed ? 'w-12' : 'w-56')}>
       <button type="button" onClick={() => useApp.setState({ newProject: true })} aria-label="New video"
-        className="mb-2 flex h-8 items-center justify-center gap-1.5 rounded-md bg-accent font-medium text-on-accent transition-[filter,transform] duration-100 hover:brightness-110 active:scale-[0.97]">
-        <Plus size={15} />{!collapsed && 'New video'}
+        className={cx('mb-3 flex h-8 items-center gap-2 rounded-md border border-line bg-raised font-medium text-fg shadow-[inset_0_1px_0_oklch(1_0_0/4%)] transition-[background-color,border-color,transform] duration-100 hover:border-line-strong hover:bg-hover active:scale-[0.98]',
+          collapsed ? 'justify-center' : 'px-2')}>
+        <span className="flex size-4.5 items-center justify-center rounded-sm bg-accent text-on-accent"><Plus size={13} strokeWidth={2.25} /></span>
+        {!collapsed && <><span className="flex-1 text-left">New video</span><Kbd>{keyLabel(sc.newProject)}</Kbd></>}
       </button>
       <ul className="flex flex-col gap-px">
         {GROUPS.map((g) => [g.title && heading(g.title), ...g.items.map((i) => row(i))])}
-        {collapsed ? <li aria-hidden className="mx-2 my-2 h-px bg-line" /> : <li className="h-3" aria-hidden />}
-        <li>
+        {collapsed && <li aria-hidden className="mx-2 my-2 h-px bg-line" />}
+        <li className={collapsed ? '' : 'pt-3'}>
           <button type="button" aria-expanded={showBusiness} onClick={() => { localStorage.setItem('business-open', businessOpen ? '0' : '1'); setBusinessOpen(!businessOpen) }}
             aria-label="Business" disabled={onBusiness}
-            className={cx('flex h-7.5 w-full items-center gap-2.5 rounded-md px-2 text-fg-2 transition-colors duration-100 hover:bg-hover hover:text-fg disabled:hover:bg-transparent', collapsed && 'justify-center')}>
+            className={cx('group flex w-full items-center gap-1 rounded-md transition-colors duration-100 disabled:hover:bg-transparent',
+              collapsed ? 'h-7.5 justify-center hover:bg-raised/70' : 'h-6 px-2 text-2xs font-medium text-fg-4 hover:text-fg-2')}>
             {collapsed
               ? <Briefcase size={15} strokeWidth={1.75} className="text-fg-3" />
-              : <><ChevronRight size={13} className={cx('text-fg-4 transition-transform duration-150 ease-out-strong', showBusiness && 'rotate-90')} /><span className="flex-1 text-left">Business</span></>}
+              : <><span className="text-left">Business</span><ChevronRight size={12} className={cx('opacity-70 transition-[transform,opacity] duration-150 ease-out-strong group-hover:opacity-100', showBusiness && 'rotate-90')} /></>}
           </button>
         </li>
-        {showBusiness && BUSINESS.map((i) => row(i, true))}
+        {showBusiness && BUSINESS.map((i) => row(i))}
       </ul>
       <div className="flex-1" />
       <ul>{row({ page: 'settings', label: 'Settings', icon: Settings })}</ul>

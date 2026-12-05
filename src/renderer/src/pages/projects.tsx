@@ -46,7 +46,7 @@ export function Projects() {
   const card = (p: Project, compact = false) => (
     <ContextMenu key={p.id} items={menu(p)}>
       <div {...open(p)} draggable={compact} onDragStart={(e) => e.dataTransfer.setData('text/project', p.id)}
-        className="group rounded-md border border-line bg-raised p-3 hover:border-line-strong">
+        className="group rounded-lg border border-line bg-raised/45 p-3 transition-colors duration-100 hover:border-line-strong">
         {!compact && (
           <div className="mb-3 flex h-28 items-center justify-center rounded-sm bg-stage">
             <div className="flex items-center justify-center rounded-[2px] border border-line-strong text-2xs text-fg-3" style={{ aspectRatio: `${p.width}/${p.height}`, ...(p.width >= p.height ? { width: '62%' } : { height: '86%' }) }}>{p.width}×{p.height}</div>

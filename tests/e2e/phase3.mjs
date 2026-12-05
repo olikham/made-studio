@@ -128,7 +128,7 @@ try {
     await page.locator('[data-row="project"]').first().waitFor()
     await s.shot('p3-03-finances-projects')
     await nav('Home')
-    await page.getByRole('heading', { name: 'Home', level: 1 }).waitFor()
+    await page.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/, level: 1 }).waitFor()
     await page.waitForTimeout(1200)
     await s.shot('p3-04-home')
   })

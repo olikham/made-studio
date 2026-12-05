@@ -12,7 +12,7 @@ import { ListRow, MasterDetail, SaveState, Section, TextField, useAutosave, useR
 function ExampleCard({ example, onChange, onRemove }: { example: StyleExample; onChange: (patch: Partial<StyleExample>) => void; onRemove: () => void }) {
   const label = example.name || example.link || 'Example'
   return (
-    <li className="flex flex-col overflow-hidden rounded-md border border-line bg-panel" data-testid="style-example">
+    <li className="flex flex-col overflow-hidden rounded-lg border border-line bg-raised/45 transition-colors duration-100 hover:border-line-strong" data-testid="style-example">
       <div className="relative flex h-44 items-center justify-center overflow-hidden bg-stage">
         {example.kind === 'video' && example.url ? (
           <video src={example.url} muted loop playsInline preload="metadata" aria-label={`Example video ${label}`} className="absolute inset-0 size-full object-contain"
@@ -30,7 +30,7 @@ function ExampleCard({ example, onChange, onRemove }: { example: StyleExample; o
         <IconButton label={`Remove ${label}`} icon={Trash2} onClick={onRemove} className="absolute top-1.5 right-1.5 bg-panel/80" />
       </div>
       <div className="flex flex-col gap-1.5 p-2">
-        <Input aria-label="Example name" className="!h-6 font-medium" value={example.name} placeholder="Name" onChange={(e) => onChange({ name: e.target.value })} />
+        <Input aria-label="Example name" className="!h-6 border-transparent bg-transparent px-1 font-medium hover:border-line" value={example.name} placeholder="Name" onChange={(e) => onChange({ name: e.target.value })} />
         <Textarea aria-label={`What to take from ${label}`} rows={2} value={example.note} placeholder="What to take from it: the hook, caption look, transitions"
           onChange={(e) => onChange({ note: e.target.value })} />
       </div>
@@ -62,10 +62,10 @@ function StyleDetail({ style, save, put, remove }: { style: Style; save: (id: st
 
   return (
     <div data-testid="style-detail">
-      <header className="flex items-center gap-3 border-b border-line px-5 py-3">
+      <header className="flex items-center gap-3 border-b border-line px-5 py-4">
         <div className="min-w-0 flex-1">
           <Input aria-label="Style name" value={draft.name} onChange={(e) => change({ name: e.target.value })}
-            className="!h-8 border-transparent bg-transparent px-1 text-lg font-semibold tracking-[-0.01em] hover:border-line" />
+            className="!h-9 border-transparent bg-transparent px-1 text-xl font-semibold tracking-[-0.015em] hover:border-line" />
         </div>
         <SaveState state={state} />
         <Button icon={Clapperboard} onClick={() => useApp.setState({ styleChoice: style.id, newProject: true })}>New video in this style</Button>
@@ -82,7 +82,7 @@ function StyleDetail({ style, save, put, remove }: { style: Style; save: (id: st
             {draft.examples.map((e) => <ExampleCard key={e.id} example={e} onChange={(patch) => setExample(e.id, patch)} onRemove={() => void removeExample(e)} />)}
           </ul>
         ) : (
-          <div className="rounded-md border border-dashed border-line-strong px-4 py-8 text-center">
+          <div className="rounded-lg border border-dashed border-line-strong px-4 py-10 text-center">
             <p className="text-fg-2">Add edits you love: your own best work, ads, reels or clips in this style.</p>
             <p className="mt-1 text-xs text-fg-3">Files are copied into Made Studio. A note on each says what to take from it, so editors copy the right thing.</p>
           </div>

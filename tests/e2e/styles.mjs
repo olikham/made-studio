@@ -94,7 +94,7 @@ try {
   })
   await check('Home shows projects, styles and editors, not money', async () => {
     await main.getByRole('button', { name: 'Home', exact: true }).click()
-    await page.getByRole('heading', { name: 'Home', level: 1 }).waitFor()
+    await page.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/, level: 1 }).waitFor()
     for (const name of ['Needs you', 'Active projects', 'Styles', 'Editors']) await page.getByRole('heading', { name: new RegExp(`^${name}`), level: 2 }).waitFor()
     if (await page.getByText('Profit before tax').count()) throw new Error('money still on Home')
     await page.getByRole('button', { name: /Kinetic SaaS ad/ }).click()

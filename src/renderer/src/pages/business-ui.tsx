@@ -93,7 +93,7 @@ export function MasterDetail({ list, detail, width = 380 }: { list: ReactNode; d
 export function ListRow({ selected, onClick, title, meta, aside, testId }: { selected: boolean; onClick: () => void; title: ReactNode; meta?: ReactNode; aside?: ReactNode; testId?: string }) {
   return (
     <button type="button" onClick={onClick} aria-current={selected || undefined} data-testid={testId}
-      className={cx('flex w-full items-center gap-3 border-b border-line px-4 py-2 text-left', selected ? 'bg-hover' : 'hover:bg-hover')}>
+      className={cx('flex w-full items-center gap-3 border-b border-line px-4 py-2.5 text-left transition-colors duration-100', selected ? 'bg-hover shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-hover/60')}>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{title}</span>
         {meta && <span className="block truncate text-2xs text-fg-3">{meta}</span>}
@@ -104,8 +104,8 @@ export function ListRow({ selected, onClick, title, meta, aside, testId }: { sel
 }
 
 export const Section = ({ title, action, children, className }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) => (
-  <section className={cx('border-b border-line px-5 py-4', className)}>
-    <div className="mb-3 flex items-center justify-between gap-2"><h3 className="label">{title}</h3>{action}</div>
+  <section className={cx('border-b border-line px-6 py-5', className)}>
+    <div className="mb-3.5 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold tracking-[-0.005em] text-fg">{title}</h3>{action}</div>
     {children}
   </section>
 )
