@@ -6,7 +6,8 @@ import '@hyperframes/player'
 import './styles.css'
 import { api, attempt, shortcutFor, useApp } from './lib'
 import { Button, Spinner } from './ui'
-import { CommandMenu, Sidebar, TitleBar } from './shell'
+import { CommandMenu, Explorer, LinkedPanel, Ribbon, StatusBar, TabBar, TitleBar, toggleExplorer, toggleLinked, useExplorerShown } from './shell'
+import { GraphView } from './graph'
 import { Home } from './pages/home'
 import { Projects } from './pages/projects'
 import { NewProject } from './pages/new-project'
@@ -44,7 +45,8 @@ class Boundary extends Component<{ children: ReactNode; page: string }, { error:
 }
 
 function App() {
-  const { page, projectId, settings } = useApp()
+  const { page, projectId, settings, linkedOpen } = useApp()
+  const explorer = useExplorerShown()
 
   useEffect(() => {
     const app = useApp.getState()
@@ -76,7 +78,10 @@ function App() {
       e.preventDefault()
       if (id === 'palette') useApp.setState({ palette: !state.palette })
       else if (id === 'newProject') useApp.setState({ newProject: true })
-      else if (id === 'toggleNav') { localStorage.setItem('nav-collapsed', state.navCollapsed ? '0' : '1'); useApp.setState({ navCollapsed: !state.navCollapsed }) }
+      else if (id === 'toggleNav') toggleExplorer()
+      else if (id === 'toggleLinked') toggleLinked()
+      else if (id === 'graph') state.go('graph')
+      else if (id === 'newTab') state.go('home', undefined, { newTab: true })
       else if (id === 'settings') state.go('settings')
       else if (id === 'home') state.go('home')
       else if (id === 'projects') state.go('projects')
@@ -91,27 +96,34 @@ function App() {
     <div className="flex h-full flex-col">
       <TitleBar />
       <div className="flex min-h-0 flex-1">
-        <Sidebar />
-        <main className="min-w-0 flex-1 border-t border-l border-line">
-          <Boundary page={page}>
-            <Suspense fallback={<Spinner label="Opening" />}>
-            {page === 'home' && <Home />}
-            {page === 'projects' && <Projects />}
-            {page === 'workspace' && (projectId ? <Workspace key={projectId} projectId={projectId} /> : <Projects />)}
-            {page === 'assets' && <AssetsPage />}
-            {page === 'renders' && <Renders />}
-            {page === 'settings' && <SettingsPage />}
-            {page === 'templates' && <Templates />}
-            {page === 'clients' && <Clients />}
-            {page === 'opportunities' && <Opportunities />}
-            {page === 'outreach' && <Outreach />}
-            {page === 'portfolio' && <Portfolio />}
-            {page === 'finances' && <Finances />}
-            {page === 'editors' && <EditorsPage />}
-            </Suspense>
-          </Boundary>
-        </main>
+        <Ribbon />
+        {explorer && <Explorer />}
+        <div className="flex min-w-0 flex-1 flex-col border-t border-l border-line">
+          <TabBar />
+          <main className="min-h-0 flex-1">
+            <Boundary page={page}>
+              <Suspense fallback={<Spinner label="Opening" />}>
+              {page === 'home' && <Home />}
+              {page === 'graph' && <GraphView />}
+              {page === 'projects' && <Projects />}
+              {page === 'workspace' && (projectId ? <Workspace key={projectId} projectId={projectId} /> : <Projects />)}
+              {page === 'assets' && <AssetsPage />}
+              {page === 'renders' && <Renders />}
+              {page === 'settings' && <SettingsPage />}
+              {page === 'templates' && <Templates />}
+              {page === 'clients' && <Clients />}
+              {page === 'opportunities' && <Opportunities />}
+              {page === 'outreach' && <Outreach />}
+              {page === 'portfolio' && <Portfolio />}
+              {page === 'finances' && <Finances />}
+              {page === 'editors' && <EditorsPage />}
+              </Suspense>
+            </Boundary>
+          </main>
+        </div>
+        {linkedOpen && page !== 'workspace' && <LinkedPanel />}
       </div>
+      <StatusBar />
       <CommandMenu />
       <NewProject />
       <EditorsDialog />

@@ -29,6 +29,16 @@
   /* Two-series chart colours, validated for colour-blind separation against the panel. */
   --chart-1: #4f8fdc;
   --chart-2: #c77630;
+  /* Graph view: deep space behind glowing nodes, one hue per kind, told apart by lightness as well. */
+  --space: oklch(0.115 0.008 268);
+  --graph-line: oklch(0.8 0.02 264 / 16%);
+  --node-client: oklch(0.83 0.12 200);
+  --node-brand: oklch(0.8 0.14 150);
+  --node-project: oklch(0.95 0.02 90);
+  --node-asset: oklch(0.68 0.09 275);
+  --node-tag: oklch(0.76 0.13 340);
+  --node-editor: oklch(0.72 0.12 245);
+  --node-invoice: oklch(0.8 0.13 65);
 }
 :root[data-theme='light'] {
   color-scheme: light;
@@ -55,6 +65,15 @@
   --track-other: oklch(0.84 0.008 264);
   --chart-1: #2f6fc0;
   --chart-2: #c46a1e;
+  --space: oklch(0.965 0.003 264);
+  --graph-line: oklch(0.3 0.01 264 / 18%);
+  --node-client: oklch(0.55 0.11 210);
+  --node-brand: oklch(0.55 0.13 150);
+  --node-project: oklch(0.3 0.01 264);
+  --node-asset: oklch(0.6 0.08 275);
+  --node-tag: oklch(0.55 0.15 340);
+  --node-editor: oklch(0.5 0.13 250);
+  --node-invoice: oklch(0.6 0.13 60);
 }
 :root[data-accent='amber'] { --hue: 68; --chroma: 0.135; }
 :root[data-accent='azure'] { --hue: 238; --chroma: 0.12; }
