@@ -17,10 +17,8 @@ export async function attempt<T>(work: () => Promise<T>, failure = 'That did not
 
 export type Page =
   | 'home' | 'graph' | 'projects' | 'workspace' | 'templates' | 'assets' | 'renders' | 'editors'
-  | 'clients' | 'opportunities' | 'outreach' | 'portfolio' | 'finances' | 'settings'
+  | 'clients' | 'opportunities' | 'outreach' | 'portfolio' | 'finances' | 'settings' | 'styles'
 
-/** One open tab: a page, and for the editor the project it shows. */
-export interface Tab { id: string; page: Page; projectId: string | null }
 /** Something in the studio graph: a client, project, asset and so on. */
 export interface Ref { kind: string; id: string }
 
@@ -41,20 +39,16 @@ interface AppState {
   templateChoice: string | null
   /** Client preselected when the New video dialog opens. */
   clientChoice: string | null
+  /** Style preselected when the New video dialog opens. */
+  styleChoice: string | null
   /** A quick-add dialog for business records, with optional preset fields. */
   businessDialog: { kind: BusinessDialog; preset?: Record<string, unknown> } | null
   /** A record to select when its page opens. */
   focus: string | null
   navCollapsed: boolean
-  tabs: Tab[]
-  activeTab: string
-  /** The item the linked panel describes and the graph highlights. */
+  /** The item the graph highlights and describes. */
   selected: Ref | null
-  linkedOpen: boolean
-  /** Open a page in the current tab (or the tab already showing it), or in a new tab. */
-  go(page: Page, projectId?: string, options?: { newTab?: boolean }): void
-  activate(tabId: string): void
-  closeTab(tabId: string): void
+  go(page: Page, projectId?: string): void
   select(ref: Ref | null): void
   loadProjects(): Promise<void>
   loadRenders(): Promise<void>
@@ -65,26 +59,9 @@ interface AppState {
 }
 
 const lastProject = () => localStorage.getItem('last-project')
-const tabId = () => Math.random().toString(36).slice(2, 10)
-const PAGES = new Set<Page>(['home', 'graph', 'projects', 'workspace', 'templates', 'assets', 'renders', 'editors', 'clients', 'opportunities', 'outreach', 'portfolio', 'finances', 'settings'])
-
-function savedTabs(): { tabs: Tab[]; activeTab: string } {
-  try {
-    const saved = JSON.parse(localStorage.getItem('tabs') ?? 'null') as { tabs: Tab[]; activeTab: string } | null
-    const tabs = (saved?.tabs ?? []).filter((t) => PAGES.has(t.page) && typeof t.id === 'string')
-    if (tabs.length) return { tabs, activeTab: tabs.some((t) => t.id === saved!.activeTab) ? saved!.activeTab : tabs[0].id }
-  } catch { /* fall through to the default tabs */ }
-  const home = { id: tabId(), page: 'home' as Page, projectId: null }
-  return { tabs: [home, { id: tabId(), page: 'graph', projectId: null }], activeTab: home.id }
-}
-const startTabs = savedTabs()
-const startTab = startTabs.tabs.find((t) => t.id === startTabs.activeTab)!
-const persistTabs = (tabs: Tab[], activeTab: string) => localStorage.setItem('tabs', JSON.stringify({ tabs, activeTab }))
-const sameTab = (t: Tab, page: Page, projectId: string | null) => t.page === page && (page !== 'workspace' || t.projectId === projectId)
-
 export const useApp = create<AppState>((set, get) => ({
-  page: startTab.page,
-  projectId: startTab.projectId ?? lastProject(),
+  page: 'home',
+  projectId: lastProject(),
   settings: null,
   projects: [],
   renders: [],
@@ -95,51 +72,14 @@ export const useApp = create<AppState>((set, get) => ({
   editorsDialog: false,
   templateChoice: null,
   clientChoice: null,
+  styleChoice: null,
   businessDialog: null,
   focus: null,
   navCollapsed: localStorage.getItem('nav-collapsed') === '1',
-  tabs: startTabs.tabs,
-  activeTab: startTabs.activeTab,
   selected: null,
-  linkedOpen: localStorage.getItem('linked-open') !== '0',
-  go(page, projectId, options) {
+  go(page, projectId) {
     if (projectId) localStorage.setItem('last-project', projectId)
-    const state = get()
-    const project = page === 'workspace' ? projectId ?? state.projectId : null
-    let tabs = state.tabs
-    let active = tabs.find((t) => sameTab(t, page, project))?.id
-    if (options?.newTab || !active) {
-      if (options?.newTab || !tabs.length) {
-        const tab = { id: tabId(), page, projectId: project }
-        tabs = [...tabs, tab]
-        active = tab.id
-      } else {
-        active = state.activeTab
-        tabs = tabs.map((t) => (t.id === active ? { ...t, page, projectId: project } : t))
-      }
-    }
-    persistTabs(tabs, active)
-    set({ page, palette: false, tabs, activeTab: active, ...(projectId ? { projectId } : project ? { projectId: project } : {}) })
-  },
-  activate(id) {
-    const tab = get().tabs.find((t) => t.id === id)
-    if (!tab) return
-    persistTabs(get().tabs, id)
-    set({ activeTab: id, page: tab.page, ...(tab.projectId ? { projectId: tab.projectId } : {}) })
-  },
-  closeTab(id) {
-    const { tabs, activeTab } = get()
-    const index = tabs.findIndex((t) => t.id === id)
-    if (index < 0) return
-    const rest = tabs.filter((t) => t.id !== id)
-    if (!rest.length) {
-      const home = { id: tabId(), page: 'home' as Page, projectId: null }
-      persistTabs([home], home.id)
-      return set({ tabs: [home], activeTab: home.id, page: 'home' })
-    }
-    set({ tabs: rest })
-    if (id === activeTab) get().activate(rest[Math.min(index, rest.length - 1)].id)
-    else persistTabs(rest, activeTab)
+    set({ page, palette: false, ...(projectId ? { projectId } : {}) })
   },
   select(ref) { set({ selected: ref }) },
   async loadProjects() { await attempt(async () => set({ projects: await api('projects.list') }), 'Could not load projects') },

@@ -6,7 +6,7 @@ import '@hyperframes/player'
 import './styles.css'
 import { api, attempt, shortcutFor, useApp } from './lib'
 import { Button, Spinner } from './ui'
-import { CommandMenu, Explorer, LinkedPanel, Ribbon, StatusBar, TabBar, TitleBar, toggleExplorer, toggleLinked, useExplorerShown } from './shell'
+import { CommandMenu, Sidebar, TitleBar, toggleSidebar } from './shell'
 import { GraphView } from './graph'
 import { Home } from './pages/home'
 import { Projects } from './pages/projects'
@@ -27,6 +27,7 @@ const Outreach = lazyPage(() => import('./pages/outreach'), 'Outreach')
 const Portfolio = lazyPage(() => import('./pages/portfolio'), 'Portfolio')
 const Finances = lazyPage(() => import('./pages/finances'), 'Finances')
 const EditorsPage = lazyPage(() => import('./pages/editors'), 'EditorsPage')
+const Styles = lazyPage(() => import('./pages/styles'), 'Styles')
 
 class Boundary extends Component<{ children: ReactNode; page: string }, { error: Error | null }> {
   state = { error: null as Error | null }
@@ -45,8 +46,7 @@ class Boundary extends Component<{ children: ReactNode; page: string }, { error:
 }
 
 function App() {
-  const { page, projectId, settings, linkedOpen } = useApp()
-  const explorer = useExplorerShown()
+  const { page, projectId, settings } = useApp()
 
   useEffect(() => {
     const app = useApp.getState()
@@ -78,10 +78,8 @@ function App() {
       e.preventDefault()
       if (id === 'palette') useApp.setState({ palette: !state.palette })
       else if (id === 'newProject') useApp.setState({ newProject: true })
-      else if (id === 'toggleNav') toggleExplorer()
-      else if (id === 'toggleLinked') toggleLinked()
+      else if (id === 'toggleNav') toggleSidebar()
       else if (id === 'graph') state.go('graph')
-      else if (id === 'newTab') state.go('home', undefined, { newTab: true })
       else if (id === 'settings') state.go('settings')
       else if (id === 'home') state.go('home')
       else if (id === 'projects') state.go('projects')
@@ -96,11 +94,8 @@ function App() {
     <div className="flex h-full flex-col">
       <TitleBar />
       <div className="flex min-h-0 flex-1">
-        <Ribbon />
-        {explorer && <Explorer />}
-        <div className="flex min-w-0 flex-1 flex-col border-t border-l border-line">
-          <TabBar />
-          <main className="min-h-0 flex-1">
+        <Sidebar />
+        <main className="min-w-0 flex-1 border-t border-l border-line">
             <Boundary page={page}>
               <Suspense fallback={<Spinner label="Opening" />}>
               {page === 'home' && <Home />}
@@ -117,13 +112,11 @@ function App() {
               {page === 'portfolio' && <Portfolio />}
               {page === 'finances' && <Finances />}
               {page === 'editors' && <EditorsPage />}
+              {page === 'styles' && <Styles />}
               </Suspense>
             </Boundary>
-          </main>
-        </div>
-        {linkedOpen && page !== 'workspace' && <LinkedPanel />}
+        </main>
       </div>
-      <StatusBar />
       <CommandMenu />
       <NewProject />
       <EditorsDialog />

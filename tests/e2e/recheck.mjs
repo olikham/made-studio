@@ -9,7 +9,13 @@ const results = []
 const s = await launch('accept')
 const { page } = s
 const button = (name) => page.getByRole('button', { name, exact: true })
-const nav = (name) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
+/** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
+const nav = async (name) => {
+  const main = page.getByRole('navigation', { name: 'Main' })
+  const item = main.getByRole('button', { name, exact: true })
+  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
+  await item.click()
+}
 const radio = (name) => page.getByRole('radio', { name, exact: true }).click()
 const until = async (check, what, timeout = 600_000) => { const end = Date.now() + timeout; while (Date.now() < end) { const v = await check(); if (v) return v; await new Promise((r) => setTimeout(r, 500)) } throw new Error(`Timed out: ${what}`) }
 const sessions = () => s.call('agent.history', { projectId })

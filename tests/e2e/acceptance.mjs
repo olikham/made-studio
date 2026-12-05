@@ -53,7 +53,13 @@ const compositionHash = (dir) => {
   return hash.digest('hex').slice(0, 16)
 }
 const button = (name, exact = true) => s.page.getByRole('button', { name, exact })
-const nav = (name) => s.page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
+/** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
+const nav = async (name) => {
+  const main = s.page.getByRole('navigation', { name: 'Main' })
+  const item = main.getByRole('button', { name, exact: true })
+  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
+  await item.click()
+}
 const playable = () => s.page.locator('button[aria-label="Play"]:not([disabled])').waitFor({ timeout: 120_000 })
 const sessions = (id) => s.call('agent.history', { projectId: id })
 async function finished(id, count, timeout = 900_000) {

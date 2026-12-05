@@ -1,13 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import NumberFlow from '@number-flow/react'
-import { Bell, Clapperboard, Plus, Upload, Film, UserPlus, Radar, PoundSterling, type LucideIcon } from 'lucide-react'
-import { OPPORTUNITY_LABELS, gbp, type FinanceSummary, type Reminder } from '@shared/business'
-import type { DashboardData, Project, Template } from '@shared/types'
-import { ago, api, attempt, cx, daysUntil, deadlineText, duration, money, useApp, type Page as PageId } from '../lib'
+import { Bell, Bot, Clapperboard, Palette, Plus, Upload } from 'lucide-react'
+import type { Reminder } from '@shared/business'
+import type { Project } from '@shared/types'
+import { ago, api, attempt, cx, daysUntil, deadlineText, useApp, type Page as PageId } from '../lib'
 import { Button, Empty, Page, Progress, Status } from '../ui'
 import { importFootage } from './actions'
-import { monthLabel, shortDate, thisMonth, useRecords } from './business-ui'
-import { openDialog } from './money'
+import { shortDate, useRecords } from './business-ui'
+import { Meter, useNow } from './editors'
 
 const Section = ({ title, count, action, children }: { title: string; count?: number; action?: ReactNode; children: ReactNode }) => (
   <section className="min-w-0">
@@ -55,24 +54,17 @@ function ReminderRow({ r }: { r: Reminder }) {
 }
 
 export function Home() {
-  const { projects, renders, settings } = useApp()
-  const [sessions, setSessions] = useState<DashboardData['sessions']>([])
-  const [finance, setFinance] = useState<FinanceSummary | null>(null)
-  const [reminders, setReminders] = useState<Reminder[]>([])
-  const [templates, setTemplates] = useState<Template[]>([])
+  const { projects, renders, editors } = useApp()
+  const styles = useRecords('styles').items
   const payments = useRecords('payments').items ?? []
-  const clients = useRecords('clients').items ?? []
+  const invoices = useRecords('invoices').items ?? []
   const opportunities = useRecords('opportunities').items ?? []
-  const month = thisMonth()
+  const [reminders, setReminders] = useState<Reminder[]>([])
+  const now = useNow()
+  // Deadlines, unpaid invoices and follow-ups follow any record saved anywhere in the app.
   useEffect(() => {
-    void attempt(async () => setSessions((await api('dashboard.get')).sessions), 'Could not load recent activity')
-    void api('templates.list').then(setTemplates, () => setTemplates([]))
-  }, [])
-  // Money and reminders follow any record saved anywhere in the app.
-  useEffect(() => {
-    void attempt(() => api('business.finance', { month }), 'Could not total the figures').then((x) => x && setFinance(x))
     void attempt(() => api('business.reminders', { days: 7 })).then((x) => x && setReminders(x))
-  }, [payments.length, opportunities.length, projects, settings])
+  }, [payments.length, invoices.length, opportunities.length, projects])
 
   const active = projects.filter((p) => !['delivered', 'archived'].includes(p.status))
   const attention = active
@@ -84,103 +76,81 @@ export function Home() {
     })
     .filter((x) => !!x).sort((a, b) => a.order - b.order)
   const last = projects.find((p) => p.status !== 'archived')
-  const goal = finance?.goal.profit ?? 0
-  const fresh = opportunities.filter((o) => o.status === 'new').slice(0, 5)
-
-  const quick: { label: string; icon: LucideIcon; run?: () => void; primary?: boolean }[] = [
-    { label: 'Create a video', icon: Plus, run: () => useApp.setState({ newProject: true }), primary: true },
-    { label: 'Continue last project', icon: Clapperboard, run: last && (() => useApp.getState().go('workspace', last.id)) },
-    { label: 'Import footage', icon: Upload, run: last && (() => void importFootage(last.id)) },
-    { label: 'Start render', icon: Film, run: last && (() => { useApp.getState().go('workspace', last.id); setTimeout(() => window.dispatchEvent(new Event('studio:render')), 50) }) },
-    { label: 'Create client', icon: UserPlus, run: () => openDialog('client') },
-    { label: 'Add opportunity', icon: Radar, run: () => openDialog('opportunity') },
-    { label: 'Record payment', icon: PoundSterling, run: () => openDialog('payment') }
-  ]
-  const tile = (label: string, value: number, hint: ReactNode, money_ = false, tone?: string) => (
-    <div key={label} className="border-r border-line px-4 py-3 last:border-r-0">
-      <div className="text-xs text-fg-3">{label}</div>
-      <div className={cx('tnum mt-1 text-2xl font-medium tracking-[-0.02em]', tone)}>
-        <NumberFlow value={value} locales="en-GB" format={money_ ? { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 } : undefined} />
-      </div>
-      <div className="text-2xs text-fg-4">{hint}</div>
-    </div>
-  )
+  const running = renders.filter((r) => r.status === 'rendering' || r.status === 'queued')
+  const recent = renders.filter((r) => r.status !== 'rendering' && r.status !== 'queued').slice(0, Math.max(0, 3 - running.length))
 
   return (
     <Page title="Home" actions={<span className="text-xs text-fg-3">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</span>}>
       <div className="flex flex-wrap gap-2 border-b border-line px-4 py-2.5">
-        {quick.map((q) => <Button key={q.label} icon={q.icon} variant={q.primary ? 'primary' : 'secondary'} disabled={!q.run} onClick={q.run}>{q.label}</Button>)}
-      </div>
-
-      <div className="grid grid-cols-2 border-b border-line xl:grid-cols-5" data-testid="home-figures">
-        {tile('Active projects', active.length, `${active.filter((p) => p.status === 'revisions').length} awaiting revisions`)}
-        {tile(`Received in ${monthLabel(month).split(' ')[0]}`, finance?.received ?? 0, 'Money in your account', true)}
-        {tile('Expenses', finance?.expenses ?? 0, 'This month, with subscriptions', true)}
-        {tile('Profit before tax', finance?.profit ?? 0, goal ? (
-          <span className="flex items-center gap-2"><span className="w-20"><Progress value={Math.max(0, Math.min(100, ((finance?.profit ?? 0) / goal) * 100))} label="Progress to profit goal" /></span>of {money(goal)} goal</span>
-        ) : <button type="button" className="underline hover:text-fg-2" onClick={() => useApp.getState().go('settings')}>Set a monthly goal</button>, true, (finance?.profit ?? 0) < 0 ? 'text-bad' : undefined)}
-        {tile('Outstanding invoices', finance?.outstanding ?? 0, finance?.overdue ? `${money(finance.overdue)} overdue · not received` : `${money(finance?.booked ?? 0)} more booked`, true, finance?.overdue ? 'text-warn' : undefined)}
+        <Button variant="primary" icon={Plus} onClick={() => useApp.setState({ newProject: true })}>Create a video</Button>
+        {last && <Button icon={Clapperboard} onClick={() => useApp.getState().go('workspace', last.id)}>Continue {last.name}</Button>}
+        {last && <Button icon={Upload} onClick={() => void importFootage(last.id)}>Import footage</Button>}
       </div>
 
       <div className="grid xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="min-w-0 xl:border-r xl:border-line">
-          <Section title="Today’s tasks" count={reminders.length + attention.length}>
+          <Section title="Needs you" count={reminders.length + attention.length}>
             {attention.map(({ p, note }) => <ProjectRow key={p.id} project={p} note={note} />)}
             {reminders.map((r) => <ReminderRow key={`${r.kind}-${r.id}`} r={r} />)}
-            {!attention.length && !reminders.length && <Note><Bell size={12} className="mr-1.5 inline text-fg-4" />No revisions, deadlines, unpaid invoices or follow-ups due in the next seven days.</Note>}
+            {!attention.length && !reminders.length && <Note><Bell size={12} className="mr-1.5 inline text-fg-4" />Nothing due in the next seven days.</Note>}
           </Section>
-          <Section title="Active projects" count={active.length} action={<More page="projects" />}>
-            {active.length ? [...active].sort((a, b) => (a.deadline || '9').localeCompare(b.deadline || '9')).slice(0, 8).map((p) => <ProjectRow key={p.id} project={p} />)
+          <Section title="Active projects" count={active.length} action={<More page="projects" label="All projects" />}>
+            {active.length ? [...active].sort((a, b) => (a.deadline || '9').localeCompare(b.deadline || '9')).slice(0, 10).map((p) => <ProjectRow key={p.id} project={p} />)
               : <Empty icon={Clapperboard} title="No active projects" action={<Button variant="primary" icon={Plus} onClick={() => useApp.setState({ newProject: true })}>Create a video</Button>}>
-                  A project holds the brief, footage, agent conversation, checkpoints and renders.
+                  A project holds the brief, footage, the editor's work, checkpoints and renders.
                 </Empty>}
           </Section>
-          <Section title="New opportunities" count={opportunities.filter((o) => o.status === 'new').length} action={<More page="opportunities" />}>
-            {fresh.length ? fresh.map((o) => (
-              <button key={o.id} type="button" onClick={() => { useApp.setState({ focus: o.id }); useApp.getState().go('opportunities') }} className="flex h-9 w-full items-center gap-3 border-b border-line px-4 text-left hover:bg-hover">
-                <span className="min-w-0 flex-1 truncate font-medium">{o.title}</span>
-                <span className="w-40 truncate text-xs text-fg-3">{[o.niche, o.style].filter(Boolean).join(' · ') || o.source}</span>
-                <span className="w-20 text-right text-2xs text-fg-3">{OPPORTUNITY_LABELS[o.status]}</span>
-              </button>
-            )) : <Note>No new listings. Paste one with “Add opportunity”.</Note>}
-          </Section>
         </div>
+
         <div className="min-w-0">
-          <Section title="Money" action={<More page="finances" />}>
-            <div className="grid grid-cols-3 border-b border-line text-xs">
-              {[['Revenue', finance?.received ?? 0], ['Expenses', finance?.expenses ?? 0], ['Recurring a month', finance?.recurringMonthly ?? 0]].map(([l, v]) => (
-                <div key={l as string} className="border-r border-line px-4 py-2 last:border-r-0"><div className="text-2xs text-fg-3">{l}</div><div className="tnum font-medium">{money(v as number)}</div></div>
+          <Section title="Styles" count={styles?.length} action={<More page="styles" label={styles?.length ? 'Open' : 'Make one'} />}>
+            {styles?.length ? styles.slice(0, 5).map((st) => (
+              <button key={st.id} type="button" onClick={() => { useApp.setState({ focus: st.id }); useApp.getState().go('styles') }}
+                className="flex h-9 w-full items-center gap-3 border-b border-line px-4 text-left hover:bg-hover">
+                <Palette size={13} className="shrink-0 text-fg-4" />
+                <span className="min-w-0 flex-1 truncate font-medium">{st.name}</span>
+                <span className="tnum text-2xs text-fg-3">{st.examples.length} example{st.examples.length === 1 ? '' : 's'}</span>
+              </button>
+            )) : styles && <Note>Save how you like videos cut, with example edits, and every editor follows it.</Note>}
+          </Section>
+
+          <Section title="Editors" count={editors?.length} action={<More page="editors" label="Manage" />}>
+            {editors?.length ? editors.map((e) => (
+              <button key={e.id} type="button" onClick={() => useApp.getState().go('editors')} className="grid w-full grid-cols-[minmax(0,1fr)_7.5rem] items-center gap-4 border-b border-line px-4 py-2 text-left hover:bg-hover">
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2 font-medium">
+                    <span aria-hidden className={cx('size-1.5 shrink-0 rounded-full', !e.signedIn ? 'bg-fg-4' : e.working.length ? 'bg-accent' : 'bg-ok')} />
+                    <span className="truncate">{e.name}</span>
+                  </span>
+                  <span className="block truncate pl-3.5 text-2xs text-fg-3">
+                    {!e.signedIn ? 'Not signed in' : e.working.length ? `Editing ${projects.find((p) => p.id === e.working[0])?.name ?? 'a project'}` : 'Ready'}
+                  </span>
+                </span>
+                {e.signedIn ? <Meter label="5 hours" window={e.usage.fiveHour} now={now} editor={e.name} /> : <span />}
+              </button>
+            )) : editors && (
+              <Empty icon={Bot} title="No editors yet" action={<Button icon={Plus} onClick={() => useApp.setState({ editorsDialog: true })}>Add an editor</Button>}>
+                An editor is one Claude or ChatGPT account that does the editing.
+              </Empty>
+            )}
+          </Section>
+
+          {(running.length > 0 || recent.length > 0) && (
+            <Section title="Renders" action={<More page="renders" />}>
+              {[...running, ...recent].map((r) => (
+                <button key={r.id} type="button" onClick={() => useApp.getState().go('renders')} className="flex w-full flex-col gap-1.5 border-b border-line px-4 py-2 text-left hover:bg-hover">
+                  <span className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1 truncate">{r.projectName}</span>
+                    <span className={cx('tnum text-xs', r.status === 'failed' ? 'text-bad' : r.status === 'completed' ? 'text-ok' : 'text-fg-3')}>
+                      {r.status === 'rendering' ? `${Math.round(r.progress)}%` : r.status === 'completed' ? 'Done' : r.status === 'queued' ? 'Waiting' : r.status === 'failed' ? 'Failed' : 'Cancelled'}
+                    </span>
+                    <span className="w-16 text-right text-2xs text-fg-4">{ago(r.createdAt)}</span>
+                  </span>
+                  {r.status === 'rendering' && <Progress value={r.progress} label={`Render progress for ${r.projectName}`} />}
+                </button>
               ))}
-            </div>
-            {payments.slice(0, 4).map((p) => (
-              <div key={p.id} className="flex h-8 items-center gap-3 border-b border-line px-4 text-xs">
-                <span className="tnum w-14 text-fg-3">{shortDate(p.receivedAt)}</span>
-                <span className="min-w-0 flex-1 truncate">{clients.find((c) => c.id === p.clientId)?.name ?? 'Payment'}</span>
-                <span className="tnum text-ok">+{money(gbp(p))}</span>
-              </div>
-            ))}
-            {!payments.length && <Note>No payments recorded yet. Booked work is shown separately and never counted as received.</Note>}
-          </Section>
-          <Section title="Recent renders" action={<More page="renders" />}>
-            {renders.length ? renders.slice(0, 4).map((r) => (
-              <button key={r.id} type="button" onClick={() => useApp.getState().go('renders')} className="flex h-9 w-full items-center gap-3 border-b border-line px-4 text-left hover:bg-hover">
-                <span className="min-w-0 flex-1 truncate">{r.projectName}</span>
-                <span className={cx('text-xs capitalize', r.status === 'failed' ? 'text-bad' : r.status === 'completed' ? 'text-ok' : 'text-fg-3')}>{r.status}</span>
-                <span className="w-16 text-right text-2xs text-fg-4">{ago(r.createdAt)}</span>
-              </button>
-            )) : <Note>Nothing rendered yet.</Note>}
-          </Section>
-          <Section title="Recent agent sessions">
-            {sessions.length ? sessions.slice(0, 4).map((s) => (
-              <button key={s.id} type="button" onClick={() => useApp.getState().go('workspace', s.projectId)} className="flex w-full flex-col border-b border-line px-4 py-1.5 text-left hover:bg-hover">
-                <span className="truncate">{s.prompt}</span>
-                <span className="text-2xs text-fg-3"><span className="capitalize">{s.agent}</span> · {s.status} · {duration(s.durationMs)} · {ago(s.startedAt)}</span>
-              </button>
-            )) : <Note>No agent sessions yet.</Note>}
-          </Section>
-          <Section title="Templates" count={templates.length} action={<More page="templates" />}>
-            {templates.length ? <Note>{templates.slice(0, 4).map((t) => t.name).join(' · ')}</Note> : <Note>No templates yet. Save a finished project as one from its menu.</Note>}
-          </Section>
+            </Section>
+          )}
         </div>
       </div>
     </Page>

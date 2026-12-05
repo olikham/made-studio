@@ -2,9 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force'
 import { Maximize2, Network, Search } from 'lucide-react'
+import { STATUS_LABELS } from '@shared/types'
 import { cx, useApp } from './lib'
-import { Empty, IconButton, Input, Segmented } from './ui'
-import { around, KIND_LABEL, NODE_KINDS, openNode, refOf, useStudioGraph, type GNode, type NodeKind } from './studio-graph'
+import { Button, Empty, IconButton, Input, Segmented } from './ui'
+import { around, KIND_LABEL, KIND_SINGULAR, NODE_KINDS, openNode, refOf, useStudioGraph, type GNode, type NodeKind, type StudioGraph } from './studio-graph'
 
 type SimNode = GNode & SimulationNodeDatum & { r: number }
 type SimLink = { source: SimNode | string; target: SimNode | string }
@@ -318,8 +319,7 @@ export function GraphView() {
     if (p.node) { p.node.fx = null; p.node.fy = null; sim.current?.alphaTarget(0) }
     if (p.moved) return
     if (p.node) {
-      if (e.ctrlKey || e.metaKey) openNode(p.node, true)
-      else useApp.getState().select(refOf(p.node))
+      useApp.getState().select(refOf(p.node))
     } else useApp.getState().select(null)
   }
   const onDoubleClick = (e: React.MouseEvent) => {
@@ -348,7 +348,7 @@ export function GraphView() {
     else if (e.key === '-') zoom(0.8)
     else if (e.key === '0') fit(true)
     else if (e.key === 'Escape') useApp.getState().select(null)
-    else if (e.key === 'Enter' && selectedId) openNode(graph.byId.get(selectedId)!, e.ctrlKey)
+    else if (e.key === 'Enter' && selectedId) openNode(graph.byId.get(selectedId)!)
     else return
     e.preventDefault()
   }
@@ -406,7 +406,44 @@ export function GraphView() {
         )}
       </fieldset>
 
-      <p className="pointer-events-none absolute bottom-3 left-3 text-2xs text-fg-4">Click to select · Double-click to open · Ctrl-click opens in a new tab · Drag to move · Scroll to zoom</p>
+      {selectedId && <NodeCard node={graph.byId.get(selectedId)!} graph={graph} />}
+      <p className="pointer-events-none absolute bottom-3 left-3 text-2xs text-fg-4">Click to select · Double-click to open · Drag to move · Scroll to zoom</p>
     </div>
+  )
+}
+
+/** The selected item and everything linked to it, floating over the graph. */
+function NodeCard({ node, graph }: { node: GNode; graph: StudioGraph }) {
+  const near = [...(graph.neighbours.get(node.id) ?? [])].map((id) => graph.byId.get(id)!).filter(Boolean)
+  return (
+    <aside aria-label={`${node.label} and what links to it`} aria-live="polite"
+      className="absolute right-3 bottom-3 flex max-h-[55%] w-64 flex-col rounded-md border border-line bg-panel/90 shadow-(--shadow) backdrop-blur-sm">
+      <div className="border-b border-line p-3">
+        <p className="flex items-center gap-1.5 text-2xs text-fg-3">
+          <span aria-hidden className="size-1.5 rounded-full" style={{ background: `var(--node-${node.kind})` }} />
+          {KIND_SINGULAR[node.kind]}{node.status && ` · ${STATUS_LABELS[node.status]}`}
+        </p>
+        <p className="mt-0.5 truncate text-base font-semibold tracking-[-0.01em]">{node.label}</p>
+        <Button size="sm" variant="primary" className="mt-2" onClick={() => openNode(node)}>Open</Button>
+      </div>
+      <div className="min-h-0 overflow-auto p-1.5">
+        {!near.length && <p className="p-2 text-xs text-fg-3">Nothing links here yet.</p>}
+        {NODE_KINDS.map((k) => {
+          const list = near.filter((n) => n.kind === k).sort((a, b) => a.label.localeCompare(b.label))
+          return list.length > 0 && (
+            <section key={k} className="mb-1">
+              <h3 className="label px-1.5 pt-1.5 pb-0.5">{KIND_LABEL[k]}</h3>
+              {list.map((n) => (
+                <button key={n.id} type="button" onClick={() => useApp.getState().select(refOf(n))} onDoubleClick={() => openNode(n)}
+                  className="flex h-6.5 w-full items-center gap-2 rounded-sm px-1.5 text-left text-xs text-fg-2 hover:bg-hover hover:text-fg">
+                  <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: `var(--node-${n.kind})` }} />
+                  <span className="truncate">{n.label}</span>
+                </button>
+              ))}
+            </section>
+          )
+        })}
+      </div>
+    </aside>
   )
 }

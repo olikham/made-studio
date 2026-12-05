@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { Layers, Paperclip, Upload } from 'lucide-react'
 import type { Project, ProjectInput } from '@shared/types'
 import { api, attempt, bytes, cx, timecode, useApp } from '../lib'
-import { Button, ContextMenu, Empty, Field, IconButton, Input, Segmented, Textarea } from '../ui'
+import { Button, ContextMenu, Empty, Field, IconButton, Input, Segmented, Select, Textarea } from '../ui'
 import { assetMenu, KIND_ICON, useAssets } from '../pages/assets'
 import { droppedPaths, importFootage, importPaths } from '../pages/actions'
 import { seek, useWork } from './store'
 import { ProjectParams } from '../params-ui'
+import { useRecords } from '../pages/business-ui'
 
 function AssetList({ project }: { project: Project }) {
   const { assets, reload } = useAssets(project.id)
@@ -91,9 +92,14 @@ function Brief({ project }: { project: Project }) {
       setSaved(true)
     }
   }
+  const styles = useRecords('styles').items ?? []
   return (
     <div className="flex h-full flex-col gap-2.5 overflow-auto p-2.5">
       <p role="status" className="text-2xs text-fg-3">{saved ? 'Saved' : 'Saves when you leave a field. Included in the agent context.'}</p>
+      <Field label="Style" hint="The editor follows this style and studies its examples.">
+        <Select label="Style" value={styles.some((s) => s.id === project.styleId) ? project.styleId : ''} onChange={(v) => void save('styleId', undefined, v)}
+          options={[{ value: '', label: 'No saved style' }, ...styles.map((s) => ({ value: s.id, label: s.name }))]} />
+      </Field>
       {BRIEF.map((f) => (
         <Field key={f.key} label={f.label}>
           {f.rows ? <Textarea rows={f.rows} defaultValue={String(project[f.key])} onBlur={(e) => void save(f.key, f.type, e.target.value)} />

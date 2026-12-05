@@ -23,11 +23,12 @@ export const projectInput = z.object({
   duration: z.number().min(0.5).max(3600),
   deadline: z.string().max(10),
   price: z.number().min(0).max(10_000_000),
-  clientId: z.string().max(40).default('')
+  clientId: z.string().max(40).default(''),
+  styleId: z.string().max(40).default('')
 })
 
 interface Row { id: string; dir: string; status: ProjectStatus; data: string; createdAt: string; updatedAt: string }
-const toProject = (r: Row): Project => ({ ...({ clientId: '' } as Pick<ProjectInput, 'clientId'>), ...(JSON.parse(r.data) as ProjectInput), id: r.id, dir: r.dir, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt })
+const toProject = (r: Row): Project => ({ ...({ clientId: '', styleId: '' } as Pick<ProjectInput, 'clientId' | 'styleId'>), ...(JSON.parse(r.data) as ProjectInput), id: r.id, dir: r.dir, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt })
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
@@ -160,7 +161,7 @@ export class Projects {
       name: dir.split(sep).pop() ?? 'Imported project', client: '', type: '', description: '', brief: '', direction: '', brand: '',
       platform: 'custom',
       width: attr('data-width', 1920), height: attr('data-height', 1080),
-      fps: attr('data-fps', 30), duration: attr('data-duration', 10), deadline: '', price: 0, clientId: ''
+      fps: attr('data-fps', 30), duration: attr('data-duration', 10), deadline: '', price: 0, clientId: '', styleId: ''
     }, 'editing')
     await this.checkpoints.save(project.id, dir, 'Imported into Made Studio')
     return project

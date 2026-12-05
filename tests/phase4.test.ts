@@ -144,7 +144,7 @@ describe('parameters on disk', () => {
 
 describe('standard brief', () => {
   it('records what was asked for', () => {
-    const text = briefFile({ name: 'Spring launch', client: 'Acme', type: 'Product ad', description: '', brief: 'Show the app', direction: 'Calm', brand: '', platform: 'shorts', width: 1080, height: 1920, fps: 30, duration: 15, deadline: '2026-12-12', price: 400, clientId: '' })
+    const text = briefFile({ name: 'Spring launch', client: 'Acme', type: 'Product ad', description: '', brief: 'Show the app', direction: 'Calm', brand: '', platform: 'shorts', width: 1080, height: 1920, fps: 30, duration: 15, deadline: '2026-12-12', price: 400, clientId: '', styleId: '' })
     expect(text).toContain('# Brief: Spring launch')
     expect(text).toContain('- **Canvas:** 1080×1920, 30 fps, 15s')
     expect(text).toContain('- **Price:** £400')

@@ -18,7 +18,13 @@ const check = async (name, fn) => {
   catch (error) { results.push({ name, ok: false, error: error.message }); console.log(`FAIL ${name}: ${error.message.split('\n')[0]}`); await s.shot(`ed-fail-${results.length}`); await page.keyboard.press('Escape') }
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
-const nav = (name) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
+/** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
+const nav = async (name) => {
+  const main = page.getByRole('navigation', { name: 'Main' })
+  const item = main.getByRole('button', { name, exact: true })
+  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
+  await item.click()
+}
 const card = (name) => page.locator(`[data-editor-card="${name}"]`)
 
 try {

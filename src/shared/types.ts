@@ -1,6 +1,6 @@
 /** Types shared by the main process, preload and renderer. */
 import type { Param } from './params'
-import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder } from './business'
+import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder, Style } from './business'
 
 export const PROJECT_STATUSES = [
   'brief', 'planning', 'generating', 'editing', 'internal-review',
@@ -42,6 +42,8 @@ export interface ProjectInput {
   price: number
   /** The client record this project belongs to; '' for a name typed by hand. */
   clientId: string
+  /** The saved editing style the editors follow; '' for none. */
+  styleId: string
 }
 
 export interface Project extends ProjectInput {
@@ -556,6 +558,9 @@ export interface Api {
   'business.reminders': [{ days: number }, Reminder[]]
   'portfolio.fromProject': [{ projectId: string }, PortfolioPiece]
   'portfolio.attach': [{ id: string; field: 'thumbnail' | 'preview' }, PortfolioPiece | null]
+  /** Choose videos or images and copy them into a style as examples. Null when the dialog is cancelled. */
+  'styles.addExamples': [{ id: string }, Style | null]
+  'styles.removeExample': [{ id: string; exampleId: string }, Style]
   'outreach.import': [void, { added: number; duplicates: number; skipped: number; unmapped: string[] } | null]
   'outreach.importSheet': [{ url: string }, { added: number; duplicates: number; skipped: number; unmapped: string[] }]
   'outreach.export': [void, string | null]

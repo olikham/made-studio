@@ -56,6 +56,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const library = new Library()
   const studio = new Studio(db, projects, assets, checkpoints, renders)
   const business = new Business(db, projects, settings, library)
+  agents.prepareStyle = (project) => business.prepareStyle(project)
   const asker = new Asker(() => editors!, () => settings.get())
 
   agents.onFinished = ({ projectId, editor, status, edited, checked }) => {
@@ -395,6 +396,14 @@ export function createHandlers(
       })
       return result.canceled || !result.filePaths[0] ? null : business.attach(id.parse(pid), kindOf, result.filePaths[0])
     },
+    'styles.addExamples': async ({ id: sid }) => {
+      const result = await dialog.showOpenDialog(window()!, {
+        title: 'Add examples of this style', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Videos and images', extensions: ['mp4', 'mov', 'webm', 'm4v', 'png', 'jpg', 'jpeg', 'webp', 'gif'] }]
+      })
+      return result.canceled || !result.filePaths.length ? null : business.addStyleExamples(id.parse(sid), result.filePaths.slice(0, 60))
+    },
+    'styles.removeExample': ({ id: sid, exampleId }) => business.removeStyleExample(id.parse(sid), id.parse(exampleId)),
     'outreach.import': async () => {
       const result = await dialog.showOpenDialog(window()!, { title: 'Import prospects from CSV', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] })
       if (result.canceled || !result.filePaths[0]) return null

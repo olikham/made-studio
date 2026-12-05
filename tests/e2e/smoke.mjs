@@ -31,7 +31,9 @@ try {
   await page.waitForTimeout(2500)
   await s.shot('03-workspace')
   for (const [name, file] of [['Home', '04-home'], ['Projects', '05-projects'], ['Assets', '06-assets'], ['Render queue', '07-renders'], ['Finances', '08-unavailable'], ['Settings', '09-settings']]) {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
+    const main = page.getByRole('navigation', { name: 'Main' })
+    if (!(await main.getByRole('button', { name, exact: true }).count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
+    await main.getByRole('button', { name, exact: true }).click()
     await page.waitForTimeout(name === 'Settings' ? 15_000 : 700)
     await s.shot(file)
   }

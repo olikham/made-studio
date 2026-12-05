@@ -6,7 +6,13 @@ import { launch, work } from './harness.mjs'
 const { projectId } = JSON.parse(readFileSync(join(work, 'accept-state.json'), 'utf8'))
 const s = await launch('accept')
 const { page } = s
-const nav = (name) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
+/** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
+const nav = async (name) => {
+  const main = page.getByRole('navigation', { name: 'Main' })
+  const item = main.getByRole('button', { name, exact: true })
+  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
+  await item.click()
+}
 const ready = () => page.locator('button[aria-label="Play"]:not([disabled])').waitFor({ timeout: 120_000 })
 const wait = (ms) => page.waitForTimeout(ms)
 const findings = []

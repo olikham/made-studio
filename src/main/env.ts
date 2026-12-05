@@ -23,6 +23,8 @@ export const dirs = {
   components: join(dataDir, 'library', 'components'),
   /** Thumbnails and preview copies for portfolio pieces. */
   portfolio: join(dataDir, 'portfolio'),
+  /** Example videos and images that teach the editors each saved style. */
+  styles: join(dataDir, 'styles'),
   /** Empty working folder for one-off editor questions (no project files in reach). */
   ask: join(dataDir, 'cache', 'ask')
 }

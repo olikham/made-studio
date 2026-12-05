@@ -1,16 +1,17 @@
 /** Phase 3 records in SQLite, plus the finance, analysis and reminder views built from them. */
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
-import { dirname, extname, join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join } from 'node:path'
 import {
-  RECORDS, analyse, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders,
-  type Analysis, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder
+  RECORDS, analyse, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders, styleFile,
+  type Analysis, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
 } from '@shared/business'
+import type { Project } from '@shared/types'
 import type { Database } from './db'
 import { dirs } from './env'
 import { snapshot } from './hyperframes'
 import type { Library } from './library'
-import { mediaUrl } from './paths'
+import { isInside, mediaUrl } from './paths'
 import type { Projects } from './projects'
 import type { SettingsStore } from './settings'
 
@@ -20,11 +21,22 @@ const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:
 const VIDEO = ['.mp4', '.mov', '.webm', '.m4v']
 const IMAGE = ['.png', '.jpg', '.jpeg', '.webp']
 
+/** What the interface needs to show an example: a playable or viewable address, and what it is. */
+function decorateExample(e: StyleExample): StyleExample {
+  if (!e.path) return { ...e, url: null, kind: 'link' }
+  if (!existsSync(e.path)) return { ...e, url: null, kind: 'missing' }
+  return { ...e, url: mediaUrl(e.path), kind: VIDEO.includes(extname(e.path).toLowerCase()) ? 'video' : 'image' }
+}
+
 export class Business {
   constructor(private db: Database, private projects: Projects, private settings: SettingsStore, private library: Library) {}
 
   private decorate<K extends RecordKind>(kind: K, row: Row): RecordTypes[K] {
     const record = { ...RECORDS[kind].parse(JSON.parse(row.data)), id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt }
+    if (kind === 'styles') {
+      const s = record as unknown as Style
+      return { ...s, examples: s.examples.map((e) => decorateExample(e)) } as RecordTypes[K]
+    }
     if (kind !== 'portfolio') return record as RecordTypes[K]
     const p = record as unknown as PortfolioPiece
     const url = (path: string) => (path && existsSync(path) ? mediaUrl(path) : null)
@@ -46,6 +58,8 @@ export class Business {
 
   save<K extends RecordKind>(kind: K, id: string | null, input: unknown): RecordTypes[K] {
     const data = RECORDS[kind].parse(input) as Record<string, unknown>
+    // Example files are only ever copies Made Studio made itself, so a style cannot point anywhere else on disk.
+    if (kind === 'styles') data.examples = (data as StyleInput).examples.map((e) => (e.path && !isInside(dirs.styles, e.path) ? { ...e, path: '' } : e))
     const now = new Date().toISOString()
     const clientId = String(data.clientId ?? '')
     const projectId = String(data.projectId ?? '')
@@ -62,10 +76,62 @@ export class Business {
   remove(kind: RecordKind, id: string): void {
     this.db.run('DELETE FROM records WHERE kind = ? AND id = ?', kind, id)
     if (kind === 'portfolio') rmSync(join(dirs.portfolio, id), { recursive: true, force: true })
+    if (kind === 'styles') rmSync(join(dirs.styles, id), { recursive: true, force: true })
     // Payments point at invoices; an invoice that is gone leaves the payment as plain money received.
     if (kind === 'invoices') {
       for (const p of this.list('payments').filter((x) => x.invoiceId === id)) this.save('payments', p.id, { ...p, invoiceId: '' })
     }
+  }
+
+  // ------------------------------------------------------------ styles
+
+  /** Copy chosen videos and images into the style's own folder and add them as examples. */
+  addStyleExamples(id: string, sources: string[]): Style {
+    const style = this.get('styles', id)
+    const folder = join(dirs.styles, id)
+    mkdirSync(folder, { recursive: true })
+    const added: StyleExample[] = []
+    for (const source of sources) {
+      const ext = extname(source).toLowerCase()
+      if (![...VIDEO, ...IMAGE, '.gif'].includes(ext)) throw new Error(`${basename(source)} is not a video or image.`)
+      if (statSync(source).size > 4e9) throw new Error(`${basename(source)} is over 4 GB.`)
+      const exampleId = randomUUID()
+      const target = join(folder, `${exampleId.slice(0, 8)}-${basename(source).replace(/[^\w.-]+/g, '-').slice(-80)}`)
+      copyFileSync(source, target)
+      added.push({ id: exampleId, path: target, name: basename(source, ext), link: '', note: '' })
+    }
+    return this.save('styles', id, { ...style, examples: [...style.examples, ...added].slice(0, 60) })
+  }
+
+  /** Remove an example and its copied file. */
+  removeStyleExample(id: string, exampleId: string): Style {
+    const style = this.get('styles', id)
+    const gone = style.examples.find((e) => e.id === exampleId)
+    if (gone?.path && isInside(dirs.styles, gone.path)) rmSync(gone.path, { force: true })
+    return this.save('styles', id, { ...style, examples: style.examples.filter((e) => e.id !== exampleId) })
+  }
+
+  /**
+   * Write the project's style as studio/STYLE.md and copy its examples to studio/style/, so the editor
+   * can study them inside the project. Media never enters checkpoints. Returns the style's name, or null.
+   */
+  prepareStyle(project: Project): string | null {
+    const file = join(project.dir, 'studio', 'STYLE.md')
+    const style = project.styleId ? this.list('styles').find((s) => s.id === project.styleId) : undefined
+    if (!style) { rmSync(file, { force: true }); return null }
+    const folder = join(project.dir, 'studio', 'style')
+    mkdirSync(folder, { recursive: true })
+    const wanted = new Set<string>()
+    for (const e of style.examples) {
+      if (!e.path || !existsSync(e.path)) continue
+      const target = join(folder, basename(e.path))
+      wanted.add(basename(e.path))
+      if (!existsSync(target) || statSync(target).size !== statSync(e.path).size) copyFileSync(e.path, target)
+    }
+    // Examples removed from the style, or left by a style the project no longer uses, go too.
+    for (const name of readdirSync(folder)) if (!wanted.has(name)) rmSync(join(folder, name), { force: true })
+    writeFileSync(file, styleFile({ ...style, examples: style.examples.filter((e) => !e.path || existsSync(e.path)) }))
+    return style.name
   }
 
   // ------------------------------------------------------------ portfolio

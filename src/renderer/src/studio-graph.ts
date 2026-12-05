@@ -158,10 +158,10 @@ export function around(graph: Pick<StudioGraph, 'neighbours'>, id: string, depth
 export const refOf = (n: GNode): Ref => ({ kind: n.kind, id: n.id })
 
 /** Open the page that owns a node. */
-export function openNode(n: GNode, newTab = false) {
+export function openNode(n: GNode) {
   const app = useApp.getState()
   app.select(refOf(n))
-  const go = (page: Page, projectId?: string) => app.go(page, projectId, { newTab })
+  const go = (page: Page, projectId?: string) => app.go(page, projectId)
   switch (n.kind) {
     case 'project': return go('workspace', n.ref)
     case 'client': case 'brand': useApp.setState({ focus: n.ref }); return go('clients')

@@ -10,7 +10,7 @@ import { ago, api, attempt, cx, useApp } from '../lib'
 import { Button, Dialog, Menu, Page, Tip } from '../ui'
 
 /** Re-render every half minute so reset countdowns stay current. */
-function useNow(): number {
+export function useNow(): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
   return now
@@ -18,7 +18,7 @@ function useNow(): number {
 
 const SOURCE: Record<NonNullable<EditorUsage['source']>, string> = { live: 'from ChatGPT', edit: 'from the last edit', check: 'via Check' }
 
-function Meter({ label, window, now, editor }: { label: string; window: UsageWindow | null; now: number; editor: string }) {
+export function Meter({ label, window, now, editor }: { label: string; window: UsageWindow | null; now: number; editor: string }) {
   const expired = !!window?.resetsAt && window.resetsAt * 1000 <= now
   const pct = window ? Math.round(Math.min(window.used, 1) * 100) : 0
   const full = !!window && !expired && window.used >= 1

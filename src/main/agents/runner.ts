@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import { z } from 'zod'
 import { QA_FORMAT, STORYBOARD_FORMAT } from '@shared/formats'
-import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSession, type RoleId, type StudioEvent, type Timeline } from '@shared/types'
+import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSession, type Project, type RoleId, type StudioEvent, type Timeline } from '@shared/types'
 import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
 import { writeContext } from '../context'
@@ -108,11 +108,16 @@ export class AgentRunner {
     this.db.run('INSERT INTO events(sessionId, data) VALUES(?, ?)', sessionId, JSON.stringify(event))
   }
 
+  /** Writes the project's saved style into its folder and returns the style's name. Set by the IPC layer. */
+  prepareStyle: (project: Project) => string | null = () => null
+
   private async refreshContext(projectId: string): Promise<Timeline | null> {
     const project = this.projects.require(projectId)
     const line = await timeline(project.dir).catch(() => null)
+    let style: string | null = null
+    try { style = this.prepareStyle(project) } catch (error) { log('error', `Could not prepare the style for ${project.name}`, error) }
     writeContext({
-      project, timeline: line, assets: this.assets.list(projectId),
+      project, timeline: line, assets: this.assets.list(projectId), style,
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
         'SELECT COALESCE(e.name, s.agent) AS agent, s.role, s.prompt, s.status FROM sessions s LEFT JOIN editors e ON e.id = s.editorId WHERE s.projectId = ? ORDER BY s.startedAt DESC LIMIT 15', projectId).reverse(),
       version: await this.checkpoints.head(projectId, project.dir)

@@ -34,7 +34,13 @@ const assert = (cond, message) => { if (!cond) throw new Error(message) }
 const s = await launch('phase2')
 const { page, app, call } = s
 page.on('response', (r) => r.status() >= 400 && console.log('      HTTP', r.status(), r.url().slice(0, 140)))
-const nav = (name) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
+/** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
+const nav = async (name) => {
+  const main = page.getByRole('navigation', { name: 'Main' })
+  const item = main.getByRole('button', { name, exact: true })
+  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
+  await item.click()
+}
 const openProject = async (name) => {
   await page.keyboard.press('Control+k')
   await page.getByPlaceholder('Search projects and commands').fill(name)

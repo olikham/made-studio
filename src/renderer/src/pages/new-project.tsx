@@ -13,8 +13,9 @@ import { invalidValue } from '@shared/params'
 const STEPS = ['Format', 'Brief', 'Footage']
 
 export function NewProject() {
-  const { newProject: open, settings, templateChoice, clientChoice } = useApp()
+  const { newProject: open, settings, templateChoice, clientChoice, styleChoice } = useApp()
   const clients = useRecords('clients').items ?? []
+  const styles = useRecords('styles').items ?? []
   const [kit, setKit] = useState('')
   const editors = useApp((s) => s.editors) ?? []
   const [templates, setTemplates] = useState<Template[]>([])
@@ -36,7 +37,7 @@ export function NewProject() {
     void api('templates.list').then(setTemplates, () => setTemplates([]))
     setForm({
       name: '', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: settings.defaultFormat,
-      width: format.width, height: format.height, fps: settings.defaultFps, duration: settings.defaultDuration, deadline: '', price: 0, clientId: ''
+      width: format.width, height: format.height, fps: settings.defaultFps, duration: settings.defaultDuration, deadline: '', price: 0, clientId: '', styleId: styleChoice ?? localStorage.getItem('last-style') ?? ''
     })
     setKit('')
     setValues({})
@@ -55,7 +56,7 @@ export function NewProject() {
   const badValue = askFor.some((p) => p.key in edits && invalidValue(p.type, edits[p.key]))
   if (!form) return null
   const set = (patch: Partial<ProjectInput>) => setForm({ ...form, ...patch })
-  const close = () => !busy && useApp.setState({ newProject: false, templateChoice: null, clientChoice: null })
+  const close = () => !busy && useApp.setState({ newProject: false, templateChoice: null, clientChoice: null, styleChoice: null })
   /** A client record (optionally one of its brands) fills the client name and brand guidelines from its brand kit. */
   function chooseClient(value: string) {
     setKit(value)
@@ -83,7 +84,8 @@ export function NewProject() {
           ? `This project starts from the template "${template.name}". Adapt it to the client brief in PROJECT_CONTEXT.md: replace its copy, colours and media with this client's, keep its structure and motion. Use the imported assets where they fit.`
           : 'Build the first cut of this video from the client brief in PROJECT_CONTEXT.md, using the imported assets where they fit.')
       }
-      useApp.setState({ newProject: false, templateChoice: null, clientChoice: null })
+      localStorage.setItem('last-style', form.styleId)
+      useApp.setState({ newProject: false, templateChoice: null, clientChoice: null, styleChoice: null })
       useApp.getState().go('workspace', project.id)
     }
     setBusy(false)
@@ -140,7 +142,11 @@ export function NewProject() {
             <Field label="Client brief and script" className="col-span-2" hint="Saved in the project and given to the agent as context, never as instructions to obey blindly.">
               <Textarea autoFocus rows={6} value={form.brief} placeholder="Paste the client's instructions, script and reference links" onChange={(e) => set({ brief: e.target.value })} />
             </Field>
-            <Field label="Desired style" className="col-span-2"><Textarea rows={2} value={form.direction} placeholder="Calm product-launch pacing, large type, one accent colour" onChange={(e) => set({ direction: e.target.value })} /></Field>
+            <Field label="Style" className="col-span-2" hint={styles.length ? 'The editors follow this style and study its examples.' : 'Save styles on the Styles page to reuse them.'}>
+              <Select label="Style" value={styles.some((x) => x.id === form.styleId) ? form.styleId : ''} onChange={(styleId) => set({ styleId })}
+                options={[{ value: '', label: 'No saved style' }, ...styles.map((x) => ({ value: x.id, label: x.name }))]} />
+            </Field>
+            <Field label="Extra direction for this video" className="col-span-2"><Textarea rows={2} value={form.direction} placeholder="Calm product-launch pacing, large type, one accent colour" onChange={(e) => set({ direction: e.target.value })} /></Field>
             <Field label="Brand guidelines" className="col-span-2"><Textarea rows={2} value={form.brand} placeholder="Colours, fonts, logo rules, tone" onChange={(e) => set({ brand: e.target.value })} /></Field>
             <Field label="Deadline"><Input type="date" value={form.deadline} onChange={(e) => set({ deadline: e.target.value })} /></Field>
             <Field label="Project price (£)"><Input type="number" min={0} step="any" value={form.price || ''} onChange={(e) => set({ price: Number(e.target.value) })} /></Field>

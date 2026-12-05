@@ -24,7 +24,13 @@ const check = async (name, fn) => {
   catch (error) { results.push({ name, ok: false, error: error.message }); console.log(`FAIL ${name}: ${error.message.split('\n')[0]}`); await s.shot(`p3-fail-${results.length}`); await reset() }
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
-const nav = (name) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
+/** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
+const nav = async (name) => {
+  const main = page.getByRole('navigation', { name: 'Main' })
+  const item = main.getByRole('button', { name, exact: true })
+  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
+  await item.click()
+}
 const dialog = () => page.getByRole('dialog')
 page.on('dialog', (d) => d.accept())
 
@@ -43,9 +49,9 @@ try {
   })
 
   let client
-  await check('create a client from Home and fill in the brand kit', async () => {
-    await nav('Home')
-    await page.getByRole('button', { name: 'Create client' }).click()
+  await check('create a client and fill in the brand kit', async () => {
+    await nav('Clients')
+    await page.getByRole('button', { name: 'New client' }).first().click()
     await dialog().getByLabel('Name', { exact: true }).fill('Northwind')
     await dialog().getByLabel('Company').fill('Northwind Audio')
     await dialog().getByRole('button', { name: 'Add client' }).click()
@@ -122,7 +128,7 @@ try {
     await page.locator('[data-row="project"]').first().waitFor()
     await s.shot('p3-03-finances-projects')
     await nav('Home')
-    await page.getByTestId('home-figures').waitFor()
+    await page.getByRole('heading', { name: 'Home', level: 1 }).waitFor()
     await page.waitForTimeout(1200)
     await s.shot('p3-04-home')
   })
@@ -133,8 +139,8 @@ try {
     await add({ title: 'Podcast clipper', source: 'Discord · #jobs', style: 'Podcast clips', niche: 'Podcast', budgetMin: 40, budgetMax: 60, currency: 'USD', skills: ['Captions'], recurring: 'yes', client: 'TalkCo' })
     await add({ title: 'Podcast shorts', source: 'Discord · #jobs', style: 'podcast clips', niche: 'Podcast', budgetMax: 50, currency: 'GBP', client: 'TalkCo', inferred: ['style'] })
     await add({ title: 'Brand ad', source: 'Discord · #hiring', style: 'Motion graphics', niche: 'SaaS', budgetMin: 300, budgetMax: 500, currency: 'GBP' })
-    await nav('Home')
-    await page.getByRole('button', { name: 'Add opportunity' }).click()
+    await nav('Opportunities')
+    await page.getByRole('button', { name: 'Add listing' }).click()
     await dialog().getByLabel('Original message').fill('Hiring: editor for weekly talking head YouTube videos for our fitness channel. $150-200 per video, ongoing work. Must know Premiere and captions. Reference: https://www.youtube.com/watch?v=abc123')
     await dialog().getByLabel('Where you saw it').fill('Discord · #jobs')
     const reading = dialog().getByRole('switch', { name: /Read it with an editor/ })
