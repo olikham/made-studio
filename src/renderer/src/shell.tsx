@@ -31,7 +31,7 @@ export function TitleBar() {
       {page === 'workspace' && project && <span className="truncate text-xs text-fg-3"><span className="mx-1.5 text-fg-4">/</span>{project.client ? `${project.client} / ` : ''}{project.name}</span>}
       <button
         type="button" onClick={() => useApp.setState({ palette: true })}
-        className="no-drag absolute left-1/2 flex h-7 w-[min(380px,30vw)] -translate-x-1/2 items-center gap-2 rounded-md border border-line bg-field px-2.5 text-xs text-fg-4 transition-colors duration-100 hover:border-line-strong hover:text-fg-3">
+        className="glass no-drag absolute left-1/2 flex h-8 w-[min(420px,32vw)] -translate-x-1/2 items-center gap-2 rounded-full px-3.5 text-xs text-fg-3 transition-colors duration-100 hover:text-fg-2">
         <Search size={13} /><span className="flex-1 text-left">Search or run a command</span><Kbd>{keyLabel(sc.palette)}</Kbd>
       </button>
     </header>
@@ -122,7 +122,7 @@ export function Sidebar() {
     : <li key={title} className="flex items-center gap-2 px-2.5 pt-5 pb-2 text-2xs font-medium tracking-[0.06em] text-fg-4 uppercase">{title}<span className="h-px flex-1 bg-gradient-to-r from-line to-transparent" /></li>
 
   return (
-    <nav aria-label="Main" className={cx('flex shrink-0 flex-col overflow-auto px-2 pt-2 pb-2', collapsed ? 'w-14' : 'w-60')}>
+    <nav aria-label="Main" className={cx('glass mb-2 ml-2 flex shrink-0 flex-col overflow-auto rounded-[20px] p-2.5', collapsed ? 'w-16' : 'w-60')}>
       <button type="button" onClick={() => useApp.setState({ newProject: true })} aria-label="New video"
         className={cx('halo group relative mb-4 flex h-10 items-center gap-2.5 rounded-xl bg-accent font-semibold text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_8px_28px_-8px_var(--accent)] transition-[transform,box-shadow] duration-200 ease-out-strong hover:shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_10px_36px_-6px_var(--accent)] active:scale-[0.98]',
           collapsed ? 'justify-center' : 'px-3')}>

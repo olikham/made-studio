@@ -61,7 +61,7 @@ function Ring({ label, window, now, editor, size = 112 }: { label: string; windo
             style={{ filter: `drop-shadow(0 0 6px ${color})`, transition: 'stroke-dashoffset 600ms var(--ease-out-strong)' }} />
         </svg>
         <span className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className={cx('tnum font-display text-[30px] leading-none', !window || expired ? 'text-fg-4' : full ? 'text-bad' : 'text-fg')}>
+          <span className={cx('tnum text-[26px] leading-none font-semibold tracking-[-0.04em]', !window || expired ? 'text-fg-4' : full ? 'text-bad' : 'text-fg')}>
             {window ? <NumberFlow value={pct} suffix="%" /> : '—'}
           </span>
           <span className="mt-1 text-2xs text-fg-3">{label}</span>
@@ -88,7 +88,7 @@ function EditorCard({ editor, now, checking, onCheck, onSignIn, onSettings }: {
     ? 'Sends Claude one tiny Haiku prompt, which uses a sliver of the 5-hour allowance'
     : 'Asks ChatGPT for the current figures. Uses no allowance.'
   return (
-    <li data-editor-card={editor.name} className="lit-hover relative isolate flex min-h-[340px] flex-col overflow-hidden rounded-2xl border border-line bg-raised/45 p-5">
+    <li data-editor-card={editor.name} className="lit-hover relative isolate flex min-h-[340px] flex-col overflow-hidden rounded-2xl glass p-5">
       {/* Each provider has its own colour of light, rising from the top of the card. */}
       <div aria-hidden className="absolute inset-0 -z-10" style={{ background: `radial-gradient(90% 55% at 50% -5%, color-mix(in oklab, ${AURA[editor.provider] ?? 'var(--accent)'} ${editor.signedIn ? 22 : 8}%, transparent), transparent 75%)` }} />
       <div className="flex items-start gap-3">
@@ -189,9 +189,9 @@ export function EditorsPage() {
 
   const editing = editors?.find((e) => e.id === settingsFor) ?? null
   return (
-    <Page title="Editors">
-      <div className="mx-auto max-w-6xl px-8 py-7" data-testid="editors-page">
-        <p className="mb-5 max-w-2xl text-xs text-fg-3">
+    <Page title="Editors" bare>
+      <div className="px-8 pt-1 pb-10" data-testid="editors-page">
+        <p className="mb-6 max-w-2xl text-[13px] leading-relaxed text-fg-3">
           Each editor is one Claude or ChatGPT account. ChatGPT limits refresh on their own; Claude limits update after each edit, or when you press Check.
         </p>
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-5">

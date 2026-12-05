@@ -13,9 +13,9 @@ import { cx } from './lib'
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
   primary: 'bg-accent text-on-accent hover:brightness-110 font-medium shadow-[inset_0_1px_0_oklch(1_0_0/22%),0_4px_16px_-6px_var(--accent)] hover:shadow-[inset_0_1px_0_oklch(1_0_0/22%),0_6px_24px_-4px_var(--accent)]',
-  secondary: 'bg-raised text-fg border border-line hover:bg-hover hover:border-line-strong shadow-[inset_0_1px_0_oklch(1_0_0/3%)]',
+  secondary: 'bg-raised/55 text-fg border border-[var(--glass-edge)] backdrop-blur-md hover:bg-raised/90 hover:border-line-strong shadow-[inset_0_1px_0_var(--glass-top)]',
   ghost: 'text-fg-2 hover:bg-hover hover:text-fg',
-  danger: 'text-bad border border-line bg-raised hover:bg-hover hover:border-line-strong'
+  danger: 'text-bad border border-[var(--glass-edge)] bg-raised/55 backdrop-blur-md hover:bg-raised/90 hover:border-line-strong'
 }
 
 export function Button({ variant = 'secondary', size = 'md', icon: Icon, busy, className, children, ...props }:
@@ -24,7 +24,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, busy, c
     <button
       type="button" {...props} disabled={props.disabled || busy}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-[background-color,border-color,filter,transform,box-shadow] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45',
+        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] transition-[background-color,border-color,filter,transform,box-shadow] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45',
         size === 'sm' ? 'h-6 px-2 text-xs' : size === 'lg' ? 'h-8 px-3.5' : 'h-7 px-2.5', variants[variant], className)}
     >
       {busy ? <LoaderCircle size={14} className="spin" /> : Icon && <Icon size={14} strokeWidth={1.75} />}
@@ -54,7 +54,7 @@ export function IconButton({ label, keys, icon: Icon, active, side, className, .
     <Tip label={label} keys={keys} side={side}>
       <button
         type="button" aria-label={label} aria-pressed={active} {...props}
-        className={cx('inline-flex size-6.5 shrink-0 items-center justify-center rounded-sm transition-[background-color,transform] duration-100 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-35',
+        className={cx('inline-flex size-6.5 shrink-0 items-center justify-center rounded-[8px] transition-[background-color,transform] duration-100 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-35',
           active ? 'bg-hover text-fg' : 'text-fg-3 hover:bg-hover hover:text-fg', className)}
       >
         <Icon size={15} strokeWidth={1.75} />
@@ -67,7 +67,7 @@ export const Kbd = ({ children }: { children: ReactNode }) => (
   <kbd className="rounded-sm border border-line bg-field px-1 font-sans text-2xs leading-4 text-fg-3">{children}</kbd>
 )
 
-const field = 'rounded-md border border-line bg-field px-2 text-fg placeholder:text-fg-4 transition-[border-color,box-shadow] duration-100 hover:border-line-strong focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-ring)] focus:outline-none disabled:opacity-45'
+const field = 'rounded-[9px] border border-[var(--glass-edge)] bg-field px-2.5 text-fg shadow-[inset_0_1px_0_var(--glass-top)] backdrop-blur-md placeholder:text-fg-4 transition-[border-color,box-shadow,background-color] duration-100 hover:border-line-strong focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-ring)] focus:outline-none disabled:opacity-45'
 /** Fields fill their container unless the caller gives a width. */
 const fill = (className?: string) => !/(^|\s)w-/.test(className ?? '') && 'w-full'
 export const Input = ({ className, ...props }: ComponentProps<'input'>) => <input {...props} className={cx(field, 'h-7', fill(className), className)} />
@@ -189,10 +189,10 @@ export function Switch({ checked, onChange, label, hint }: { checked: boolean; o
 
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; label: string; options: { value: T; label: string; icon?: LucideIcon }[] }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-md border border-line bg-field p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-[10px] border border-[var(--glass-edge)] bg-field p-[3px] shadow-[inset_0_1px_2px_oklch(0_0_0/25%)] backdrop-blur-md">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} aria-label={o.label}
-          className={cx('flex h-5.5 items-center gap-1.5 rounded-sm px-2 text-xs transition-colors duration-100', value === o.value ? 'bg-hover text-fg shadow-[inset_0_0_0_1px_var(--line)]' : 'text-fg-3 hover:text-fg')}>
+          className={cx('flex h-5.5 items-center gap-1.5 rounded-[7px] px-2.5 text-xs transition-[color,background-color,box-shadow] duration-150', value === o.value ? 'bg-raised text-fg font-medium shadow-[0_1px_3px_oklch(0_0_0/35%),inset_0_1px_0_var(--glass-top)]' : 'text-fg-3 hover:text-fg')}>
           {o.icon ? <o.icon size={13} /> : o.label}
         </button>
       ))}
@@ -291,30 +291,34 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   Clients: Users, Opportunities: Radar, Outreach: Send, Portfolio: Briefcase, Finances: PoundSterling, Settings
 }
 
-export function Page({ title, actions, children, subtitle = PAGE_LINES[title] }: { title: string; actions?: ReactNode; children: ReactNode; subtitle?: string }) {
+/**
+ * A page: its title set large on the open sky, and its content on one floating glass card below.
+ * Pages whose content is already made of cards pass bare, so cards never sit inside cards.
+ */
+export function Page({ title, actions, children, subtitle = PAGE_LINES[title], bare }: { title: string; actions?: ReactNode; children: ReactNode; subtitle?: string; bare?: boolean }) {
   const Icon = PAGE_ICONS[title]
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="relative isolate flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-4 px-8 pt-10 pb-6">
-        {/* Light falling on the title from above, and a lit hairline under the header that fades out. */}
-        <div aria-hidden className="absolute inset-0 -z-10" style={{
-          background: 'radial-gradient(640px 220px at 6% -20%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 75%), linear-gradient(to bottom, oklch(1 0 0 / 2.5%), transparent)'
-        }} />
-        <div aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-[linear-gradient(90deg,color-mix(in_oklab,var(--accent)_55%,transparent),var(--line)_35%,var(--line)_70%,transparent)]" />
+      <header className="relative flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-4 px-8 pt-8 pb-6">
         <div className="rise flex min-w-0 items-center gap-5">
           {Icon && (
-            <span aria-hidden className="relative flex size-16 shrink-0 items-center justify-center rounded-[20px] border border-accent/35 bg-[linear-gradient(150deg,color-mix(in_oklab,var(--accent)_24%,transparent),transparent_75%)] shadow-[0_0_0_5px_color-mix(in_oklab,var(--accent)_5%,transparent),0_16px_44px_-14px_var(--accent)]">
-              <Icon size={27} strokeWidth={1.4} className="text-accent drop-shadow-[0_0_8px_var(--accent)]" />
+            <span aria-hidden className="glass relative flex size-[60px] shrink-0 items-center justify-center rounded-[18px]">
+              <span className="absolute inset-0 rounded-[inherit] bg-[radial-gradient(circle_at_30%_20%,color-mix(in_oklab,var(--accent)_30%,transparent),transparent_70%)]" />
+              <Icon size={26} strokeWidth={1.5} className="relative text-accent drop-shadow-[0_0_10px_color-mix(in_oklab,var(--accent)_70%,transparent)]" />
             </span>
           )}
           <div className="min-w-0">
-            <h1 aria-label={title} className="title-in truncate font-display text-[54px] leading-[0.92] tracking-[-0.018em]"><Scramble text={title} /></h1>
-            {subtitle && <p className="mt-2 truncate text-[14px] text-fg-3">{subtitle}</p>}
+            <h1 aria-label={title} className="title-in truncate font-display text-[56px] leading-[0.9] tracking-[-0.02em]"><Scramble text={title} /></h1>
+            {subtitle && <p className="mt-2 truncate text-[14px] text-fg-2/80">{subtitle}</p>}
           </div>
         </div>
         <div className="rise flex shrink-0 flex-wrap items-center gap-2" style={{ '--i': 1 } as CSSProperties}>{actions}</div>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto">{children}</div>
+      {bare ? <div className="min-h-0 flex-1 overflow-auto">{children}</div> : (
+        <div className="rise min-h-0 flex-1 px-6 pb-2" style={{ '--i': 2 } as CSSProperties}>
+          <div className="glass h-full overflow-auto rounded-[22px]">{children}</div>
+        </div>
+      )}
     </div>
   )
 }

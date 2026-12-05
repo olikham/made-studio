@@ -10,8 +10,8 @@ import { Button, Field, Input, Page, Segmented, Select, Switch, Textarea } from 
 const slug = (title: string) => `settings-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
 
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section id={slug(title)} data-settings-section={title} className="mx-6 mb-4 grid max-w-[860px] scroll-mt-6 grid-cols-[200px_minmax(0,560px)] gap-6 rounded-2xl border border-line bg-raised/30 px-6 py-6 backdrop-blur-sm first:mt-6">
-    <h2 className="font-display text-[28px] leading-none tracking-[-0.01em]">{title}</h2>
+  <section id={slug(title)} data-settings-section={title} className="mx-6 mb-4 grid max-w-[860px] scroll-mt-6 grid-cols-[200px_minmax(0,560px)] gap-6 rounded-2xl glass px-6 py-6 backdrop-blur-sm first:mt-6">
+    <h2 className="text-[17px] font-semibold tracking-[-0.015em]">{title}</h2>
     <div className="flex flex-col gap-3">{children}</div>
   </section>
 )
@@ -215,7 +215,7 @@ export function SettingsPage() {
   const editors = useApp((st) => st.editors)
 
   return (
-    <Page title="Settings">
+    <Page title="Settings" bare>
       <div className="flex">
       <div ref={body} className="min-w-0 flex-1">
       <Group title="Appearance">

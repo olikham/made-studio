@@ -15,22 +15,22 @@ function Poster({ project: p, more }: { project: Project; more: React.ReactNode 
   const due = deadlineText(p.deadline)
   const wide = p.width >= p.height
   return (
-    <div className="lit-hover group relative isolate overflow-hidden rounded-xl border border-line bg-raised/45">
+    <div className="lit-hover group relative isolate overflow-hidden rounded-[20px] glass">
       <div className="relative flex h-56 items-center justify-center overflow-hidden">
         <div aria-hidden className="absolute inset-0 -z-10">
           {still ? <img src={still} alt="" className="size-full scale-150 object-cover opacity-45 blur-2xl saturate-150" />
-            : <div className="size-full" style={{ background: 'radial-gradient(60% 70% at 50% 45%, color-mix(in oklab, var(--accent) 12%, var(--stage)), var(--stage))' }} />}
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-panel/80" />
+            : <div className="size-full" style={{ background: 'radial-gradient(55% 65% at 50% 55%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 75%)' }} />}
         </div>
-        <div className="relative overflow-hidden rounded-md border border-line-strong bg-stage shadow-[0_18px_40px_-12px_oklch(0_0_0/70%)] transition-transform duration-500 ease-out-strong group-hover:scale-[1.04]"
+        <div className="relative overflow-hidden rounded-lg border border-accent/25 bg-[linear-gradient(160deg,color-mix(in_oklab,var(--accent)_14%,var(--stage)),var(--stage)_65%)] shadow-[0_24px_50px_-16px_oklch(0_0_0/80%),0_0_60px_-24px_var(--accent)] transition-transform duration-500 ease-out-strong group-hover:scale-[1.04]"
           style={{ aspectRatio: `${p.width}/${p.height}`, ...(wide ? { width: '72%' } : { height: '82%' }) }}>
           {still ? <img src={still} alt="" className="absolute inset-0 size-full object-cover" />
-            : <span className="tnum absolute inset-0 flex items-center justify-center text-2xs text-fg-4">{p.width}×{p.height}</span>}
+            : <span className="tnum absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-2xs text-fg-4"><Clapperboard size={20} strokeWidth={1.3} className="text-accent/70" />{p.width}×{p.height}</span>}
+          <span aria-hidden className="absolute inset-0 bg-[linear-gradient(115deg,oklch(1_0_0/10%),transparent_35%)]" />
         </div>
-        <span className="absolute top-2.5 left-2.5 rounded-full border border-line bg-glass px-2 py-0.5 backdrop-blur-md"><Status status={p.status} /></span>
-        <span className="absolute top-2 right-2 rounded-md bg-glass backdrop-blur-md">{more}</span>
+        <span className="glass absolute top-3 left-3 rounded-full px-2.5 py-0.5"><Status status={p.status} /></span>
+        <span className="glass absolute top-2.5 right-2.5 rounded-[9px]">{more}</span>
       </div>
-      <div className="flex items-end gap-3 px-4 pt-3 pb-3.5">
+      <div className="flex items-end gap-3 border-t border-[var(--glass-edge)] px-5 pt-3.5 pb-4">
         <div className="min-w-0 flex-1">
           <div className="truncate font-display text-[23px] leading-tight">{p.name}</div>
           <div className="tnum truncate text-xs text-fg-3">{p.client || 'No client'} · {p.duration}s · {p.fps} fps</div>
@@ -84,7 +84,7 @@ export function Projects() {
   ) : (
     <ContextMenu key={p.id} items={menu(p)}>
       <div {...open(p)} draggable={compact} onDragStart={(e) => e.dataTransfer.setData('text/project', p.id)}
-        className="group rounded-lg border border-line bg-raised/45 p-3 transition-colors duration-100 hover:border-line-strong">
+        className="group rounded-lg glass p-3 transition-colors duration-100 hover:border-line-strong">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <div className="truncate font-medium">{p.name}</div>
@@ -101,7 +101,7 @@ export function Projects() {
   )
 
   return (
-    <Page title="Projects" actions={<>
+    <Page title="Projects" bare={view === 'grid'} actions={<>
       <Input aria-label="Search projects" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} className="w-48" />
       <Select label="Filter by status" className="w-36" value={filter} onChange={setFilter}
         options={[{ value: 'open', label: 'Not archived' }, { value: 'all', label: 'All projects' }, ...STATUS_OPTIONS]} />

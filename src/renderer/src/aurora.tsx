@@ -18,24 +18,27 @@ const VERT = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'
 // Domain-warped noise drawn as slow ribbons of light in the accent and a companion hue,
 // with a soft pool of light that follows the pointer.
 const FRAG = `precision mediump float;
-uniform vec2 uRes;uniform float uTime;uniform vec3 uA;uniform vec3 uB;uniform vec3 uBg;uniform vec2 uMouse;uniform float uLight;
+uniform vec2 uRes;uniform float uTime;uniform vec3 uA;uniform vec3 uB;uniform vec3 uC;uniform vec3 uBg;uniform vec2 uMouse;uniform float uLight;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float n(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
+float n(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*f*(f*(f*6.-15.)+10.);
   return mix(mix(h(i),h(i+vec2(1,0)),u.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),u.x),u.y);}
-float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<3;i++){v+=a*n(p);p=p*1.9+vec2(1.7,9.2);a*=.5;}return v;}
 void main(){
-  vec2 uv=gl_FragCoord.xy/uRes;float ar=uRes.x/uRes.y;vec2 p=vec2(uv.x*ar,uv.y)*1.5;
-  float t=uTime*.035;
-  vec2 q=vec2(fbm(p+vec2(0.,t)),fbm(p+vec2(5.2,1.3)-t));
-  vec2 r=vec2(fbm(p+3.*q+vec2(1.7,9.2)+t*1.6),fbm(p+3.*q+vec2(8.3,2.8)-t*1.2));
-  float f=fbm(p+3.2*r);
-  float ribbon=pow(smoothstep(.25,.95,f),1.6)*1.9;
-  vec3 col=mix(uA,uB,smoothstep(.35,1.05,length(q)*.8+r.y*.3));
-  // Brightest along the top left, fading toward the bottom right, like light through a window.
-  float fall=smoothstep(1.55,.1,(1.-uv.y)*1.1+uv.x*.55);
-  vec2 m=vec2(uMouse.x*ar,uMouse.y);float pool=exp(-3.2*distance(vec2(uv.x*ar,uv.y),m));
-  float k=ribbon*(.35+.65*fall)+pool*.22;
-  vec3 c=uLight>.5?mix(uBg,col,clamp(k*.32,0.,.5)):uBg+col*k*.6;
+  vec2 uv=gl_FragCoord.xy/uRes;float ar=uRes.x/uRes.y;vec2 p=vec2(uv.x*ar,uv.y)*.75;
+  float t=uTime*.045;
+  vec2 q=vec2(fbm(p+vec2(t*.6,t*.2)),fbm(p+vec2(3.1,1.7)-t*.4));
+  float f=fbm(p+1.8*q+vec2(t*.3,-t*.2));
+  // Silk, not smoke: a few broad, slow folds of light in three related colours.
+  vec3 col=mix(uC,uB,smoothstep(.35,.7,q.x));
+  col=mix(col,uA,smoothstep(.5,.78,f));
+  float fold=smoothstep(.22,.74,f);
+  // The sky is lit from above; the middle and lower left, where the work sits, stay dark.
+  float sky=.25+smoothstep(.1,1.,uv.y)*.9+smoothstep(.5,1.,uv.x)*smoothstep(.55,.0,uv.y)*.7;
+  vec2 m=vec2(uMouse.x*ar,uMouse.y);float pool=exp(-2.6*distance(vec2(uv.x*ar,uv.y),m))*.12;
+  float k=fold*(.18+.82*sky)+pool;
+  vec3 c=uLight>.5?mix(uBg,col,clamp(k*.45,0.,.6)):uBg+col*k*1.05;
+  float vig=smoothstep(1.35,.35,length((uv-vec2(.5,.55))*vec2(1.1,1.)));
+  c*=uLight>.5?1.:mix(.8,1.,vig);
   gl_FragColor=vec4(c+(h(gl_FragCoord.xy+t)-.5)/255.,1.);
 }`
 
@@ -57,6 +60,7 @@ export function Aurora({ theme, accent }: { theme?: string; accent?: string }) {
     const light = document.documentElement.dataset.theme === 'light'
     gl.uniform3fv(u('uA'), rgbOf('var(--accent)'))
     gl.uniform3fv(u('uB'), rgbOf('var(--aurora-b)'))
+    gl.uniform3fv(u('uC'), rgbOf('var(--aurora-c)'))
     gl.uniform3fv(u('uBg'), rgbOf('var(--chrome)'))
     gl.uniform1f(u('uLight'), light ? 1 : 0)
 

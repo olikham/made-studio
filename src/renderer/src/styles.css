@@ -7,7 +7,7 @@
 /* ---- Tokens ---------------------------------------------------------------- */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --chrome: oklch(0.142 0.003 264);
+  --chrome: oklch(0.118 0.014 278);
   --panel: oklch(0.172 0.003 264);
   --raised: oklch(0.198 0.004 264);
   --hover: oklch(0.232 0.005 264);
@@ -15,8 +15,11 @@
   --field: oklch(1 0 0 / 3.5%);
   --ambient-a: 16%;
   --ambient-b: oklch(0.45 0.12 268 / 18%);
-  --glass: oklch(0.16 0.004 264 / 64%);
-  --aurora-b: oklch(0.6 0.16 calc(var(--hue) + 150));
+  --glass: oklch(0.175 0.014 278 / 52%);
+  --glass-edge: oklch(1 0 0 / 8%);
+  --glass-top: oklch(1 0 0 / 7%);
+  --aurora-b: oklch(0.62 0.17 calc(var(--hue) - 48));
+  --aurora-c: oklch(0.42 0.17 288);
   --line: oklch(1 0 0 / 6.5%);
   --line-strong: oklch(1 0 0 / 11%);
   --fg: oklch(0.94 0.003 264);
@@ -57,8 +60,11 @@
   --field: oklch(1 0 0);
   --ambient-a: 12%;
   --ambient-b: oklch(0.7 0.08 268 / 14%);
-  --glass: oklch(0.985 0.002 264 / 78%);
-  --aurora-b: oklch(0.72 0.12 calc(var(--hue) + 150));
+  --glass: oklch(0.99 0.004 278 / 62%);
+  --glass-edge: oklch(0 0 0 / 8%);
+  --glass-top: oklch(1 0 0 / 70%);
+  --aurora-b: oklch(0.8 0.1 calc(var(--hue) - 48));
+  --aurora-c: oklch(0.84 0.07 290);
   --line: oklch(0 0 0 / 9%);
   --line-strong: oklch(0 0 0 / 17%);
   --fg: oklch(0.22 0.008 264);
@@ -309,3 +315,14 @@ hyperframes-player { display: block; width: 100%; height: 100%; }
 /* Empty-state emblem: two lights in slow orbit. */
 .orbit { animation: spin 14s linear infinite; }
 .orbit-slow { animation: spin 22s linear infinite reverse; }
+
+/* The one surface material: frosted glass floating over the sky, a lit top edge and a deep soft shadow.
+   In the components layer, so utilities on an element can still adjust it. */
+@layer components {
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-top), 0 30px 80px -36px oklch(0 0 0 / 70%);
+  -webkit-backdrop-filter: blur(28px) saturate(150%); backdrop-filter: blur(28px) saturate(150%);
+}
+}

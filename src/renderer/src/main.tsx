@@ -4,7 +4,7 @@ import { Tooltip } from '@base-ui/react/tooltip'
 import { Toaster } from 'sonner'
 import '@hyperframes/player'
 import './styles.css'
-import { api, attempt, shortcutFor, useApp } from './lib'
+import { api, attempt, cx, shortcutFor, useApp } from './lib'
 import { Button, Spinner } from './ui'
 import { CommandMenu, Sidebar, TitleBar, toggleSidebar } from './shell'
 import { GraphView } from './graph'
@@ -121,7 +121,7 @@ function App() {
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main style={{ animationDelay: `${Math.max(0, 1250 - performance.now())}ms` }} className="app-in mr-2 mb-2 min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-glass shadow-[0_1px_0_oklch(1_0_0/4%)_inset,0_20px_60px_-20px_oklch(0_0_0/60%)] backdrop-blur-2xl">
+        <main style={{ animationDelay: `${Math.max(0, 1250 - performance.now())}ms` }} className={cx('app-in min-w-0 flex-1 overflow-hidden', page === 'workspace' && 'glass mr-2 mb-2 rounded-[18px] !bg-panel/95')}>
             <Boundary page={page}>
               <Suspense fallback={<Spinner label="Opening" />}>
               <div key={page} className="h-full">

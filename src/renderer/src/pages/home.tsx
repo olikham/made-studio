@@ -17,10 +17,10 @@ function Group({ title, count, action, children, bare }: { title: string; count?
   return (
     <section className="min-w-0">
       <header className="mb-3.5 flex items-end gap-3">
-        <h2 className="font-display text-[30px] leading-none tracking-[-0.012em]">{title}{count !== undefined && <span className="tnum ml-2.5 inline-flex h-5 -translate-y-1.5 items-center rounded-full border border-line-strong bg-raised/60 px-1.5 align-middle font-sans text-2xs text-fg-3">{count}</span>}</h2>
+        <h2 className="text-[17px] leading-none font-semibold tracking-[-0.015em]">{title}{count !== undefined && <span className="tnum ml-2.5 inline-flex h-5 -translate-y-px items-center rounded-full border border-line-strong bg-raised/60 px-1.5 align-middle font-sans text-2xs text-fg-3">{count}</span>}</h2>
         <span className="flex-1" />{action}
       </header>
-      {bare ? children : <div className="overflow-hidden rounded-2xl border border-line bg-raised/35 shadow-[0_1px_0_oklch(1_0_0/4%)_inset,0_20px_50px_-30px_oklch(0_0_0/70%)] backdrop-blur-md">{children}</div>}
+      {bare ? children : <div className="overflow-hidden rounded-2xl glass ">{children}</div>}
     </section>
   )
 }
@@ -35,13 +35,13 @@ const row = 'w-full border-b border-line text-left transition-colors duration-15
 function Stat({ icon: Icon, value, label, note, page, hot }: { icon: LucideIcon; value: number | string; label: string; note: string; page: PageId; hot?: boolean }) {
   return (
     <button type="button" onClick={() => useApp.getState().go(page)}
-      className="lit-hover group flex min-w-0 flex-col rounded-2xl border border-line bg-raised/55 p-5 text-left shadow-[0_1px_0_oklch(1_0_0/5%)_inset,0_24px_60px_-28px_oklch(0_0_0/80%)] backdrop-blur-xl">
+      className="lit-hover group flex min-w-0 flex-col rounded-2xl glass p-5 text-left">
       <span className="flex items-center gap-2 text-xs text-fg-3">
         <span className={cx('flex size-7 items-center justify-center rounded-lg border', hot ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line-strong bg-hover/50 text-fg-3')}><Icon size={14} /></span>
         {label}
         <ArrowRight size={12} className="ml-auto opacity-0 transition-[opacity,transform] duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
       </span>
-      <span className={cx('tnum mt-4 font-display text-[56px] leading-[0.85] tracking-[-0.02em]', hot && 'text-accent drop-shadow-[0_0_18px_color-mix(in_oklab,var(--accent)_55%,transparent)]')}>{value}</span>
+      <span className={cx('tnum mt-4 text-[46px] leading-none font-semibold tracking-[-0.045em]', hot && 'text-accent drop-shadow-[0_0_18px_color-mix(in_oklab,var(--accent)_55%,transparent)]')}>{value}</span>
       <span className="mt-2 truncate text-xs text-fg-3">{note}</span>
     </button>
   )
@@ -68,7 +68,7 @@ function Continue({ project }: { project: Project }) {
   const due = deadlineText(project.deadline)
   const open = () => useApp.getState().go('workspace', project.id)
   return (
-    <section aria-label="Pick up where you left off" className="group/c relative isolate grid min-h-[320px] overflow-hidden rounded-[28px] border border-line bg-raised/40 shadow-[0_1px_0_oklch(1_0_0/5%)_inset,0_40px_80px_-40px_oklch(0_0_0/80%)] backdrop-blur-xl lg:grid-cols-[minmax(0,1fr)_30rem]">
+    <section aria-label="Pick up where you left off" className="group/c relative isolate grid min-h-[320px] overflow-hidden rounded-[28px] glass lg:grid-cols-[minmax(0,1fr)_30rem]">
       {/* The project's own picture, blown up and blurred, lights the card like a screen in a dark room. */}
       <div aria-hidden className="absolute inset-0 -z-10">
         {still ? <img src={still} alt="" className="size-full scale-125 object-cover opacity-35 blur-3xl saturate-150" /> : null}
@@ -156,7 +156,7 @@ function StyleTile({ style }: { style: Style }) {
     <button type="button" onClick={() => { useApp.setState({ focus: style.id }); useApp.getState().go('styles') }}
       onMouseEnter={(ev) => ev.currentTarget.querySelectorAll('video').forEach((v) => void v.play().catch(() => null))}
       onMouseLeave={(ev) => ev.currentTarget.querySelectorAll('video').forEach((v) => v.pause())}
-      className="lit-hover group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-raised/45 text-left backdrop-blur-md">
+      className="lit-hover group flex min-w-0 flex-col overflow-hidden rounded-2xl glass text-left">
       <span className="grid h-36 grid-cols-3 gap-px bg-line">
         {[0, 1, 2].map((i) => {
           const e = shown[i]
@@ -173,7 +173,7 @@ function StyleTile({ style }: { style: Style }) {
       </span>
       <span className="flex items-center gap-2 px-4 py-3">
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-display text-[21px] leading-tight">{style.name}</span>
+          <span className="block truncate text-[15px] font-semibold tracking-[-0.01em]">{style.name}</span>
           <span className="block truncate text-2xs text-fg-3">{style.summary || 'No summary yet'}</span>
         </span>
         <span className="tnum shrink-0 text-2xs text-fg-4">{style.examples.length}</span>
@@ -222,18 +222,14 @@ export function Home() {
     <div className="h-full overflow-auto">
       {/* The studio at a glance: a turning sky of everything saved, with the greeting set over it. */}
       <header className="relative isolate h-[500px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_62%,transparent_98%)]">
-        <div aria-hidden className="absolute inset-0 -z-10" style={{
-          background: 'radial-gradient(55% 85% at 70% 40%, color-mix(in oklab, var(--accent) 10%, var(--space)) 0%, var(--space) 55%, transparent 100%), radial-gradient(40% 60% at 92% 10%, var(--ambient-b), transparent 70%)'
-        }} />
         {/* The rim of a planet with light rising behind it, under the turning sky. */}
         <div aria-hidden className="horizon rise absolute top-[80%] left-[8%] aspect-square w-[130%] rounded-full" style={{ '--i': 2 } as CSSProperties} />
         <Constellation className="absolute inset-y-0 right-0 left-[26%]" />
         {[[62, 6, 7, 0.5], [84, 2, 9, 3.2], [48, 14, 11, 6], [96, 22, 8, 8.5]].map(([left, top, dur, delay], i) => (
           <span key={i} aria-hidden className="meteor" style={{ left: `${left}%`, top: `${top}%`, '--dur': `${dur}s`, '--delay': `${delay}s` } as CSSProperties} />
         ))}
-        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-glass via-glass/30 to-transparent to-55%" />
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-glass" />
-        <div className="pointer-events-none relative mx-auto flex h-full max-w-[1200px] flex-col justify-end px-8 pb-28">
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-chrome/70 via-chrome/20 to-transparent to-55%" />
+                <div className="pointer-events-none relative mx-auto flex h-full max-w-[1200px] flex-col justify-end px-8 pb-28">
           <p className="rise text-xs font-medium tracking-[0.08em] text-fg-3 uppercase">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
           <h1 aria-label={greeting()} className="mt-3 font-display text-[92px] leading-[0.88] tracking-[-0.02em]">
             <span aria-hidden>{[...greeting().split(' ')[0]].map((ch, i) => <span key={i} className="letter-in" style={{ '--i': i, '--d': '150ms' } as CSSProperties}>{ch}</span>)}</span>{' '}
@@ -265,7 +261,7 @@ export function Home() {
               {!needs && (
                 <div className="flex items-center gap-4 px-5 py-5">
                   <span className="flex size-11 items-center justify-center rounded-full border border-ok/30 bg-ok/10 text-ok shadow-[0_0_24px_-6px_var(--ok)]"><CircleCheck size={20} strokeWidth={1.6} /></span>
-                  <span><span className="block font-display text-[22px] leading-tight">All clear</span><span className="block text-xs text-fg-3">Nothing due in the next seven days.</span></span>
+                  <span><span className="block text-[15px] font-semibold">All clear</span><span className="block text-xs text-fg-3">Nothing due in the next seven days.</span></span>
                 </div>
               )}
             </Group>
@@ -296,7 +292,7 @@ export function Home() {
                       <span className={cx('absolute -right-px -bottom-px size-2.5 rounded-full ring-2 ring-panel', !e.signedIn ? 'bg-fg-4' : e.working.length ? 'bg-accent' : 'bg-ok')} />
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate font-display text-[21px] leading-tight">{e.name}</span>
+                      <span className="block truncate text-[15px] font-semibold tracking-[-0.01em]">{e.name}</span>
                       <span className="block truncate text-2xs text-fg-3">
                         {!e.signedIn ? 'Not signed in' : e.working.length ? `Editing ${projects.find((p) => p.id === e.working[0])?.name ?? 'a project'}` : 'Ready'}
                       </span>

@@ -193,8 +193,9 @@ export function GraphView() {
 
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
       ctx.globalCompositeOperation = 'source-over'
-      ctx.fillStyle = p.space
-      ctx.fillRect(0, 0, width, height)
+      // In the dark theme the graph floats on the window's own night sky; the light theme keeps its paper.
+      ctx.clearRect(0, 0, width, height)
+      if (!p.dark) { ctx.fillStyle = p.space; ctx.fillRect(0, 0, width, height) }
 
       if (p.dark) {
         const t = now / 1000
@@ -355,7 +356,7 @@ export function GraphView() {
 
   const shown = visible.nodes.length
   return (
-    <div className="relative h-full min-h-0 overflow-hidden bg-(--space)" data-testid="graph-view">
+    <div className="relative h-full min-h-0 overflow-hidden in-data-[theme=light]:bg-(--space)" data-testid="graph-view">
       <h1 className="sr-only">Graph</h1>
       <div ref={wrap} className="absolute inset-0">
         <canvas
@@ -387,7 +388,7 @@ export function GraphView() {
         <p className="absolute top-13 left-3 text-xs text-fg-3">Select something in the explorer or the graph to see what is around it.</p>
       )}
 
-      <fieldset className="absolute top-3 right-3 flex w-48 flex-col gap-0.5 rounded-md border border-line bg-panel/85 p-2 backdrop-blur-sm">
+      <fieldset className="glass absolute top-3 right-3 flex w-48 flex-col gap-0.5 rounded-[16px] p-2.5">
         <legend className="sr-only">Show in the graph</legend>
         <p aria-hidden className="label px-1 pb-1">Show</p>
         {NODE_KINDS.map((k) => (
