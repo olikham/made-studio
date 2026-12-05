@@ -49,7 +49,7 @@ function TemplateGrid({ query }: { query: string }) {
         </div>
       </div>
       {list === null ? <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3 p-4">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-48 rounded-md" />)}</div>
-        : !shown.length ? <Empty icon={LayoutTemplate} title={list.length ? 'No templates match' : 'No templates yet'} action={!list.length && <Button icon={Plus} onClick={() => setSaving(true)}>Save a project as template</Button>}>
+        : !shown.length ? <Empty big icon={LayoutTemplate} title={list.length ? 'No templates match' : 'No templates yet'} action={!list.length && <Button icon={Plus} onClick={() => setSaving(true)}>Save a project as template</Button>}>
             {list.length ? 'Try another search.' : 'Finish a video you like, then save it as a template. New videos can then start from it.'}
           </Empty>
         : (
@@ -164,7 +164,7 @@ function Components({ query }: { query: string }) {
         <Button icon={Plus} onClick={() => setSaving(true)}>Save a component</Button>
       </div>
       {list === null ? <div className="space-y-1 p-4">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-12 rounded-sm" />)}</div>
-        : !shown.length ? <Empty icon={Component} title={list.length ? 'No components match' : 'No components yet'} action={!list.length && <Button icon={Plus} onClick={() => setSaving(true)}>Save a component</Button>}>
+        : !shown.length ? <Empty big icon={Component} title={list.length ? 'No components match' : 'No components yet'} action={!list.length && <Button icon={Plus} onClick={() => setSaving(true)}>Save a component</Button>}>
             {list.length ? 'Try another search.' : 'Save a file from a project’s compositions folder to reuse it in other videos.'}
           </Empty>
         : (
@@ -218,9 +218,9 @@ function Registry({ query }: { query: string }) {
         <p className="text-xs text-fg-3">The official HyperFrames catalogue. Installing needs an internet connection; nothing is uploaded.</p>
         <Segmented label="Registry type" value={type} onChange={setType} options={[{ value: 'all', label: 'All' }, { value: 'block', label: 'Blocks' }, { value: 'component', label: 'Components' }]} />
       </div>
-      {error ? <Empty icon={Blocks} title="The registry could not be listed">{error}</Empty>
+      {error ? <Empty big icon={Blocks} title="The registry could not be listed">{error}</Empty>
         : all === null ? <div className="space-y-1 p-4">{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-12 rounded-sm" />)}</div>
-        : !shown.length ? <Empty icon={Search} title="Nothing matches">Try “transition”, “caption”, “chart” or “logo”.</Empty>
+        : !shown.length ? <Empty big icon={Search} title="Nothing matches">Try “transition”, “caption”, “chart” or “logo”.</Empty>
         : (
           <ul className="p-4" data-testid="registry-list">
             {shown.slice(0, limit).map((i) => (

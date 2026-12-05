@@ -165,7 +165,7 @@ export function Clients() {
   return (
     <Page title="Clients" actions={<Button variant="primary" icon={Plus} onClick={() => openDialog('client')}>New client</Button>}>
       {!items ? <Spinner label="Loading clients" /> : !items.length ? (
-        <Empty icon={Users} title="No clients yet" action={<Button variant="primary" icon={Plus} onClick={() => openDialog('client')}>New client</Button>}>
+        <Empty big icon={Users} title="No clients yet" action={<Button variant="primary" icon={Plus} onClick={() => openDialog('client')}>New client</Button>}>
           A client holds contact details, pricing, a brand kit that new videos start from, and what they owe you.
         </Empty>
       ) : (

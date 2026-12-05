@@ -157,7 +157,7 @@ export function Outreach() {
       <Button variant="primary" icon={Plus} onClick={() => openDialog('prospect')}>New prospect</Button>
     </>}>
       {!items ? <Spinner label="Loading prospects" /> : !items.length ? (
-        <Empty icon={Send} title="No prospects yet" action={<><Button variant="primary" icon={Plus} onClick={() => openDialog('prospect')}>New prospect</Button><Button icon={Upload} onClick={() => void importCsv()}>Import CSV</Button></>}>
+        <Empty big icon={Send} title="No prospects yet" action={<><Button variant="primary" icon={Plus} onClick={() => openDialog('prospect')}>New prospect</Button><Button icon={Upload} onClick={() => void importCsv()}>Import CSV</Button></>}>
           Companies you want to work with. Import a CSV or read your Google Sheets CRM; the sheet is never changed.
         </Empty>
       ) : (

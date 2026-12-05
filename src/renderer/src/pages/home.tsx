@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowRight, Bell, Bot, Clapperboard, ImageOff, Link2, Palette, Plus, Upload } from 'lucide-react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { ArrowRight, Bot, CalendarClock, CircleCheck, Clapperboard, Film, ImageOff, Link2, Network, Palette, Plus, Upload, Zap, type LucideIcon } from 'lucide-react'
+import { Constellation } from '../constellation'
 import type { Reminder, Style } from '@shared/business'
 import type { Project } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
@@ -8,29 +9,43 @@ import { Button, Empty, Kbd, Progress, Status } from '../ui'
 import { importFootage } from './actions'
 import { useAssets } from './assets'
 import { shortDate, useRecords } from './business-ui'
-import { Meter, useNow } from './editors'
+import { AURA, Meter, useNow } from './editors'
+import { Monogram } from '../editors'
 
-/** A titled group on Home: the heading sits above a quiet, framed list. */
+/** A titled group on Home: a serif heading above a frosted panel. */
 function Group({ title, count, action, children, bare }: { title: string; count?: number; action?: ReactNode; children: ReactNode; bare?: boolean }) {
   return (
     <section className="min-w-0">
-      <header className="mb-2.5 flex h-6 items-center gap-2">
-        <h2 className="text-sm font-semibold tracking-[-0.005em]">{title}{count !== undefined && <span className="tnum ml-2 text-xs font-normal text-fg-4">{count}</span>}</h2>
+      <header className="mb-3.5 flex items-end gap-3">
+        <h2 className="font-display text-[30px] leading-none tracking-[-0.012em]">{title}{count !== undefined && <span className="tnum ml-2.5 inline-flex h-5 -translate-y-1.5 items-center rounded-full border border-line-strong bg-raised/60 px-1.5 align-middle font-sans text-2xs text-fg-3">{count}</span>}</h2>
         <span className="flex-1" />{action}
       </header>
-      {bare ? children : <div className="overflow-hidden rounded-lg border border-line bg-raised/45">{children}</div>}
+      {bare ? children : <div className="overflow-hidden rounded-2xl border border-line bg-raised/35 shadow-[0_1px_0_oklch(1_0_0/4%)_inset,0_20px_50px_-30px_oklch(0_0_0/70%)] backdrop-blur-md">{children}</div>}
     </section>
   )
 }
 const More = ({ page, label = 'Open' }: { page: PageId; label?: string }) => (
-  <button type="button" className="group inline-flex items-center gap-1 rounded-sm text-xs text-fg-3 transition-colors duration-100 hover:text-fg" onClick={() => useApp.getState().go(page)}>
+  <button type="button" className="group inline-flex items-center gap-1 rounded-sm pb-0.5 text-xs text-fg-3 transition-colors duration-100 hover:text-accent" onClick={() => useApp.getState().go(page)}>
     {label}<ArrowRight size={12} className="transition-transform duration-150 ease-out-strong group-hover:translate-x-0.5" />
   </button>
 )
-const Note = ({ icon: Icon, children }: { icon: typeof Bell; children: ReactNode }) => (
-  <p className="flex items-center gap-2 px-4 py-3.5 text-xs text-fg-3"><Icon size={13} className="text-fg-4" />{children}</p>
-)
-const row = 'w-full border-b border-line text-left transition-colors duration-100 last:border-0 hover:bg-hover/60'
+const row = 'w-full border-b border-line text-left transition-colors duration-150 last:border-0 hover:bg-[linear-gradient(90deg,color-mix(in_oklab,var(--accent)_9%,transparent),transparent_70%)]'
+
+/** One number about the studio, set large, that opens the page behind it. */
+function Stat({ icon: Icon, value, label, note, page, hot }: { icon: LucideIcon; value: number | string; label: string; note: string; page: PageId; hot?: boolean }) {
+  return (
+    <button type="button" onClick={() => useApp.getState().go(page)}
+      className="lit-hover group flex min-w-0 flex-col rounded-2xl border border-line bg-raised/55 p-5 text-left shadow-[0_1px_0_oklch(1_0_0/5%)_inset,0_24px_60px_-28px_oklch(0_0_0/80%)] backdrop-blur-xl">
+      <span className="flex items-center gap-2 text-xs text-fg-3">
+        <span className={cx('flex size-7 items-center justify-center rounded-lg border', hot ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line-strong bg-hover/50 text-fg-3')}><Icon size={14} /></span>
+        {label}
+        <ArrowRight size={12} className="ml-auto opacity-0 transition-[opacity,transform] duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
+      </span>
+      <span className={cx('tnum mt-4 font-display text-[56px] leading-[0.85] tracking-[-0.02em]', hot && 'text-accent drop-shadow-[0_0_18px_color-mix(in_oklab,var(--accent)_55%,transparent)]')}>{value}</span>
+      <span className="mt-2 truncate text-xs text-fg-3">{note}</span>
+    </button>
+  )
+}
 
 /** The project's own frame shape, filled with its first picture when it has one. */
 function Frame({ project, still, className }: { project: Project; still?: string | null; className?: string }) {
@@ -53,35 +68,62 @@ function Continue({ project }: { project: Project }) {
   const due = deadlineText(project.deadline)
   const open = () => useApp.getState().go('workspace', project.id)
   return (
-    <section aria-label="Pick up where you left off" className="grid overflow-hidden rounded-lg border border-line bg-raised/45 sm:grid-cols-[17rem_minmax(0,1fr)]">
-      <button type="button" onClick={open} aria-label={`Open ${project.name}`} className="h-44 p-3 sm:h-auto"><Frame project={project} still={still} className="size-full" /></button>
-      <div className="flex min-w-0 flex-col gap-4 p-5 sm:pl-2">
-        <div className="min-w-0">
-          <p className="text-xs text-fg-3">Pick up where you left off</p>
-          <p className="mt-1 truncate text-xl font-semibold tracking-[-0.015em]">{project.name}</p>
-          <p className="mt-0.5 truncate text-fg-3">{[project.client || 'No client', project.type].filter(Boolean).join(' · ')}</p>
-        </div>
-        <dl className="grid max-w-md grid-cols-3 gap-4 text-xs">
-          <div><dt className="text-fg-4">Status</dt><dd className="mt-1"><Status status={project.status} /></dd></div>
-          <div><dt className="text-fg-4">Deadline</dt><dd className={cx('tnum mt-1', due.tone || 'text-fg-2')}>{due.text}</dd></div>
-          <div><dt className="text-fg-4">Edited</dt><dd className="mt-1 text-fg-2">{ago(project.updatedAt)}</dd></div>
+    <section aria-label="Pick up where you left off" className="group/c relative isolate grid min-h-[320px] overflow-hidden rounded-[28px] border border-line bg-raised/40 shadow-[0_1px_0_oklch(1_0_0/5%)_inset,0_40px_80px_-40px_oklch(0_0_0/80%)] backdrop-blur-xl lg:grid-cols-[minmax(0,1fr)_30rem]">
+      {/* The project's own picture, blown up and blurred, lights the card like a screen in a dark room. */}
+      <div aria-hidden className="absolute inset-0 -z-10">
+        {still ? <img src={still} alt="" className="size-full scale-125 object-cover opacity-35 blur-3xl saturate-150" /> : null}
+        <div className="absolute inset-0" style={{ background: 'radial-gradient(60% 90% at 82% 50%, color-mix(in oklab, var(--accent) 20%, transparent), transparent 70%), radial-gradient(40% 70% at 0% 100%, var(--ambient-b), transparent 70%)' }} />
+        <div className="absolute inset-0 opacity-50 [mask-image:radial-gradient(70%_100%_at_80%_50%,black,transparent)]" style={{ backgroundImage: 'radial-gradient(oklch(1 0 0 / 14%) 1px, transparent 1px)', backgroundSize: '18px 18px' }} />
+      </div>
+      <div className="flex min-w-0 flex-col p-9">
+        <p className="flex items-center gap-2 text-xs font-medium tracking-[0.08em] text-accent uppercase">
+          <span className="relative flex size-2"><span className="absolute inset-0 animate-ping rounded-full bg-accent opacity-60" /><span className="relative size-2 rounded-full bg-accent" /></span>
+          Pick up where you left off
+        </p>
+        <p className="mt-4 truncate font-display text-[64px] leading-[0.9] tracking-[-0.02em]">{project.name}</p>
+        <p className="mt-2 truncate text-[15px] text-fg-3">{[project.client || 'No client', project.type, `${project.width}×${project.height}`].filter(Boolean).join(' · ')}</p>
+        <dl className="mt-6 flex flex-wrap gap-2 text-xs">
+          {[['Status', <Status key="s" status={project.status} />], ['Deadline', <span key="d" className={cx('tnum', due.tone || 'text-fg-2')}>{due.text}</span>], ['Edited', <span key="e" className="text-fg-2">{ago(project.updatedAt)}</span>]].map(([k, v]) => (
+            <div key={k as string} className="flex items-center gap-2 rounded-full border border-line-strong bg-chrome/40 px-3 py-1.5 backdrop-blur-sm"><dt className="text-fg-4">{k}</dt><dd>{v}</dd></div>
+          ))}
         </dl>
-        <div className="mt-auto flex flex-wrap gap-2">
-          <Button variant="primary" icon={Clapperboard} onClick={open}>Continue {project.name}<Kbd>{keyLabel(sc.editor)}</Kbd></Button>
-          <Button icon={Upload} onClick={() => void importFootage(project.id)}>Import footage</Button>
+        <div className="mt-auto flex flex-wrap gap-2 pt-8">
+          <Button variant="primary" size="lg" icon={Clapperboard} className="halo" onClick={open}>Continue {project.name}<Kbd>{keyLabel(sc.editor)}</Kbd></Button>
+          <Button size="lg" icon={Upload} onClick={() => void importFootage(project.id)}>Import footage</Button>
         </div>
       </div>
+      {/* The video itself, standing on a lit floor and turned slightly toward you; it faces you on hover. */}
+      <button type="button" onClick={open} aria-label={`Open ${project.name}`} className="relative hidden items-center justify-center [perspective:1200px] lg:flex">
+        <div aria-hidden className="absolute bottom-6 left-1/2 h-16 w-[70%] -translate-x-1/2 rounded-[100%] bg-accent/25 blur-2xl" />
+        <div className="relative h-[250px] transition-transform duration-700 ease-out-strong [transform:rotateY(-16deg)_rotateX(5deg)] group-hover/c:[transform:rotateY(0deg)_rotateX(0deg)_scale(1.03)]"
+          style={{ aspectRatio: `${project.width}/${project.height}`, maxWidth: '24rem' }}>
+          <div className="absolute inset-0 overflow-hidden rounded-xl border border-accent/30 bg-stage shadow-[0_0_0_1px_oklch(1_0_0/6%),0_30px_80px_-20px_var(--accent),0_0_120px_-40px_var(--accent)]">
+            {still ? <img src={still} alt="" className="size-full object-cover" />
+              : <div className="flex size-full flex-col items-center justify-center gap-2 bg-[linear-gradient(160deg,color-mix(in_oklab,var(--accent)_14%,var(--stage)),var(--stage)_60%)]">
+                  <Clapperboard size={26} strokeWidth={1.3} className="text-accent/80" /><span className="tnum text-2xs text-fg-4">{project.width}×{project.height}</span>
+                </div>}
+            <div className="absolute inset-0 bg-[linear-gradient(115deg,oklch(1_0_0/12%),transparent_35%)]" />
+          </div>
+        </div>
+      </button>
     </section>
   )
 }
 
 function ProjectRow({ project, note }: { project: Project; note?: string }) {
   const due = deadlineText(project.deadline)
+  const wide = project.width >= project.height
   return (
     <button type="button" onClick={() => useApp.getState().go('workspace', project.id)}
-      className={cx(row, 'grid h-11 grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_8.5rem_6.5rem] items-center gap-3 px-4')}>
-      <span className="truncate font-medium">{project.name}</span>
-      <span className="truncate text-xs text-fg-3">{note ?? (project.client || 'No client')}</span>
+      className={cx(row, 'group grid h-16 grid-cols-[2.25rem_minmax(0,1fr)_8.5rem_6.5rem] items-center gap-4 px-5')}>
+      <span aria-hidden className="flex h-9 items-center justify-center">
+        <span className="rounded-[4px] border border-accent/35 bg-[linear-gradient(160deg,color-mix(in_oklab,var(--accent)_25%,transparent),transparent)] transition-shadow duration-200 group-hover:shadow-[0_0_14px_-2px_var(--accent)]"
+          style={wide ? { width: 34, aspectRatio: `${project.width}/${project.height}` } : { height: 34, aspectRatio: `${project.width}/${project.height}` }} />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[14px] font-medium">{project.name}</span>
+        <span className="block truncate text-xs text-fg-3">{note ?? (project.client || 'No client')}</span>
+      </span>
       <Status status={project.status} />
       <span className={cx('tnum text-right text-xs', due.tone || 'text-fg-3')}>{due.text}</span>
     </button>
@@ -98,8 +140,8 @@ function ReminderRow({ r }: { r: Reminder }) {
     useApp.getState().go(REMINDER_PAGE[r.kind])
   }
   return (
-    <button type="button" onClick={open} data-reminder={r.kind} className={cx(row, 'grid h-11 grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,0.8fr)_4.5rem] items-center gap-3 px-4')}>
-      <span className="text-2xs text-fg-3">{REMINDER_LABEL[r.kind]}</span>
+    <button type="button" onClick={open} data-reminder={r.kind} className={cx(row, 'grid h-14 grid-cols-[5rem_minmax(0,1fr)_minmax(0,0.8fr)_4.5rem] items-center gap-4 px-5')}>
+      <span className={cx('w-fit rounded-full border px-2 py-0.5 text-2xs', r.overdue ? 'border-bad/40 text-bad' : 'border-accent/30 text-accent')}>{REMINDER_LABEL[r.kind]}</span>
       <span className="truncate font-medium">{r.title}</span>
       <span className="truncate text-xs text-fg-3">{r.detail}</span>
       <span className={cx('tnum text-right text-xs', r.overdue ? 'text-bad' : 'text-fg-2')}>{r.overdue ? 'Overdue' : shortDate(r.date) || 'Soon'}</span>
@@ -112,14 +154,16 @@ function StyleTile({ style }: { style: Style }) {
   const shown = style.examples.slice(0, 3)
   return (
     <button type="button" onClick={() => { useApp.setState({ focus: style.id }); useApp.getState().go('styles') }}
-      className="group flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-raised/45 text-left transition-colors duration-100 hover:border-line-strong">
-      <span className="grid h-24 grid-cols-3 gap-px bg-line">
+      onMouseEnter={(ev) => ev.currentTarget.querySelectorAll('video').forEach((v) => void v.play().catch(() => null))}
+      onMouseLeave={(ev) => ev.currentTarget.querySelectorAll('video').forEach((v) => v.pause())}
+      className="lit-hover group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-raised/45 text-left backdrop-blur-md">
+      <span className="grid h-36 grid-cols-3 gap-px bg-line">
         {[0, 1, 2].map((i) => {
           const e = shown[i]
           return (
             <span key={i} className="relative flex items-center justify-center overflow-hidden bg-stage text-fg-4">
-              {e?.kind === 'image' && e.url ? <img src={e.url} alt="" className="absolute inset-0 size-full object-cover" />
-                : e?.kind === 'video' && e.url ? <video src={`${e.url}#t=0.5`} muted preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover" />
+              {e?.kind === 'image' && e.url ? <img src={e.url} alt="" className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out-strong group-hover:scale-105" />
+                : e?.kind === 'video' && e.url ? <video src={`${e.url}#t=0.5`} muted loop playsInline preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out-strong group-hover:scale-105" />
                 : e?.kind === 'link' ? <Link2 size={14} />
                 : e?.kind === 'missing' ? <ImageOff size={14} />
                 : i === 0 ? <Palette size={14} /> : null}
@@ -127,9 +171,9 @@ function StyleTile({ style }: { style: Style }) {
           )
         })}
       </span>
-      <span className="flex items-center gap-2 px-3 py-2.5">
+      <span className="flex items-center gap-2 px-4 py-3">
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{style.name}</span>
+          <span className="block truncate font-display text-[21px] leading-tight">{style.name}</span>
           <span className="block truncate text-2xs text-fg-3">{style.summary || 'No summary yet'}</span>
         </span>
         <span className="tnum shrink-0 text-2xs text-fg-4">{style.examples.length}</span>
@@ -166,31 +210,64 @@ export function Home() {
   const running = renders.filter((r) => r.status === 'rendering' || r.status === 'queued')
   const recent = renders.filter((r) => r.status !== 'rendering' && r.status !== 'queued').slice(0, Math.max(0, 3 - running.length))
   const needs = attention.length + reminders.length
+  const dueSoon = active.filter((p) => { const d = daysUntil(p.deadline); return d !== null && d !== undefined && d >= 0 && d <= 7 }).length
+  const ready = (editors ?? []).filter((e) => e.signedIn && !e.working.length).length
+  const working = (editors ?? []).filter((e) => e.working.length).length
   const summary = [
     active.length ? `${active.length} project${active.length === 1 ? '' : 's'} on the go` : 'No projects on the go',
     needs ? `${needs} thing${needs === 1 ? '' : 's'} need${needs === 1 ? 's' : ''} you` : 'nothing due this week'
   ].join(', ')
 
   return (
-    <div className="h-full overflow-auto bg-panel">
-      <div className="mx-auto flex max-w-[1200px] flex-col gap-8 px-8 pt-8 pb-14">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-xs text-fg-3">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-[-0.02em]">{greeting()}</h1>
-            <p className="mt-1 text-fg-3">{summary}.</p>
+    <div className="h-full overflow-auto">
+      {/* The studio at a glance: a turning sky of everything saved, with the greeting set over it. */}
+      <header className="relative isolate h-[500px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_62%,transparent_98%)]">
+        <div aria-hidden className="absolute inset-0 -z-10" style={{
+          background: 'radial-gradient(55% 85% at 70% 40%, color-mix(in oklab, var(--accent) 10%, var(--space)) 0%, var(--space) 55%, transparent 100%), radial-gradient(40% 60% at 92% 10%, var(--ambient-b), transparent 70%)'
+        }} />
+        {/* The rim of a planet with light rising behind it, under the turning sky. */}
+        <div aria-hidden className="horizon rise absolute top-[80%] left-[8%] aspect-square w-[130%] rounded-full" style={{ '--i': 2 } as CSSProperties} />
+        <Constellation className="absolute inset-y-0 right-0 left-[26%]" />
+        {[[62, 6, 7, 0.5], [84, 2, 9, 3.2], [48, 14, 11, 6], [96, 22, 8, 8.5]].map(([left, top, dur, delay], i) => (
+          <span key={i} aria-hidden className="meteor" style={{ left: `${left}%`, top: `${top}%`, '--dur': `${dur}s`, '--delay': `${delay}s` } as CSSProperties} />
+        ))}
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-glass via-glass/30 to-transparent to-55%" />
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-glass" />
+        <div className="pointer-events-none relative mx-auto flex h-full max-w-[1200px] flex-col justify-end px-8 pb-28">
+          <p className="rise text-xs font-medium tracking-[0.08em] text-fg-3 uppercase">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <h1 aria-label={greeting()} className="mt-3 font-display text-[92px] leading-[0.88] tracking-[-0.02em]">
+            <span aria-hidden>{[...greeting().split(' ')[0]].map((ch, i) => <span key={i} className="letter-in" style={{ '--i': i, '--d': '150ms' } as CSSProperties}>{ch}</span>)}</span>{' '}
+            <em aria-hidden className="letter-in pr-2" style={{ '--i': 6, '--d': '200ms' } as CSSProperties}><span className="shimmer">{greeting().split(' ')[1]}</span></em>
+          </h1>
+          <p className="rise mt-4 max-w-md text-[15px] text-fg-2" style={{ '--i': 5 } as CSSProperties}>{summary}.</p>
+          <div className="rise pointer-events-auto mt-6 flex gap-2" style={{ '--i': 6 } as CSSProperties}>
+            <Button variant="primary" size="lg" icon={Plus} className="halo" onClick={() => useApp.setState({ newProject: true })}>Create a video</Button>
+            <Button size="lg" variant="ghost" icon={Network} onClick={() => useApp.getState().go('graph')}>Open the graph</Button>
           </div>
-          <Button variant={last ? 'secondary' : 'primary'} icon={Plus} onClick={() => useApp.setState({ newProject: true })}>Create a video</Button>
-        </header>
+        </div>
+      </header>
 
-        {last && <Continue project={last} />}
+      <div className="relative z-10 mx-auto -mt-20 flex max-w-[1200px] flex-col gap-12 px-8 pb-16">
+        {/* The studio in four numbers, floating over the bottom of the sky. */}
+        <div className="rise grid grid-cols-2 gap-3 lg:grid-cols-4" style={{ '--i': 6 } as CSSProperties}>
+          <Stat icon={Clapperboard} value={active.length} label="On the go" note={`${projects.filter((p) => p.status === 'delivered').length} delivered so far`} page="projects" />
+          <Stat icon={Zap} value={needs} label="Need you" note={needs ? 'Deadlines, reviews and follow-ups' : 'Nothing due this week'} page="projects" hot={needs > 0} />
+          <Stat icon={CalendarClock} value={dueSoon} label="Due in 7 days" note={dueSoon ? 'Deadlines coming up' : 'No deadlines this week'} page="projects" />
+          <Stat icon={Bot} value={`${ready}/${editors?.length ?? 0}`} label="Editors ready" note={working ? `${working} editing now` : 'Signed in and waiting'} page="editors" hot={working > 0} />
+        </div>
+        {last && <div className="rise" style={{ '--i': 7 } as CSSProperties}><Continue project={last} /></div>}
 
-        <div className="grid gap-8 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-          <div className="flex min-w-0 flex-col gap-8">
+        <div className="rise grid gap-9 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]" style={{ '--i': 8 } as CSSProperties}>
+          <div className="flex min-w-0 flex-col gap-9">
             <Group title="Needs you" count={needs}>
               {attention.map(({ p, note }) => <ProjectRow key={p.id} project={p} note={note} />)}
               {reminders.map((r) => <ReminderRow key={`${r.kind}-${r.id}`} r={r} />)}
-              {!needs && <Note icon={Bell}>Nothing due in the next seven days.</Note>}
+              {!needs && (
+                <div className="flex items-center gap-4 px-5 py-5">
+                  <span className="flex size-11 items-center justify-center rounded-full border border-ok/30 bg-ok/10 text-ok shadow-[0_0_24px_-6px_var(--ok)]"><CircleCheck size={20} strokeWidth={1.6} /></span>
+                  <span><span className="block font-display text-[22px] leading-tight">All clear</span><span className="block text-xs text-fg-3">Nothing due in the next seven days.</span></span>
+                </div>
+              )}
             </Group>
             <Group title="Active projects" count={active.length} action={<More page="projects" label="All projects" />}>
               {active.length ? [...active].sort((a, b) => (a.deadline || '9').localeCompare(b.deadline || '9')).slice(0, 8).map((p) => <ProjectRow key={p.id} project={p} />)
@@ -200,10 +277,10 @@ export function Home() {
             </Group>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-8">
+          <div className="flex min-w-0 flex-col gap-9">
             <Group title="Styles" count={styles?.length} bare action={<More page="styles" label={styles?.length ? 'All styles' : 'Make one'} />}>
               {styles?.length ? (
-                <div className="grid grid-cols-2 gap-3">{styles.slice(0, 4).map((st) => <StyleTile key={st.id} style={st} />)}</div>
+                <div className={cx('grid gap-3', styles.length > 1 && 'grid-cols-2')}>{styles.slice(0, 4).map((st) => <StyleTile key={st.id} style={st} />)}</div>
               ) : styles && (
                 <div className="rounded-lg border border-dashed border-line-strong px-4 py-5 text-xs text-fg-3">Save how you like videos cut, with example edits, and every editor follows it.</div>
               )}
@@ -211,14 +288,15 @@ export function Home() {
 
             <Group title="Editors" count={editors?.length} action={<More page="editors" label="Manage" />}>
               {editors?.length ? editors.map((e) => (
-                <button key={e.id} type="button" onClick={() => useApp.getState().go('editors')} className={cx(row, 'grid grid-cols-[minmax(0,1fr)_7.5rem] items-center gap-4 px-4 py-3')}>
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span aria-hidden className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-hover text-xs font-semibold text-fg-2">
-                      {e.name.slice(0, 1)}
-                      <span className={cx('absolute -right-px -bottom-px size-2 rounded-full ring-2 ring-panel', !e.signedIn ? 'bg-fg-4' : e.working.length ? 'bg-accent' : 'bg-ok')} />
+                <button key={e.id} type="button" onClick={() => useApp.getState().go('editors')} className={cx(row, 'relative isolate grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-4 px-5 py-4')}>
+                  <span aria-hidden className="absolute inset-y-0 left-0 -z-10 w-40" style={{ background: `radial-gradient(80% 90% at 0% 50%, color-mix(in oklab, ${AURA[e.provider] ?? 'var(--accent)'} ${e.signedIn ? 16 : 5}%, transparent), transparent)` }} />
+                  <span className="flex min-w-0 items-center gap-3.5">
+                    <span className={cx('relative shrink-0 rounded-full', e.working.length > 0 && 'lit')} style={{ filter: `drop-shadow(0 0 8px color-mix(in oklab, ${AURA[e.provider] ?? 'var(--accent)'} 45%, transparent))` }}>
+                      <Monogram editor={e} size={36} />
+                      <span className={cx('absolute -right-px -bottom-px size-2.5 rounded-full ring-2 ring-panel', !e.signedIn ? 'bg-fg-4' : e.working.length ? 'bg-accent' : 'bg-ok')} />
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate font-medium">{e.name}</span>
+                      <span className="block truncate font-display text-[21px] leading-tight">{e.name}</span>
                       <span className="block truncate text-2xs text-fg-3">
                         {!e.signedIn ? 'Not signed in' : e.working.length ? `Editing ${projects.find((p) => p.id === e.working[0])?.name ?? 'a project'}` : 'Ready'}
                       </span>

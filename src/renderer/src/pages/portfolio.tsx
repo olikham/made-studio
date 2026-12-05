@@ -127,7 +127,7 @@ export function Portfolio() {
       {add}
     </>}>
       {!items ? <Spinner label="Loading portfolio" /> : !items.length ? (
-        <Empty icon={Briefcase} title="No portfolio pieces yet" action={add}>
+        <Empty big icon={Briefcase} title="No portfolio pieces yet" action={add}>
           Add finished projects or work made elsewhere. Ready pieces are used when drafting replies, and the opportunity analysis shows which styles you still need.
         </Empty>
       ) : (

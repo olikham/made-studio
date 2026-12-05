@@ -14,10 +14,10 @@ const pounds = (n: number) => <NumberFlow value={n} locales="en-GB" format={{ st
 
 function Tile({ label, value, hint, tone }: { label: string; value: number; hint: string; tone?: string }) {
   return (
-    <div className="border-r border-b border-line px-4 py-3">
-      <div className="text-2xs text-fg-3">{label}</div>
-      <div className={cx('tnum mt-0.5 text-xl font-medium tracking-[-0.02em]', tone)}>{pounds(value)}</div>
-      <div className="text-2xs text-fg-4">{hint}</div>
+    <div className="lit-hover rounded-xl border border-line bg-raised/40 px-4 pt-3.5 pb-4 backdrop-blur-sm">
+      <div className="text-xs text-fg-3">{label}</div>
+      <div className={cx('tnum mt-1.5 font-display text-[40px] leading-none tracking-[-0.01em]', tone)}>{pounds(value)}</div>
+      <div className="mt-2 text-2xs text-fg-4">{hint}</div>
     </div>
   )
 }
@@ -240,8 +240,8 @@ export function Finances() {
       <Button variant="primary" icon={PoundSterling} onClick={() => openDialog('payment')}>Record payment</Button>
     </>}>
       {!s ? <Spinner label="Totalling" /> : (
-        <div data-testid="finances">
-          <div className="grid grid-cols-2 border-l border-line lg:grid-cols-3 2xl:grid-cols-6">
+        <div data-testid="finances" className="flex flex-col gap-4 p-6">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
             <Tile label="Money received" value={s.received} hint="Payments that arrived this month" />
             <Tile label="Expenses" value={s.expenses} hint="Including monthly subscriptions" />
             <Tile label="Profit before tax" value={s.profit} hint="Received minus expenses" tone={s.profit < 0 ? 'text-bad' : undefined} />
@@ -249,8 +249,8 @@ export function Finances() {
             <Tile label="Booked future revenue" value={s.booked} hint="Agreed prices not yet invoiced" />
             <Tile label="Recurring monthly revenue" value={s.recurringMonthly} hint="Retainers of recurring clients" />
           </div>
-          <div className="grid border-b border-line xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-            <section className="border-b border-line px-4 py-3 xl:border-r xl:border-b-0">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <section className="rounded-xl border border-line bg-raised/30 px-5 py-4 backdrop-blur-sm">
               <div className="mb-2 flex items-center justify-between"><h3 className="label">Last six months</h3>
                 <Segmented label="Show as" value={view} onChange={setView} options={[{ value: 'chart', label: 'Chart' }, { value: 'table', label: 'Table' }]} /></div>
               {view === 'chart' ? <MonthlyChart months={s.months} /> : (
@@ -262,15 +262,15 @@ export function Finances() {
                 </table>
               )}
             </section>
-            <section className="flex flex-col gap-4 px-4 py-3">
+            <section className="flex flex-col gap-4 rounded-xl border border-line bg-raised/30 px-5 py-4 backdrop-blur-sm">
               <div><h3 className="label mb-2">Goal</h3><Goal s={s} /></div>
               {s.byCategory.length > 0 && <div><h3 className="label mb-2">Costs this month</h3>
                 <p className="text-xs text-fg-2">{s.byCategory.map((c) => `${c.category} ${money(c.amount)}`).join(' · ')}</p></div>}
             </section>
           </div>
-          <div className="grid border-b border-line xl:grid-cols-2">
-            <section className="border-b border-line px-4 py-3 xl:border-r xl:border-b-0"><h3 className="label mb-2">Received by client, all time</h3><HBars rows={byClient} empty="No payments recorded yet." /></section>
-            <section className="px-4 py-3"><h3 className="label mb-2">Profit by project type, all time</h3><HBars rows={byType} empty="No paid projects yet." /></section>
+          <div className="grid gap-4 xl:grid-cols-2">
+            <section className="rounded-xl border border-line bg-raised/30 px-5 py-4 backdrop-blur-sm"><h3 className="label mb-2">Received by client, all time</h3><HBars rows={byClient} empty="No payments recorded yet." /></section>
+            <section className="rounded-xl border border-line bg-raised/30 px-5 py-4 backdrop-blur-sm"><h3 className="label mb-2">Profit by project type, all time</h3><HBars rows={byType} empty="No paid projects yet." /></section>
           </div>
           <Ledger s={s} month={month} />
         </div>

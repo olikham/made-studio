@@ -26,8 +26,8 @@ export function TitleBar() {
   return (
     // Right padding leaves room for the native window controls.
     <header className="drag flex h-11 shrink-0 items-center gap-2.5 pr-36 pl-4">
-      <Mark />
-      <span className="text-[13px] font-semibold tracking-[-0.01em]">Made Studio</span>
+      <span className="drop-shadow-[0_0_10px_var(--accent)]"><Mark /></span>
+      <span className="font-display text-[21px] leading-none tracking-[-0.01em]">Made <em className="text-fg-2">Studio</em></span>
       {page === 'workspace' && project && <span className="truncate text-xs text-fg-3"><span className="mx-1.5 text-fg-4">/</span>{project.client ? `${project.client} / ` : ''}{project.name}</span>}
       <button
         type="button" onClick={() => useApp.setState({ palette: true })}
@@ -99,10 +99,12 @@ export function Sidebar() {
       <button
         type="button" disabled={disabled} aria-label={item.label} aria-current={current ? 'page' : undefined}
         onClick={() => useApp.getState().go(item.page)}
-        className={cx('flex h-7.5 w-full items-center gap-2.5 rounded-md px-2 transition-colors duration-100 disabled:opacity-35',
+        className={cx('relative flex h-8.5 w-full items-center gap-3 rounded-lg px-2.5 text-[13.5px] transition-colors duration-150 disabled:opacity-35',
           collapsed ? 'justify-center' : indent && 'pl-3',
-          current ? 'bg-raised font-medium text-fg shadow-[inset_0_0_0_1px_var(--line)]' : 'text-fg-2 hover:bg-raised/70 hover:text-fg')}>
-        <item.icon size={15} strokeWidth={current ? 2 : 1.75} className={current ? 'text-accent' : 'text-fg-3'} />
+          current
+            ? 'font-medium text-fg [background:linear-gradient(90deg,color-mix(in_oklab,var(--accent)_17%,transparent),color-mix(in_oklab,var(--accent)_3%,transparent))] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_18%,transparent)] before:absolute before:top-2 before:bottom-2 before:-left-2 before:w-[3px] before:rounded-r-full before:bg-accent before:shadow-[0_0_14px_2px_var(--accent)]'
+            : 'text-fg-2 hover:bg-raised/70 hover:text-fg')}>
+        <item.icon size={16} strokeWidth={current ? 2 : 1.75} className={current ? 'text-accent drop-shadow-[0_0_6px_var(--accent)]' : 'text-fg-3'} />
         {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
         {item.page === 'renders' && active > 0 && (collapsed
           ? <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-accent" />
@@ -117,15 +119,19 @@ export function Sidebar() {
   }
   const heading = (title: string) => collapsed
     ? <li key={title} aria-hidden className="mx-2 my-2 h-px bg-line" />
-    : <li key={title} className="px-2 pt-5 pb-1.5 text-2xs font-medium text-fg-4">{title}</li>
+    : <li key={title} className="flex items-center gap-2 px-2.5 pt-5 pb-2 text-2xs font-medium tracking-[0.06em] text-fg-4 uppercase">{title}<span className="h-px flex-1 bg-gradient-to-r from-line to-transparent" /></li>
 
   return (
-    <nav aria-label="Main" className={cx('flex shrink-0 flex-col overflow-auto px-2 pt-1 pb-2', collapsed ? 'w-12' : 'w-56')}>
+    <nav aria-label="Main" className={cx('flex shrink-0 flex-col overflow-auto px-2 pt-2 pb-2', collapsed ? 'w-14' : 'w-60')}>
       <button type="button" onClick={() => useApp.setState({ newProject: true })} aria-label="New video"
-        className={cx('mb-3 flex h-8 items-center gap-2 rounded-md border border-line bg-raised font-medium text-fg shadow-[inset_0_1px_0_oklch(1_0_0/4%)] transition-[background-color,border-color,transform] duration-100 hover:border-line-strong hover:bg-hover active:scale-[0.98]',
-          collapsed ? 'justify-center' : 'px-2')}>
-        <span className="flex size-4.5 items-center justify-center rounded-sm bg-accent text-on-accent"><Plus size={13} strokeWidth={2.25} /></span>
-        {!collapsed && <><span className="flex-1 text-left">New video</span><Kbd>{keyLabel(sc.newProject)}</Kbd></>}
+        className={cx('halo group relative mb-4 flex h-10 items-center gap-2.5 rounded-xl bg-accent font-semibold text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_8px_28px_-8px_var(--accent)] transition-[transform,box-shadow] duration-200 ease-out-strong hover:shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_10px_36px_-6px_var(--accent)] active:scale-[0.98]',
+          collapsed ? 'justify-center' : 'px-3')}>
+        {/* A slow sheen crosses the button on hover. */}
+        <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+          <span className="absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-[linear-gradient(90deg,transparent,oklch(1_0_0/35%),transparent)] opacity-0 transition-[transform,opacity] duration-700 ease-out-strong group-hover:translate-x-[320%] group-hover:opacity-100" />
+        </span>
+        <Plus size={17} strokeWidth={2.5} />
+        {!collapsed && <><span className="flex-1 text-left">New video</span><kbd className="rounded-sm bg-on-accent/12 px-1 font-sans text-2xs font-medium">{keyLabel(sc.newProject)}</kbd></>}
       </button>
       <ul className="flex flex-col gap-px">
         {GROUPS.map((g) => [g.title && heading(g.title), ...g.items.map((i) => row(i))])}
@@ -134,10 +140,10 @@ export function Sidebar() {
           <button type="button" aria-expanded={showBusiness} onClick={() => { localStorage.setItem('business-open', businessOpen ? '0' : '1'); setBusinessOpen(!businessOpen) }}
             aria-label="Business" disabled={onBusiness}
             className={cx('group flex w-full items-center gap-1 rounded-md transition-colors duration-100 disabled:hover:bg-transparent',
-              collapsed ? 'h-7.5 justify-center hover:bg-raised/70' : 'h-6 px-2 text-2xs font-medium text-fg-4 hover:text-fg-2')}>
+              collapsed ? 'h-8.5 justify-center hover:bg-raised/70' : 'h-7 px-2.5 text-2xs font-medium tracking-[0.06em] text-fg-4 uppercase hover:text-fg-2')}>
             {collapsed
-              ? <Briefcase size={15} strokeWidth={1.75} className="text-fg-3" />
-              : <><span className="text-left">Business</span><ChevronRight size={12} className={cx('opacity-70 transition-[transform,opacity] duration-150 ease-out-strong group-hover:opacity-100', showBusiness && 'rotate-90')} /></>}
+              ? <Briefcase size={16} strokeWidth={1.75} className="text-fg-3" />
+              : <><span className="text-left">Business</span><ChevronRight size={12} className={cx('opacity-70 transition-[transform,opacity] duration-150 ease-out-strong group-hover:opacity-100', showBusiness && 'rotate-90')} /><span className="h-px flex-1 bg-gradient-to-r from-line to-transparent" /></>}
           </button>
         </li>
         {showBusiness && BUSINESS.map((i) => row(i))}

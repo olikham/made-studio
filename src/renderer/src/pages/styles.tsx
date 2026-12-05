@@ -5,9 +5,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Clapperboard, ImageOff, Link2, Palette, Plus, Search, Trash2, Upload } from 'lucide-react'
 import { STYLE_FIELDS, type Style, type StyleExample } from '@shared/business'
-import { api, attempt, useApp } from '../lib'
+import { api, attempt, cx, useApp } from '../lib'
 import { Button, Empty, IconButton, Input, Page, Spinner, Status, Textarea } from '../ui'
-import { ListRow, MasterDetail, SaveState, Section, TextField, useAutosave, useRecords } from './business-ui'
+import { MasterDetail, SaveState, Section, TextField, useAutosave, useRecords } from './business-ui'
 
 function ExampleCard({ example, onChange, onRemove }: { example: StyleExample; onChange: (patch: Partial<StyleExample>) => void; onRemove: () => void }) {
   const label = example.name || example.link || 'Example'
@@ -62,14 +62,29 @@ function StyleDetail({ style, save, put, remove }: { style: Style; save: (id: st
 
   return (
     <div data-testid="style-detail">
-      <header className="flex items-center gap-3 border-b border-line px-5 py-4">
-        <div className="min-w-0 flex-1">
-          <Input aria-label="Style name" value={draft.name} onChange={(e) => change({ name: e.target.value })}
-            className="!h-9 border-transparent bg-transparent px-1 text-xl font-semibold tracking-[-0.015em] hover:border-line" />
+      {/* A moodboard banner: the style's own examples, dimmed, with its name set large over them. */}
+      <header className="relative isolate overflow-hidden border-b border-line">
+        <div aria-hidden className="absolute inset-0 -z-10 grid grid-cols-6 gap-px opacity-55">
+          {Array.from({ length: 6 }, (_, i) => draft.examples.filter((e) => e.url && (e.kind === 'image' || e.kind === 'video'))[i % Math.max(1, draft.examples.filter((e) => e.url).length)]).map((e, i) => (
+            <div key={i} className="relative overflow-hidden bg-stage">
+              {e?.kind === 'image' && e.url ? <img src={e.url} alt="" className="absolute inset-0 size-full scale-110 object-cover" />
+                : e?.kind === 'video' && e.url ? <video src={`${e.url}#t=0.5`} muted autoPlay loop playsInline className="absolute inset-0 size-full scale-110 object-cover" />
+                : <div className="size-full" style={{ background: `radial-gradient(80% 80% at ${20 + i * 12}% 30%, color-mix(in oklab, var(--accent) ${8 + (i % 3) * 4}%, var(--stage)), var(--stage))` }} />}
+            </div>
+          ))}
         </div>
-        <SaveState state={state} />
-        <Button icon={Clapperboard} onClick={() => useApp.setState({ styleChoice: style.id, newProject: true })}>New video in this style</Button>
-        <IconButton label="Delete style" icon={Trash2} onClick={remove} />
+        <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,oklch(0_0_0/20%),var(--glass)_88%)] backdrop-blur-[2px]" />
+        <div className="flex items-end gap-3 px-7 pt-24 pb-6">
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-xs font-medium text-accent"><Palette size={13} />Editing style</p>
+            <Input aria-label="Style name" value={draft.name} onChange={(e) => change({ name: e.target.value })}
+              className="!h-14 -ml-1 border-transparent bg-transparent px-1 font-display !text-[48px] leading-none tracking-[-0.015em] hover:border-line focus:bg-glass" />
+            {draft.summary && <p className="mt-1 truncate text-fg-2">{draft.summary}</p>}
+          </div>
+          <SaveState state={state} />
+          <Button variant="primary" icon={Clapperboard} onClick={() => useApp.setState({ styleChoice: style.id, newProject: true })}>New video in this style</Button>
+          <IconButton label="Delete style" icon={Trash2} onClick={remove} className="bg-glass backdrop-blur-md" />
+        </div>
       </header>
 
       <Section title={`Examples the editors learn from · ${draft.examples.length}`}
@@ -131,7 +146,7 @@ export function Styles() {
   return (
     <Page title="Styles" actions={newButton}>
       {!items ? <Spinner label="Loading styles" /> : !items.length ? (
-        <Empty icon={Palette} title="No styles yet" action={newButton}>
+        <Empty big icon={Palette} title="No styles yet" action={newButton}>
           A style is how you like videos cut: pacing, type, colour, motion and sound, plus example videos the editors study before they edit.
         </Empty>
       ) : (
@@ -142,10 +157,26 @@ export function Styles() {
               <input aria-label="Search styles" className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-fg-4" placeholder="Search styles" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
-              {shown.map((s) => (
-                <ListRow key={s.id} testId="style-row" selected={s.id === selected} onClick={() => setSelected(s.id)} title={s.name}
-                  meta={s.summary || 'No summary yet'} aside={`${s.examples.length} example${s.examples.length === 1 ? '' : 's'}`} />
-              ))}
+              {shown.map((s) => {
+                const cover = s.examples.find((e) => e.url && (e.kind === 'image' || e.kind === 'video'))
+                const current = s.id === selected
+                return (
+                  <button key={s.id} type="button" data-testid="style-row" aria-current={current || undefined} onClick={() => setSelected(s.id)}
+                    className={cx('group m-2 mb-0 flex w-[calc(100%-1rem)] items-center gap-3 rounded-xl border p-2 text-left transition-colors duration-150',
+                      current ? 'border-[color-mix(in_oklab,var(--accent)_35%,transparent)] bg-accent-soft' : 'border-transparent hover:bg-raised/60')}>
+                    <span className={cx('relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-stage text-fg-4', current && 'lit')}>
+                      {cover?.kind === 'image' ? <img src={cover.url!} alt="" className="absolute inset-0 size-full object-cover" />
+                        : cover?.kind === 'video' ? <video src={`${cover.url}#t=0.5`} muted preload="metadata" className="absolute inset-0 size-full object-cover" />
+                        : <Palette size={16} />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-display text-[20px] leading-tight">{s.name}</span>
+                      <span className="block truncate text-2xs text-fg-3">{s.summary || 'No summary yet'}</span>
+                      <span className="tnum mt-0.5 block text-2xs text-fg-4">{s.examples.length} example{s.examples.length === 1 ? '' : 's'}</span>
+                    </span>
+                  </button>
+                )
+              })}
             </div>
           </>}
           detail={style && <StyleDetail key={style.id} style={style} save={(id, data) => save(id, data)} put={put}

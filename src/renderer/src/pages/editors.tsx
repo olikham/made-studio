@@ -42,6 +42,40 @@ export function Meter({ label, window, now, editor }: { label: string; window: U
   )
 }
 
+/** A plan limit as a lit ring: the arc fills as the allowance is used, the figure sits in the middle. */
+function Ring({ label, window, now, editor, size = 112 }: { label: string; window: UsageWindow | null; now: number; editor: string; size?: number }) {
+  const expired = !!window?.resetsAt && window.resetsAt * 1000 <= now
+  const used = window && !expired ? Math.min(window.used, 1) : 0
+  const pct = window ? Math.round(Math.min(window.used, 1) * 100) : 0
+  const full = !!window && !expired && window.used >= 1
+  const color = !window || expired ? 'var(--fg-4)' : full ? 'var(--bad)' : window.used >= 0.8 ? 'var(--warn)' : 'var(--accent)'
+  const r = size / 2 - 7, c = 2 * Math.PI * r
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <div role="meter" aria-label={`${editor} ${label} limit used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={window ? pct : undefined}
+        aria-valuetext={window ? `${pct}% used` : 'Not known yet'} className="relative" style={{ width: size, height: size }}>
+        <svg width={size} height={size} className="-rotate-90" aria-hidden>
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line-strong)" strokeWidth={5} />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={5} strokeLinecap="round"
+            strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(used, window ? 0.015 : 0))}
+            style={{ filter: `drop-shadow(0 0 6px ${color})`, transition: 'stroke-dashoffset 600ms var(--ease-out-strong)' }} />
+        </svg>
+        <span className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className={cx('tnum font-display text-[30px] leading-none', !window || expired ? 'text-fg-4' : full ? 'text-bad' : 'text-fg')}>
+            {window ? <NumberFlow value={pct} suffix="%" /> : '—'}
+          </span>
+          <span className="mt-1 text-2xs text-fg-3">{label}</span>
+        </span>
+      </div>
+      <span className={cx('tnum max-w-full truncate text-2xs', full ? 'text-bad' : 'text-fg-3')}>
+        {!window ? 'Not read yet' : full ? `Limit reached · ${resetText(window.resetsAt, now).replace('Resets', 'resets')}` : resetText(window.resetsAt, now)}
+      </span>
+    </div>
+  )
+}
+
+export const AURA: Record<string, string> = { claude: 'oklch(0.7 0.14 40)', codex: 'oklch(0.74 0.1 170)' }
+
 function EditorCard({ editor, now, checking, onCheck, onSignIn, onSettings }: {
   editor: Editor; now: number; checking: boolean; onCheck: () => void; onSignIn: () => void; onSettings: () => void
 }) {
@@ -54,11 +88,13 @@ function EditorCard({ editor, now, checking, onCheck, onSignIn, onSettings }: {
     ? 'Sends Claude one tiny Haiku prompt, which uses a sliver of the 5-hour allowance'
     : 'Asks ChatGPT for the current figures. Uses no allowance.'
   return (
-    <li data-editor-card={editor.name} className="flex aspect-square min-h-60 flex-col rounded-md border border-line bg-raised p-4 hover:border-line-strong">
-      <div className="flex items-start gap-2.5">
-        <Monogram editor={editor} size={28} />
+    <li data-editor-card={editor.name} className="lit-hover relative isolate flex min-h-[340px] flex-col overflow-hidden rounded-2xl border border-line bg-raised/45 p-5">
+      {/* Each provider has its own colour of light, rising from the top of the card. */}
+      <div aria-hidden className="absolute inset-0 -z-10" style={{ background: `radial-gradient(90% 55% at 50% -5%, color-mix(in oklab, ${AURA[editor.provider] ?? 'var(--accent)'} ${editor.signedIn ? 22 : 8}%, transparent), transparent 75%)` }} />
+      <div className="flex items-start gap-3">
+        <span className={cx('rounded-full', editor.working.length > 0 && 'lit')} style={{ filter: `drop-shadow(0 0 10px color-mix(in oklab, ${AURA[editor.provider] ?? 'var(--accent)'} 50%, transparent))` }}><Monogram editor={editor} size={40} /></span>
         <div className="min-w-0 flex-1 leading-tight">
-          <p className="truncate text-sm font-medium">{editor.name}</p>
+          <p className="truncate font-display text-[26px] leading-none">{editor.name}</p>
           <p className="truncate text-2xs text-fg-3">{[PROVIDER_LABEL[editor.provider], plan].filter(Boolean).join(' · ')}</p>
           {account && <p className="selectable truncate text-2xs text-fg-3" title={account}>{account}</p>}
         </div>
@@ -76,12 +112,12 @@ function EditorCard({ editor, now, checking, onCheck, onSignIn, onSettings }: {
         ]} />
       </div>
 
-      <div className="flex flex-1 flex-col justify-center gap-4 py-3">
+      <div className="flex flex-1 flex-col justify-center gap-4 py-4">
         {editor.signedIn ? (
-          <>
-            <Meter label="5-hour" window={usage.fiveHour} now={now} editor={editor.name} />
-            <Meter label="Weekly" window={usage.week} now={now} editor={editor.name} />
-          </>
+          <div className="grid grid-cols-2 gap-3">
+            <Ring label="5-hour" window={usage.fiveHour} now={now} editor={editor.name} />
+            <Ring label="Weekly" window={usage.week} now={now} editor={editor.name} />
+          </div>
         ) : (
           <div className="flex flex-col items-start gap-2">
             <p className="text-xs text-warn">{editor.detail}</p>
@@ -154,22 +190,22 @@ export function EditorsPage() {
   const editing = editors?.find((e) => e.id === settingsFor) ?? null
   return (
     <Page title="Editors">
-      <div className="mx-auto max-w-6xl p-4" data-testid="editors-page">
-        <p className="mb-4 max-w-2xl text-xs text-fg-3">
+      <div className="mx-auto max-w-6xl px-8 py-7" data-testid="editors-page">
+        <p className="mb-5 max-w-2xl text-xs text-fg-3">
           Each editor is one Claude or ChatGPT account. ChatGPT limits refresh on their own; Claude limits update after each edit, or when you press Check.
         </p>
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-5">
           {editors === null
-            ? Array.from({ length: 3 }, (_, i) => <li key={i} className="skeleton aspect-square min-h-60 rounded-md" />)
+            ? Array.from({ length: 3 }, (_, i) => <li key={i} className="skeleton min-h-[340px] rounded-2xl" />)
             : editors.map((e) => (
                 <EditorCard key={e.id} editor={e} now={now} checking={checking.includes(e.id)} onCheck={() => void check(e)}
                   onSignIn={() => setSigning(e)} onSettings={() => setSettingsFor(e.id)} />
               ))}
-          <li className="aspect-square min-h-60">
+          <li className="min-h-[340px]">
             <button type="button" onClick={() => setAdding(true)} data-testid="add-editor-tile"
-              className="group flex size-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line-strong text-fg-3 transition-colors duration-100 hover:border-fg-4 hover:bg-hover hover:text-fg active:scale-[0.99]">
-              <span className="flex size-10 items-center justify-center rounded-full border border-line-strong group-hover:border-fg-4"><Plus size={18} strokeWidth={1.75} /></span>
-              <span className="text-sm font-medium">Add editor</span>
+              className="group flex size-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-line-strong text-fg-3 transition-colors duration-150 hover:border-[color-mix(in_oklab,var(--accent)_45%,transparent)] hover:bg-accent-soft hover:text-fg active:scale-[0.99]">
+              <span className="flex size-14 items-center justify-center rounded-full border border-line-strong transition-[box-shadow,border-color] duration-200 group-hover:border-accent group-hover:text-accent group-hover:shadow-[0_0_24px_-4px_var(--accent)]"><Plus size={22} strokeWidth={1.75} /></span>
+              <span className="font-display text-[24px] text-fg">Add editor</span>
               <span className="text-2xs text-fg-4 group-hover:text-fg-3">A Claude or ChatGPT account</span>
             </button>
           </li>

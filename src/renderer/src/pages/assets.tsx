@@ -58,7 +58,7 @@ function LibraryFolder({ into }: { into: string | undefined }) {
   const shown = (files ?? []).filter((f) => `${f.folder} ${f.name}`.toLowerCase().includes(query.toLowerCase()))
   if (files === null) return <div className="space-y-1 p-4">{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-8 rounded-sm" />)}</div>
   if (!files.length) return (
-    <Empty icon={Library} title="The library folder is empty or not set"
+    <Empty big icon={Library} title="The library folder is empty or not set"
       action={<Button onClick={() => useApp.getState().go('settings')}>Choose a folder in Settings</Button>}>
       Keep stock music, sound effects, logos and B-roll in one folder ({folder || 'none set'}). It is read here, never changed.
     </Empty>
@@ -141,7 +141,7 @@ export function AssetsPage() {
           {assets === null ? (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 p-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton h-36 rounded-md" />)}</div>
           ) : !shown.length ? (
-            <Empty icon={Images} title={assets.length ? 'No assets match' : 'No assets yet'}>
+            <Empty big icon={Images} title={assets.length ? 'No assets match' : 'No assets yet'}>
               {into ? 'Drop files here or use Import. Each asset is stored inside the chosen project.' : 'Create a project first, then import footage into it.'}
             </Empty>
           ) : (

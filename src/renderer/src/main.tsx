@@ -8,6 +8,9 @@ import { api, attempt, shortcutFor, useApp } from './lib'
 import { Button, Spinner } from './ui'
 import { CommandMenu, Sidebar, TitleBar, toggleSidebar } from './shell'
 import { GraphView } from './graph'
+import { Aurora } from './aurora'
+import { Intro } from './intro'
+import { Fx, installTransitions } from './fx'
 import { Home } from './pages/home'
 import { Projects } from './pages/projects'
 import { NewProject } from './pages/new-project'
@@ -89,15 +92,39 @@ function App() {
     return () => window.removeEventListener('keydown', keys)
   }, [])
 
+  // Cards marked lit-hover follow the pointer: a spotlight under it and a slight tilt toward it.
+  useEffect(() => {
+    let current: HTMLElement | null = null
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const move = (e: PointerEvent) => {
+      const el = (e.target as HTMLElement).closest?.<HTMLElement>('.lit-hover') ?? null
+      if (current && current !== el) { current.style.setProperty('--rx', '0deg'); current.style.setProperty('--ry', '0deg') }
+      current = el
+      if (!el) return
+      const r = el.getBoundingClientRect()
+      const x = e.clientX - r.left, y = e.clientY - r.top
+      el.style.setProperty('--mx', `${x}px`); el.style.setProperty('--my', `${y}px`)
+      el.style.setProperty('--px', `${(x / r.width) * 100}%`); el.style.setProperty('--py', `${(y / r.height) * 100}%`)
+      if (!still) {
+        el.style.setProperty('--ry', `${((x / r.width) - 0.5) * 7}deg`)
+        el.style.setProperty('--rx', `${(0.5 - (y / r.height)) * 7}deg`)
+      }
+    }
+    window.addEventListener('pointermove', move, { passive: true })
+    return () => window.removeEventListener('pointermove', move)
+  }, [])
+
   if (!settings) return <Spinner label="Opening Made Studio" />
   return (
     <div className="flex h-full flex-col">
+      <Aurora theme={settings.theme} accent={settings.accent} />
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main className="mr-1.5 mb-1.5 min-w-0 flex-1 overflow-hidden rounded-lg border border-line bg-panel shadow-[0_1px_2px_oklch(0_0_0/20%)]">
+        <main style={{ animationDelay: `${Math.max(0, 1250 - performance.now())}ms` }} className="app-in mr-2 mb-2 min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-glass shadow-[0_1px_0_oklch(1_0_0/4%)_inset,0_20px_60px_-20px_oklch(0_0_0/60%)] backdrop-blur-2xl">
             <Boundary page={page}>
               <Suspense fallback={<Spinner label="Opening" />}>
+              <div key={page} className="h-full">
               {page === 'home' && <Home />}
               {page === 'graph' && <GraphView />}
               {page === 'projects' && <Projects />}
@@ -113,6 +140,7 @@ function App() {
               {page === 'finances' && <Finances />}
               {page === 'editors' && <EditorsPage />}
               {page === 'styles' && <Styles />}
+              </div>
               </Suspense>
             </Boundary>
         </main>
@@ -125,10 +153,14 @@ function App() {
   )
 }
 
+installTransitions()
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Tooltip.Provider delay={450} closeDelay={0}>
       <App />
+      <Intro />
+      <Fx />
       {/* Bottom centre keeps toasts off the agent composer, which sits bottom right in the editor. */}
       <Toaster position="bottom-center" visibleToasts={3} offset={16} />
     </Tooltip.Provider>

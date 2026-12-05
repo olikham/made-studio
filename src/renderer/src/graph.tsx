@@ -17,10 +17,10 @@ const NAMED = new Set<NodeKind>(['client', 'project', 'editor', 'tag', 'brand'])
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const stored = <T,>(name: string, fallback: T): T => { try { return (JSON.parse(localStorage.getItem(name) ?? 'null') as T) ?? fallback } catch { return fallback } }
-const withAlpha = (color: string, a: number) => color.replace(/\)\s*$/, ` / ${a})`)
+export const withAlpha = (color: string, a: number) => color.replace(/\)\s*$/, ` / ${a})`)
 
-interface Palette { space: string; line: string; label: string; labelDim: string; accent: string; dark: boolean; kinds: Record<NodeKind, string> }
-function readPalette(): Palette {
+export interface Palette { space: string; line: string; label: string; labelDim: string; accent: string; dark: boolean; kinds: Record<NodeKind, string> }
+export function readPalette(): Palette {
   const css = getComputedStyle(document.documentElement)
   const v = (name: string) => css.getPropertyValue(name).trim()
   return {
@@ -32,7 +32,7 @@ function readPalette(): Palette {
 
 /** A soft round glow drawn once per colour and stamped for every node. */
 const sprites = new Map<string, HTMLCanvasElement>()
-function glow(color: string): HTMLCanvasElement {
+export function glow(color: string): HTMLCanvasElement {
   let sprite = sprites.get(color)
   if (sprite) return sprite
   sprite = document.createElement('canvas')

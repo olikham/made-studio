@@ -4,12 +4,46 @@ import { Archive, Columns3, Copy, Ellipsis, FolderOpen, LayoutGrid, List, Pencil
 import { PROJECT_STATUSES, STATUS_LABELS, type Project, type ProjectStatus } from '@shared/types'
 import { ago, api, attempt, cx, deadlineText, money, useApp } from '../lib'
 import { Button, ContextMenu, Dialog, Empty, Input, Menu, Page, Segmented, Select, Status, StatusDot, STATUS_OPTIONS, type MenuEntry } from '../ui'
+import { useAssets } from './assets'
 
 type View = 'list' | 'grid' | 'board'
 
+/** A project as a poster: its first picture set in the video's own frame shape, lit from behind by itself. */
+function Poster({ project: p, more }: { project: Project; more: React.ReactNode }) {
+  const { assets } = useAssets(p.id)
+  const still = assets?.find((a) => a.thumbUrl && !a.missing)?.thumbUrl
+  const due = deadlineText(p.deadline)
+  const wide = p.width >= p.height
+  return (
+    <div className="lit-hover group relative isolate overflow-hidden rounded-xl border border-line bg-raised/45">
+      <div className="relative flex h-56 items-center justify-center overflow-hidden">
+        <div aria-hidden className="absolute inset-0 -z-10">
+          {still ? <img src={still} alt="" className="size-full scale-150 object-cover opacity-45 blur-2xl saturate-150" />
+            : <div className="size-full" style={{ background: 'radial-gradient(60% 70% at 50% 45%, color-mix(in oklab, var(--accent) 12%, var(--stage)), var(--stage))' }} />}
+          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-panel/80" />
+        </div>
+        <div className="relative overflow-hidden rounded-md border border-line-strong bg-stage shadow-[0_18px_40px_-12px_oklch(0_0_0/70%)] transition-transform duration-500 ease-out-strong group-hover:scale-[1.04]"
+          style={{ aspectRatio: `${p.width}/${p.height}`, ...(wide ? { width: '72%' } : { height: '82%' }) }}>
+          {still ? <img src={still} alt="" className="absolute inset-0 size-full object-cover" />
+            : <span className="tnum absolute inset-0 flex items-center justify-center text-2xs text-fg-4">{p.width}×{p.height}</span>}
+        </div>
+        <span className="absolute top-2.5 left-2.5 rounded-full border border-line bg-glass px-2 py-0.5 backdrop-blur-md"><Status status={p.status} /></span>
+        <span className="absolute top-2 right-2 rounded-md bg-glass backdrop-blur-md">{more}</span>
+      </div>
+      <div className="flex items-end gap-3 px-4 pt-3 pb-3.5">
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-display text-[23px] leading-tight">{p.name}</div>
+          <div className="tnum truncate text-xs text-fg-3">{p.client || 'No client'} · {p.duration}s · {p.fps} fps</div>
+        </div>
+        <span className={cx('tnum shrink-0 text-xs', due.tone || 'text-fg-4')}>{due.text}</span>
+      </div>
+    </div>
+  )
+}
+
 export function Projects() {
   const { projects } = useApp()
-  const [view, setView] = useState<View>((localStorage.getItem('project-view') as View) || 'list')
+  const [view, setView] = useState<View>((localStorage.getItem('project-view') as View) || 'grid')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'open' | 'all' | ProjectStatus>('open')
   const [renaming, setRenaming] = useState<Project | null>(null)
@@ -43,15 +77,14 @@ export function Projects() {
   })
   const format = (p: Project) => `${p.width}×${p.height} · ${p.fps} fps · ${p.duration}s`
 
-  const card = (p: Project, compact = false) => (
+  const card = (p: Project, compact = false) => !compact ? (
+    <ContextMenu key={p.id} items={menu(p)}>
+      <div {...open(p)}><Poster project={p} more={more(p)} /></div>
+    </ContextMenu>
+  ) : (
     <ContextMenu key={p.id} items={menu(p)}>
       <div {...open(p)} draggable={compact} onDragStart={(e) => e.dataTransfer.setData('text/project', p.id)}
         className="group rounded-lg border border-line bg-raised/45 p-3 transition-colors duration-100 hover:border-line-strong">
-        {!compact && (
-          <div className="mb-3 flex h-28 items-center justify-center rounded-sm bg-stage">
-            <div className="flex items-center justify-center rounded-[2px] border border-line-strong text-2xs text-fg-3" style={{ aspectRatio: `${p.width}/${p.height}`, ...(p.width >= p.height ? { width: '62%' } : { height: '86%' }) }}>{p.width}×{p.height}</div>
-          </div>
-        )}
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <div className="truncate font-medium">{p.name}</div>
@@ -83,7 +116,7 @@ export function Projects() {
       <Button variant="primary" icon={Plus} onClick={() => useApp.setState({ newProject: true })}>New video</Button>
     </>}>
       {!shown.length ? (
-        <Empty icon={Clapperboard} title={projects.length ? 'No projects match' : 'No projects yet'}
+        <Empty big icon={Clapperboard} title={projects.length ? 'No projects match' : 'No projects yet'}
           action={!projects.length && <Button variant="primary" icon={Plus} onClick={() => useApp.setState({ newProject: true })}>Create a video</Button>}>
           {projects.length ? 'Clear the search or change the status filter.' : 'Create a video, or import a folder that already holds a HyperFrames composition.'}
         </Empty>
@@ -108,7 +141,7 @@ export function Projects() {
           ))}
         </div>
       ) : view === 'grid' ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3 p-4">{shown.map((p) => card(p))}</div>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-5 p-8">{shown.map((p) => card(p))}</div>
       ) : (
         <div className="flex h-full min-w-max gap-px bg-line">
           {PROJECT_STATUSES.filter((s) => s !== 'archived' || filter === 'all' || filter === 'archived').map((status) => (

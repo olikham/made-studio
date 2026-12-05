@@ -150,7 +150,7 @@ function Listings({ editorId }: { editorId: string }) {
   if (!items) return <Spinner label="Loading listings" />
   if (!items.length) {
     return (
-      <Empty icon={Radar} title="No listings yet" action={<Button variant="primary" icon={Plus} onClick={() => openDialog('opportunity')}>Add a listing</Button>}>
+      <Empty big icon={Radar} title="No listings yet" action={<Button variant="primary" icon={Plus} onClick={() => openDialog('opportunity')}>Add a listing</Button>}>
         Paste job listings from your Discord servers. An editor can read each one, and the analysis shows what clients ask for most.
       </Empty>
     )

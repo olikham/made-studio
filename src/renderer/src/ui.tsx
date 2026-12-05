@@ -5,14 +5,14 @@ import { ContextMenu as BaseContext } from '@base-ui/react/context-menu'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
-import { Check, ChevronDown, LoaderCircle, X, type LucideIcon } from 'lucide-react'
-import type { ComponentProps, ReactElement, ReactNode } from 'react'
+import { Bot, Briefcase, Check, ChevronDown, FolderKanban, Images, LayoutTemplate, ListVideo, LoaderCircle, Palette, PoundSterling, Radar, Send, Settings, Users, X, type LucideIcon } from 'lucide-react'
+import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import { STATUS_LABELS, type ProjectStatus } from '@shared/types'
 import { cx } from './lib'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-on-accent hover:brightness-110 font-medium shadow-[inset_0_1px_0_oklch(1_0_0/18%)]',
+  primary: 'bg-accent text-on-accent hover:brightness-110 font-medium shadow-[inset_0_1px_0_oklch(1_0_0/22%),0_4px_16px_-6px_var(--accent)] hover:shadow-[inset_0_1px_0_oklch(1_0_0/22%),0_6px_24px_-4px_var(--accent)]',
   secondary: 'bg-raised text-fg border border-line hover:bg-hover hover:border-line-strong shadow-[inset_0_1px_0_oklch(1_0_0/3%)]',
   ghost: 'text-fg-2 hover:bg-hover hover:text-fg',
   danger: 'text-bad border border-line bg-raised hover:bg-hover hover:border-line-strong'
@@ -24,7 +24,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, busy, c
     <button
       type="button" {...props} disabled={props.disabled || busy}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-[background-color,border-color,filter,transform] duration-100 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45',
+        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-[background-color,border-color,filter,transform,box-shadow] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45',
         size === 'sm' ? 'h-6 px-2 text-xs' : size === 'lg' ? 'h-8 px-3.5' : 'h-7 px-2.5', variants[variant], className)}
     >
       {busy ? <LoaderCircle size={14} className="spin" /> : Icon && <Icon size={14} strokeWidth={1.75} />}
@@ -210,10 +210,28 @@ export const Status = ({ status }: { status: ProjectStatus }) => (
 )
 export const STATUS_OPTIONS = (Object.keys(STATUS_LABELS) as ProjectStatus[]).map((value) => ({ value, label: STATUS_LABELS[value] }))
 
-export function Empty({ icon: Icon, title, children, action }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode }) {
+export function Empty({ icon: Icon, title, children, action, big }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode; big?: boolean }) {
+  if (big) return (
+    // A whole page with nothing in it yet: a lit emblem in orbit, a serif title, and the next step.
+    <div className="relative isolate flex h-full min-h-[420px] flex-col items-center justify-center p-8 text-center">
+      <div aria-hidden className="absolute top-1/2 left-1/2 -z-10 size-[560px] -translate-x-1/2 -translate-y-[60%] rounded-full" style={{ background: 'radial-gradient(circle, color-mix(in oklab, var(--accent) 12%, transparent), transparent 62%)' }} />
+      <div aria-hidden className="rise relative mb-7 flex size-44 items-center justify-center">
+        <span className="absolute inset-0 rounded-full border border-accent/15" />
+        <span className="absolute inset-5 rounded-full border border-accent/25" />
+        <span className="orbit absolute inset-0 rounded-full"><span className="absolute top-1/2 -left-[3px] size-1.5 rounded-full bg-accent shadow-[0_0_12px_2px_var(--accent)]" /></span>
+        <span className="orbit-slow absolute inset-5 rounded-full"><span className="absolute -top-[2px] left-1/2 size-1 rounded-full bg-fg shadow-[0_0_8px_1px_var(--accent)]" /></span>
+        <span className="relative flex size-20 items-center justify-center rounded-[22px] border border-accent/40 bg-[linear-gradient(160deg,color-mix(in_oklab,var(--accent)_22%,transparent),transparent_70%)] shadow-[0_0_0_6px_color-mix(in_oklab,var(--accent)_6%,transparent),0_20px_60px_-12px_var(--accent)] backdrop-blur-md">
+          <Icon size={30} strokeWidth={1.4} className="text-accent drop-shadow-[0_0_10px_var(--accent)]" />
+        </span>
+      </div>
+      <p className="rise font-display text-[44px] leading-none tracking-[-0.015em]" style={{ '--i': 1 } as CSSProperties}>{title}</p>
+      {children && <p className="rise mt-3 max-w-md text-[14px] leading-relaxed text-fg-3" style={{ '--i': 2 } as CSSProperties}>{children}</p>}
+      {action && <div className="rise mt-6 flex gap-2" style={{ '--i': 3 } as CSSProperties}>{action}</div>}
+    </div>
+  )
   return (
     <div className="flex h-full min-h-32 flex-col items-center justify-center gap-1.5 p-6 text-center">
-      <Icon size={20} strokeWidth={1.5} className="mb-1 text-fg-4" />
+      <span className="mb-1.5 flex size-10 items-center justify-center rounded-xl border border-accent/25 bg-accent-soft"><Icon size={18} strokeWidth={1.5} className="text-accent" /></span>
       <p className="font-medium text-fg-2">{title}</p>
       {children && <p className="max-w-sm text-xs text-fg-3">{children}</p>}
       {action && <div className="mt-2 flex gap-2">{action}</div>}
@@ -231,12 +249,70 @@ export const Progress = ({ value, label }: { value: number; label: string }) => 
   </div>
 )
 
-export function Page({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+/** One line under each page title saying what the page is for. */
+const PAGE_LINES: Record<string, string> = {
+  Projects: 'Every video you are making, from brief to delivery.',
+  Styles: 'How your videos should feel, written down and shown by example.',
+  Assets: 'Footage, pictures, sound and fonts across every project.',
+  Library: 'Templates and saved pieces to start from.',
+  Editors: 'The Claude and ChatGPT accounts that do the editing.',
+  'Render queue': 'Videos being made into files, and the ones already done.',
+  Clients: 'The people and brands you make videos for.',
+  Opportunities: 'Job listings worth a reply.',
+  Outreach: 'People you are reaching out to.',
+  Portfolio: 'The work you show off.',
+  Finances: 'Invoices, payments, expenses and time.',
+  Settings: 'How Made Studio looks and works.'
+}
+
+const GLYPHS = 'ABCDEFGHJKLMNOPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz#%&*+<>/'
+
+/** Text that decodes itself: each letter cycles through glyphs, then locks in, left to right. */
+export function Scramble({ text, ms = 650 }: { text: string; ms?: number }) {
+  const [shown, setShown] = useState(text)
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setShown(text)
+    const start = performance.now()
+    let raf = 0
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / ms)
+      const done = Math.floor(p * text.length)
+      setShown([...text].map((ch, i) => (i < done || ch === ' ' ? ch : GLYPHS[Math.floor(Math.random() * GLYPHS.length)])).join(''))
+      if (p < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [text, ms])
+  return <span aria-hidden>{shown}</span>
+}
+
+const PAGE_ICONS: Record<string, LucideIcon> = {
+  Projects: FolderKanban, Styles: Palette, Assets: Images, Library: LayoutTemplate, Editors: Bot, 'Render queue': ListVideo,
+  Clients: Users, Opportunities: Radar, Outreach: Send, Portfolio: Briefcase, Finances: PoundSterling, Settings
+}
+
+export function Page({ title, actions, children, subtitle = PAGE_LINES[title] }: { title: string; actions?: ReactNode; children: ReactNode; subtitle?: string }) {
+  const Icon = PAGE_ICONS[title]
   return (
-    <div className="flex h-full min-h-0 flex-col bg-panel">
-      <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-line px-5">
-        <h1 className="truncate text-lg font-semibold tracking-[-0.015em]">{title}</h1>
-        <div className="flex items-center gap-2">{actions}</div>
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="relative isolate flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-4 px-8 pt-10 pb-6">
+        {/* Light falling on the title from above, and a lit hairline under the header that fades out. */}
+        <div aria-hidden className="absolute inset-0 -z-10" style={{
+          background: 'radial-gradient(640px 220px at 6% -20%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 75%), linear-gradient(to bottom, oklch(1 0 0 / 2.5%), transparent)'
+        }} />
+        <div aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-[linear-gradient(90deg,color-mix(in_oklab,var(--accent)_55%,transparent),var(--line)_35%,var(--line)_70%,transparent)]" />
+        <div className="rise flex min-w-0 items-center gap-5">
+          {Icon && (
+            <span aria-hidden className="relative flex size-16 shrink-0 items-center justify-center rounded-[20px] border border-accent/35 bg-[linear-gradient(150deg,color-mix(in_oklab,var(--accent)_24%,transparent),transparent_75%)] shadow-[0_0_0_5px_color-mix(in_oklab,var(--accent)_5%,transparent),0_16px_44px_-14px_var(--accent)]">
+              <Icon size={27} strokeWidth={1.4} className="text-accent drop-shadow-[0_0_8px_var(--accent)]" />
+            </span>
+          )}
+          <div className="min-w-0">
+            <h1 aria-label={title} className="title-in truncate font-display text-[54px] leading-[0.92] tracking-[-0.018em]"><Scramble text={title} /></h1>
+            {subtitle && <p className="mt-2 truncate text-[14px] text-fg-3">{subtitle}</p>}
+          </div>
+        </div>
+        <div className="rise flex shrink-0 flex-wrap items-center gap-2" style={{ '--i': 1 } as CSSProperties}>{actions}</div>
       </header>
       <div className="min-h-0 flex-1 overflow-auto">{children}</div>
     </div>

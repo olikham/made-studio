@@ -102,7 +102,7 @@ export function Renders() {
   return (
     <Page title="Render queue">
       {renders.length ? renders.map((job) => <RenderRow key={job.id} job={job} />)
-        : <Empty icon={Film} title="Nothing in the queue">Open a project and choose Render. Progress, logs and checks appear here.</Empty>}
+        : <Empty big icon={Film} title="Nothing in the queue">Open a project and choose Render. Progress, logs and checks appear here.</Empty>}
     </Page>
   )
 }
