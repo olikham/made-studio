@@ -154,6 +154,8 @@ export type AgentEvent =
   | { t: 'denied'; id: string; tool: string; detail: string; rule: string }
   | { t: 'files'; files: { path: string; change: string }[]; before: string; after: string }
   | { t: 'validation'; ok: boolean; errors: number; warnings: number }
+  /** Frames Made Studio took after an edit; round 2 is after the automatic review round. */
+  | { t: 'review'; round: number; images: string[]; reviewedByEditor: boolean; error?: string }
   | { t: 'usage'; input: number; output: number; cached: number }
   | { t: 'limits'; windows: { label: string; used: number; resetsAt: number; key?: string }[] }
   | { t: 'error'; text: string; hint?: string }

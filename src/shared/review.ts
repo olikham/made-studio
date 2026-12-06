@@ -1,0 +1,37 @@
+/** The review loop: what Made Studio does with the frames it takes after an edit. Pure. */
+import type { AgentEvent } from './types'
+
+const relativeTo = (base: string, path: string): string => {
+  const norm = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '')
+  const root = norm(base)
+  const full = norm(path)
+  return full.toLowerCase().startsWith(`${root.toLowerCase()}/`) ? full.slice(root.length + 1) : full
+}
+
+/** The contact sheets from `hyperframes snapshot --review --json`, relative to the project. */
+export function parseReview(json: unknown, projectDir: string): { images: string[]; error: string | null } {
+  const data = json as { ok?: boolean; error?: unknown; contactSheets?: unknown } | null
+  if (!data || typeof data !== 'object') return { images: [], error: 'The review frames could not be read.' }
+  if (data.ok !== true) return { images: [], error: typeof data.error === 'string' && data.error ? data.error : 'The review frames could not be taken.' }
+  const sheets = Array.isArray(data.contactSheets) ? data.contactSheets.filter((p): p is string => typeof p === 'string') : []
+  if (!sheets.length) return { images: [], error: 'The review produced no contact sheets.' }
+  return { images: sheets.map((p) => relativeTo(projectDir, p)), error: null }
+}
+
+/** Whether the editor ran its own review: a finished `hyperframes snapshot … --review` call. */
+export function reviewedByEditor(events: AgentEvent[]): boolean {
+  return events.some((e) => e.t === 'tool' && (e.name === 'Bash' || e.name === 'PowerShell') && e.status === 'ok'
+    && e.summary.includes('hyperframes snapshot') && e.summary.includes('--review'))
+}
+
+/** One automatic round, only when the editor did not look at its own frames. */
+export function decideRound(o: { agent: 'claude' | 'codex'; reviewed: boolean; enabled: boolean; images: string[]; cancelled: boolean }): boolean {
+  return o.enabled && !o.cancelled && o.images.length > 0 && (o.agent === 'codex' || !o.reviewed)
+}
+
+export function reviewPrompt(images: string[], agent: 'claude' | 'codex'): string {
+  const head = 'Made Studio took the review frames of your edit. Open each image below and study it against the quality bar in CLAUDE.md / AGENTS.md, PROJECT_CONTEXT.md and studio/DIRECTION.md: hook, hierarchy, readability and hold time, safe areas, clipping and overlap, contrast, motion, the ending. Fix what fails with the smallest change that fully solves it. If nothing fails, change nothing and say so. Reply with what you checked and what you changed.'
+  return agent === 'codex'
+    ? `${head.replace('Open each image below', 'Look at each image')}\nThe review images are attached.`
+    : `${head}\nReview images (project-relative):\n${images.map((p) => `  - ${p}`).join('\n')}`
+}
