@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { toast } from 'sonner'
 import {
   ArrowUp, Bookmark, Brain, Check, ChevronRight, CircleAlert, CircleX, Clock, Copy, FileDiff, FileText, LoaderCircle,
-  Paperclip, Pencil, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen, ChevronDown
+  Paperclip, Pencil, Eye, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen, ChevronDown
 } from 'lucide-react'
 import { ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId } from '@shared/types'
 import { ago, api, attempt, cx, duration, timecode, useApp } from '../lib'
@@ -11,6 +11,7 @@ import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea } from '.
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
 import { seek, useWork } from './store'
 import { References } from './references'
+import { reviewPrompt } from '@shared/review'
 import { droppedPaths, importAndAttach } from '../pages/actions'
 
 type Starter = { label: string; short: string; note: string; role: RoleId; text: string }
@@ -60,7 +61,42 @@ function Tool({ e }: { e: Extract<AgentEvent, { t: 'tool' }> }) {
   )
 }
 
-const Session = memo(function Session({ session, latest, onResend, onFix }: { session: AgentSession; latest: boolean; onResend: (s: AgentSession, text?: string) => void; onFix: () => void }) {
+/** A project file as a URL the app's own media protocol serves. */
+const projectFile = (dir: string, rel: string) => `msmedia://file/?p=${encodeURIComponent(`${dir.replace(/[\/]+$/, '')}/${rel}`)}`
+
+const REVIEW_LABEL = (e: Extract<AgentEvent, { t: 'review' }>) =>
+  e.error ? `Review frames could not be taken: ${e.error}`
+    : e.round > 1 ? 'Frames after the review round'
+      : e.reviewedByEditor ? 'Editor reviewed its frames' : 'Review round sent: the editor had not looked at its frames'
+
+function Review({ e, dir, canFix, onFix }: { e: Extract<AgentEvent, { t: 'review' }>; dir: string; canFix: boolean; onFix: () => void }) {
+  const busy = useWork((w) => w.busy)
+  const [open, setOpen] = useState<string | null>(null)
+  return (
+    <div className="flex flex-col gap-1.5 rounded-sm border border-line p-2" data-testid="review-sheets">
+      <div className="flex min-h-6 items-center gap-2 text-xs">
+        {e.error ? <CircleAlert size={13} className="shrink-0 text-warn" /> : <Eye size={13} className="shrink-0 text-fg-3" />}
+        <span className="min-w-0 flex-1 text-fg-2">{REVIEW_LABEL(e)}</span>
+        {canFix && <Button size="sm" icon={Wrench} disabled={!!busy} onClick={onFix} data-testid="review-fix">Send back to fix</Button>}
+      </div>
+      {e.images.length > 0 && (
+        <div className="flex gap-1.5 overflow-x-auto">
+          {e.images.map((rel) => (
+            <button key={rel} type="button" data-testid="review-sheet" title={rel.split('/').pop()} onClick={() => setOpen(rel)}
+              className="shrink-0 overflow-hidden rounded-[4px] border border-line outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent">
+              <img src={projectFile(dir, rel)} alt={rel.split('/').pop()} className="h-16 w-auto object-cover" draggable={false} />
+            </button>
+          ))}
+        </div>
+      )}
+      <Dialog open={open !== null} onClose={() => setOpen(null)} width={1100} title={open?.split('/').pop() ?? ''} description="Frames Made Studio took after the edit">
+        {open && <img src={projectFile(dir, open)} alt={open.split('/').pop()} className="max-h-[70vh] w-full object-contain" />}
+      </Dialog>
+    </div>
+  )
+}
+
+const Session = memo(function Session({ session, latest, dir, onResend, onFix, onReview }: { session: AgentSession; latest: boolean; dir: string; onResend: (s: AgentSession, text?: string) => void; onFix: () => void; onReview: (s: AgentSession, images: string[]) => void }) {
   const busy = useWork((w) => w.busy)
   const who = useApp((s) => s.editors?.find((e) => e.id === session.editorId)?.name) ?? (session.agent === 'claude' ? 'Claude' : 'Codex')
   const running = session.status === 'running'
@@ -116,6 +152,10 @@ const Session = memo(function Session({ session, latest, onResend, onFix }: { se
             {!e.ok && latest && <Button size="sm" disabled={!!busy} onClick={() => onResend(session, 'Run hyperframes check, then fix every error it reports.')}>Fix errors</Button>}
           </div>
         )
+        if (e.t === 'review') {
+          const last = session.events.findLastIndex((x) => x.t === 'review')
+          return <Review key={i} e={e} dir={dir} canFix={latest && i === last && e.images.length > 0 && !running} onFix={() => onReview(session, e.images)} />
+        }
         if (e.t === 'error') return (
           <div key={i} role="alert" className="rounded-md border border-line-strong p-2.5">
             <p className="flex items-start gap-1.5 text-bad"><CircleAlert size={14} className="mt-0.5 shrink-0" /><span className="selectable whitespace-pre-wrap">{e.text}</span></p>
@@ -233,6 +273,16 @@ export function AgentPanel({ project }: { project: Project }) {
     }), false)
   }
   const prompts = (sessions ?? []).map((s) => s.prompt).reverse()
+  // The frames go back to the same editor's conversation, the way the automatic round sends them.
+  const sendReview = (s: AgentSession, images: string[]) => {
+    const same = editors.find((e) => e.id === s.editorId)
+    const provider = same?.provider ?? agent
+    if (provider === 'manual') return
+    void submit(request(reviewPrompt(images, provider), {
+      ...(same ? { agent: same.provider, editorId: same.id, model: s.model, effort: s.effort } : {}),
+      role: 'revision', resume: true, time: null, range: null, attachments: images
+    }), false)
+  }
   // A review only helps once its findings are fixed: send the open issues straight back as one revision.
   const fixIssues = async () => {
     const qa = await attempt(() => api('qa.get', { projectId: project.id }), 'Could not read the review')
@@ -284,7 +334,7 @@ export function AgentPanel({ project }: { project: Project }) {
         onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {sessions === null ? <div className="space-y-2 p-3"><div className="skeleton h-14 rounded-md" /><div className="skeleton h-7 rounded-sm" /></div>
           : !sessions.length || view === 'refs' ? <References project={project} />
-          : sessions.map((s, i) => <Session key={s.id} session={s} latest={i === sessions.length - 1} onResend={resend} onFix={fixIssues} />)}
+          : sessions.map((s, i) => <Session key={s.id} session={s} latest={i === sessions.length - 1} dir={project.dir} onResend={resend} onFix={fixIssues} onReview={sendReview} />)}
       </div>
 
       <div className="shrink-0 p-2.5 pt-2">

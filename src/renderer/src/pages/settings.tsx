@@ -103,6 +103,7 @@ function Automation() {
   return (
     <Group title="Automation">
       <Switch checked={s.automation.checkAfterEdit} onChange={(checkAfterEdit) => save({ checkAfterEdit })} label="Check the composition after each edit" hint="Runs hyperframes check when an editor changes the video, and shows the result in the conversation." />
+      <Switch checked={s.automation.reviewRound} onChange={(reviewRound) => save({ reviewRound })} label="Send a fix round when an editor skips its review" hint="Made Studio always takes the review frames after an edit. When Claude did not look at its own, or the editor is ChatGPT, it sends them back once to fix." />
       <Switch checked={s.automation.draftRender} onChange={(draftRender) => save({ draftRender })} label="Queue a draft render after a successful edit" hint="Only when the check passes. Renders run on this computer and land in the project's renders folder." />
       <Switch checked={s.automation.briefFile} onChange={(briefFile) => save({ briefFile })} label="Write a standard brief when a video is created" hint="Saves studio/BRIEF.md from the New video form: client, canvas, deadline, price, brief, style and brand." />
       <Switch checked={s.automation.reminders} onChange={(reminders) => save({ reminders })} label="Remind me about deadlines, invoices and follow-ups" hint="Shown on Home, and as a desktop notification when daily reminders are on." />
