@@ -5,7 +5,7 @@ import type { Reminder, Style } from '@shared/business'
 import type { Project } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { ago, api, attempt, cx, daysUntil, deadlineText, useApp, useShortcuts, type Page as PageId } from '../lib'
-import { Button, Empty, Kbd, Progress, Status } from '../ui'
+import { Button, Cover, Empty, Kbd, Progress, Status } from '../ui'
 import { importFootage } from './actions'
 import { useAssets } from './assets'
 import { shortDate, useRecords } from './business-ui'
@@ -25,7 +25,7 @@ function Group({ title, count, action, children, bare }: { title: string; count?
   )
 }
 const More = ({ page, label = 'Open' }: { page: PageId; label?: string }) => (
-  <button type="button" className="group inline-flex items-center gap-1 rounded-sm pb-0.5 text-xs text-fg-3 transition-colors duration-100 hover:text-accent" onClick={() => useApp.getState().go(page)}>
+  <button type="button" className="group inline-flex items-center gap-1 rounded-full border border-[var(--glass-edge)] bg-[var(--glass)] px-2.5 py-1 text-xs text-fg-2 backdrop-blur-md transition-colors duration-100 hover:text-accent" onClick={() => useApp.getState().go(page)}>
     {label}<ArrowRight size={12} className="transition-transform duration-150 ease-out-strong group-hover:translate-x-0.5" />
   </button>
 )
@@ -157,7 +157,9 @@ function StyleTile({ style }: { style: Style }) {
       onMouseEnter={(ev) => ev.currentTarget.querySelectorAll('video').forEach((v) => void v.play().catch(() => null))}
       onMouseLeave={(ev) => ev.currentTarget.querySelectorAll('video').forEach((v) => v.pause())}
       className="lit-hover group flex min-w-0 flex-col overflow-hidden rounded-2xl glass text-left">
-      <span className="grid h-36 grid-cols-3 gap-px bg-line">
+      {shown.length === 0 ? (
+        <Cover name={style.name} className="h-36"><span className="relative font-display text-[64px] leading-none text-white/80 transition-transform duration-500 ease-out-strong group-hover:scale-110">{style.name.slice(0, 1)}</span></Cover>
+      ) : <span className="grid h-36 grid-cols-3 gap-px bg-line">
         {[0, 1, 2].map((i) => {
           const e = shown[i]
           return (
@@ -170,7 +172,7 @@ function StyleTile({ style }: { style: Style }) {
             </span>
           )
         })}
-      </span>
+      </span>}
       <span className="flex items-center gap-2 px-4 py-3">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold tracking-[-0.01em]">{style.name}</span>

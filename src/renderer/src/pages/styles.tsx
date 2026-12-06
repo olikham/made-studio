@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Clapperboard, ImageOff, Link2, Palette, Plus, Search, Trash2, Upload } from 'lucide-react'
 import { STYLE_FIELDS, type Style, type StyleExample } from '@shared/business'
 import { api, attempt, cx, useApp } from '../lib'
-import { Button, Empty, IconButton, Input, Page, Spinner, Status, Textarea } from '../ui'
+import { Button, Cover, Empty, IconButton, Input, Page, Spinner, Status, Textarea } from '../ui'
 import { MasterDetail, SaveState, Section, TextField, useAutosave, useRecords } from './business-ui'
 
 function ExampleCard({ example, onChange, onRemove }: { example: StyleExample; onChange: (patch: Partial<StyleExample>) => void; onRemove: () => void }) {
@@ -78,7 +78,7 @@ function StyleDetail({ style, save, put, remove }: { style: Style; save: (id: st
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-1.5 text-xs font-medium text-accent"><Palette size={13} />Editing style</p>
             <Input aria-label="Style name" value={draft.name} onChange={(e) => change({ name: e.target.value })}
-              className="!h-14 -ml-1 border-transparent bg-transparent px-1 font-display !text-[48px] leading-none tracking-[-0.015em] hover:border-line focus:bg-glass" />
+              className="!h-14 -ml-1 border-transparent bg-transparent !shadow-none backdrop-blur-none px-1 font-display !text-[48px] leading-none tracking-[-0.015em] hover:border-line focus:bg-glass" />
             {draft.summary && <p className="mt-1 truncate text-fg-2">{draft.summary}</p>}
           </div>
           <SaveState state={state} />
@@ -167,7 +167,7 @@ export function Styles() {
                     <span className={cx('relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-stage text-fg-4', current && 'lit')}>
                       {cover?.kind === 'image' ? <img src={cover.url!} alt="" className="absolute inset-0 size-full object-cover" />
                         : cover?.kind === 'video' ? <video src={`${cover.url}#t=0.5`} muted preload="metadata" className="absolute inset-0 size-full object-cover" />
-                        : <Palette size={16} />}
+                        : <Cover name={s.name} className="size-full"><span className="relative font-display text-[26px] leading-none">{s.name.slice(0, 1)}</span></Cover>}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-display text-[20px] leading-tight">{s.name}</span>

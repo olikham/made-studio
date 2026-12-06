@@ -1,4 +1,4 @@
-import { Component, lazy, StrictMode, Suspense, useEffect, type ReactNode } from 'react'
+import { Component, lazy, StrictMode, Suspense, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Toaster } from 'sonner'
@@ -65,7 +65,8 @@ function App() {
     })
   }, [])
 
-  useEffect(() => {
+  // Before any child effect runs, so the sky reads the new theme's colours, not the old ones.
+  useLayoutEffect(() => {
     if (!settings) return
     document.documentElement.dataset.theme = settings.theme
     document.documentElement.dataset.accent = settings.accent

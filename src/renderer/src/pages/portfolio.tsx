@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Briefcase, Copy, Film, ImageIcon, Plus, Trash2 } from 'lucide-react'
 import { PERMISSION_LABELS, canPublish, type PortfolioPiece } from '@shared/business'
 import { api, attempt, cx, useApp } from '../lib'
-import { Button, Empty, Field, IconButton, Menu, Page, Segmented, Select, Spinner } from '../ui'
+import { Button, Cover, Empty, Field, IconButton, Menu, Page, Segmented, Select, Spinner } from '../ui'
 import { ListField, NumberField, SaveState, Section, TextField, copy, useAutosave, useRecords } from './business-ui'
 
 const PUBLICATION = { draft: 'Draft', ready: 'Ready to use', published: 'Published' } as const
@@ -12,10 +12,9 @@ const PUBLICATION = { draft: 'Draft', ready: 'Ready to use', published: 'Publish
 function Card({ p, selected, onClick }: { p: PortfolioPiece; selected: boolean; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} aria-current={selected || undefined} data-piece={p.title}
-      className={cx('flex flex-col overflow-hidden rounded-md border text-left', selected ? 'border-accent' : 'border-line hover:border-line-strong')}>
-      <span className="flex aspect-video items-center justify-center bg-chrome">
-        {p.thumbUrl ? <img src={p.thumbUrl} alt="" className="h-full w-full object-contain" /> : <Film size={18} className="text-fg-4" />}
-      </span>
+      className={cx('lit-hover glass group flex flex-col overflow-hidden rounded-[16px] text-left transition-colors duration-150', selected ? '!border-accent/70 shadow-[0_0_0_1px_var(--accent),0_20px_50px_-24px_var(--accent)]' : 'hover:!border-line-strong')}>
+      {p.thumbUrl ? <span className="flex aspect-video items-center justify-center bg-chrome"><img src={p.thumbUrl} alt="" className="h-full w-full object-contain" /></span>
+        : <Cover name={p.title} className="aspect-video"><Film size={20} className="relative opacity-70" /></Cover>}
       <span className="flex flex-col gap-0.5 p-2.5">
         <span className="truncate font-medium">{p.title}</span>
         <span className="truncate text-2xs text-fg-3">{[p.style, p.industry, p.aspect].filter(Boolean).join(' · ') || 'No style set'}</span>

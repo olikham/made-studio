@@ -210,6 +210,21 @@ export const Status = ({ status }: { status: ProjectStatus }) => (
 )
 export const STATUS_OPTIONS = (Object.keys(STATUS_LABELS) as ProjectStatus[]).map((value) => ({ value, label: STATUS_LABELS[value] }))
 
+/** A cover for something with no picture yet: a soft light in a colour of its own, picked from its name. */
+export function Cover({ name, className, children }: { name: string; className?: string; children?: ReactNode }) {
+  let h = 7
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  // Hues that sit well on the sky: teal, sea, blue, violet, rose and amber.
+  const hues = [195, 170, 235, 285, 335, 55], hue = hues[h % hues.length], x = 15 + ((h >>> 9) % 55), y = 10 + ((h >>> 5) % 45)
+  return (
+    <span className={cx('relative flex items-center justify-center overflow-hidden text-white/70', className)}
+      style={{ background: `radial-gradient(110% 95% at ${x}% ${y}%, oklch(0.6 0.12 ${hue} / 70%), transparent 62%), radial-gradient(90% 80% at ${100 - x}% 105%, oklch(0.5 0.12 ${(hue + 40) % 360} / 50%), transparent 66%), oklch(0.16 0.015 ${hue})` }}>
+      <span aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(160deg,oklch(1_0_0/10%),transparent_40%)]" />
+      {children}
+    </span>
+  )
+}
+
 export function Empty({ icon: Icon, title, children, action, big }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode; big?: boolean }) {
   if (big) return (
     // A whole page with nothing in it yet: a lit emblem in orbit, a serif title, and the next step.

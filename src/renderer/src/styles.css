@@ -7,7 +7,7 @@
 /* ---- Tokens ---------------------------------------------------------------- */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --chrome: oklch(0.118 0.014 278);
+  --chrome: oklch(0.142 0.003 264);
   --panel: oklch(0.172 0.003 264);
   --raised: oklch(0.198 0.004 264);
   --hover: oklch(0.232 0.005 264);
@@ -15,10 +15,10 @@
   --field: oklch(1 0 0 / 3.5%);
   --ambient-a: 16%;
   --ambient-b: oklch(0.45 0.12 268 / 18%);
-  --glass: oklch(0.175 0.014 278 / 52%);
+  --glass: oklch(0.17 0.004 264 / 56%);
   --glass-edge: oklch(1 0 0 / 8%);
   --glass-top: oklch(1 0 0 / 7%);
-  --aurora-b: oklch(0.62 0.17 calc(var(--hue) - 48));
+  --aurora-b: oklch(0.6 0.16 calc(var(--hue) + 150));
   --aurora-c: oklch(0.42 0.17 288);
   --line: oklch(1 0 0 / 6.5%);
   --line-strong: oklch(1 0 0 / 11%);
@@ -63,7 +63,7 @@
   --glass: oklch(0.99 0.004 278 / 62%);
   --glass-edge: oklch(0 0 0 / 8%);
   --glass-top: oklch(1 0 0 / 70%);
-  --aurora-b: oklch(0.8 0.1 calc(var(--hue) - 48));
+  --aurora-b: oklch(0.72 0.12 calc(var(--hue) + 150));
   --aurora-c: oklch(0.84 0.07 290);
   --line: oklch(0 0 0 / 9%);
   --line-strong: oklch(0 0 0 / 17%);
