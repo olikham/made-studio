@@ -27,11 +27,15 @@ Use the camera button to attach the current frame, or the pencil to draw on it f
 
 ## Check, render, deliver
 - **Check** runs `hyperframes check`. Click a timestamp to jump to a problem, or send the list to
-  the agent.
+  the agent. Text is checked against the safe areas of the project's platform (TikTok, Reels or
+  Shorts for vertical video, title-safe margins otherwise), and the check also looks at every
+  transition, where overlaps often hide.
 - **Render** (`Ctrl+R`) adds a job to the queue. Presets of a different shape are disabled; 4K needs a
   1080p project of the same shape. GPU encoding speeds up only the encode step.
-- Each finished render is verified (resolution, frame rate, duration, decoding, audio peak and
-  silence).
+- Each finished render is verified: resolution, frame rate, duration, decoding, silence, overall
+  loudness (target −14 LUFS, a warning outside −16 to −12), true peak (a warning above −1 dBTP) and
+  single-frame flashes. These three are warnings, never failures, so they never block delivery. The
+  **QA** tab lists every result of the latest render under "Latest render verification".
 - **Deliver** asks you to confirm the visual checklist, then creates
   `Exports\client\project\v1\`. Source files are included only if you switch that on.
 
@@ -41,7 +45,12 @@ official editor for hand-adjusting elements; reload the preview afterwards and s
 The Made Studio timeline shows what HyperFrames reports, with markers, selections and audio
 waveforms. Clips whose `data-start` and `data-duration` are plain values can be edited:
 
-- **Drag a clip** to move it. Its edges snap to the playhead, markers, the selection and other clips;
+- **Music beats.** When the video has music (the longest audio clip of five seconds or more), its beats
+  show as small ticks along the ruler, with downbeats taller. Hover the ticks for the tempo. Beats are
+  measured on this computer and measured again only when the music or its place changes; editors get
+  them in PROJECT_CONTEXT.md so cuts can land on the beat.
+- **Drag a clip** to move it. Its edges snap to the playhead, markers, the selection, other clips and
+  the music's beats;
   hold **Alt** while dragging to turn snapping off. Positions always land on whole frames.
 - **Drag its right edge** to trim it.
 - **Alt+←/→** moves the focused clip one frame (add **Shift** for ten). It saves after a short pause.
@@ -107,8 +116,19 @@ then type what should change. Box, arrow and pen marks and four colours are ther
 prompt** attaches the marked frame and adds the notes, with where each one is and the frame's time,
 to your instruction.
 
+## Review frames after an edit
+After an editor changes the video, Made Studio takes the review frames itself (each scene, every cut,
+and the beats at phone width) and shows them under the editor's report. Click one to see it large.
+
+- If Claude did not look at its own frames, or the editor is ChatGPT (which cannot take them), Made
+  Studio sends the frames back to the same conversation once to fix what fails, then takes the frames
+  again. This uses one more editor turn.
+- **Send back to fix** on the latest frames sends them back whenever you want another look.
+- Switch the automatic round off in **Settings › Automation** ("Send a fix round when an editor skips
+  its review"). The frames are still taken and shown.
+
 ## Automation, notifications and backups
-**Settings › Automation** turns on or off the check after each edit, a draft render after an edit
+**Settings › Automation** turns on or off the check after each edit, the review fix round, a draft render after an edit
 that passes, the standard brief file, and reminders. It also lists what always happens and what is
 always left to you. **Notifications** covers renders, an editor finishing while you are in another
 app, and daily reminders. **Backups** sets how many database backups are kept and can back up now.

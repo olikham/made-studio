@@ -39,7 +39,7 @@ mkdirSync(join(project.dir, 'assets', 'audio'), { recursive: true })
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-stream_loop', '15', '-i', join(project.dir, 'click.wav'), '-t', '8', join(project.dir, 'assets', 'audio', 'music.wav')])
 rmSync(join(project.dir, 'click.wav'))
 const indexHtml = join(project.dir, 'index.html')
-writeFileSync(indexHtml, readFileSync(indexHtml, 'utf8').replace(/(<h1 id="title")/, '<audio id="music" src="assets/audio/music.wav" data-start="0" data-duration="6" data-track-index="3"></audio>\n      $1'))
+writeFileSync(indexHtml, readFileSync(indexHtml, 'utf8').replace(/(<h1 id="title")/, '<audio id="beat-track" src="assets/audio/music.wav" data-start="0" data-duration="6" data-track-index="3"></audio>\n      $1'))
 
 const s = await launch(name, { MADE_STUDIO_PROJECTS_ROOT: join(work, name, 'projects') })
 const { page } = s
@@ -81,6 +81,27 @@ try {
     await s.shot('q-02-beat-lane')
   })
 
+  await check('a render is checked for loudness and flashes, and QA lists what it found', async () => {
+    let job = await s.call('render.enqueue', { projectId: project.id, settings: { preset: 'tiktok', format: 'mp4', quality: 'draft', fps: 30, resolution: 'native', gpu: false } })
+    for (let i = 0; i < 300 && !['completed', 'failed'].includes(job.status); i++) {
+      await page.waitForTimeout(1000)
+      job = (await s.call('render.list')).find((j) => j.id === job.id)
+    }
+    assert(job.status === 'completed', `render ${job.status}: ${job.error ?? ''}`)
+    const labels = job.qa.map((q) => q.label)
+    assert(labels.includes('Loudness') && labels.includes('True peak') && labels.includes('Flashes'), `QA rows: ${labels.join(', ')}`)
+    assert(!labels.includes('Audio clipping'), 'old clipping row still there')
+    const loud = job.qa.find((q) => q.label === 'Loudness')
+    assert(loud.status !== 'fail' && /LUFS \(target -14\)/.test(loud.detail), `loudness: ${JSON.stringify(loud)}`)
+    await nav('Editor')
+    await page.getByRole('radio', { name: 'QA' }).click()
+    const list = page.getByTestId('render-findings')
+    await list.waitFor({ timeout: 15_000 })
+    const text = await list.textContent()
+    assert(text.includes('Loudness') && text.includes(loud.detail), `loudness not listed in QA: ${text}`)
+    await s.shot('q-03-qa-render-findings')
+  })
+
   await check('the review round setting is on by default and stays changed', async () => {
     await nav('Settings')
     const toggle = page.getByRole('switch', { name: 'Send a fix round when an editor skips its review' })
@@ -95,6 +116,33 @@ try {
     await again.waitFor()
     assert(!(await again.isChecked()), 'change did not persist')
     await again.click()
+  })
+
+  // --live: one real ChatGPT edit with this computer's Codex sign-in (uses a little of its allowance).
+  if (process.argv.includes('--live')) await check('a ChatGPT edit gets the review frames and one fix round', async () => {
+    const editor = (await s.call('editors.list')).find((e) => e.provider === 'codex' && !e.managed)
+      ?? await s.call('editors.create', { provider: 'codex', name: 'ChatGPT (this computer)', managed: false })
+    await s.call('settings.set', { consent: { claude: false, codex: true } })
+    const { sessionId: id } = await s.call('agent.send', {
+      projectId: project.id, agent: 'codex', editorId: editor.id, model: '', effort: '', role: 'editor',
+      text: 'Make the title text 10% larger. Change nothing else.', time: null, range: null, attachments: [], resume: false
+    })
+    let session
+    for (let i = 0; i < 1200; i++) {
+      await page.waitForTimeout(1000)
+      session = (await s.call('agent.history', { projectId: project.id })).find((x) => x.id === id)
+      if (session && session.status !== 'running') break
+    }
+    const reviews = session.events.filter((e) => e.t === 'review')
+    const statuses = session.events.filter((e) => e.t === 'status').map((e) => e.text)
+    console.log(`  status ${session.status}; reviews ${JSON.stringify(reviews)}; statuses ${statuses.join(' > ')}`)
+    assert(session.status === 'completed', `session ${session.status}`)
+    assert(reviews[0]?.round === 1 && reviews[0].images.length > 0 && reviews[0].reviewedByEditor === false, 'no round-1 review frames')
+    assert(statuses.some((t) => t.startsWith('Sending a review round')), 'no review round sent')
+    assert(reviews[1]?.round === 2, 'no frames after the round')
+    await nav('Editor')
+    await page.getByTestId('review-sheets').last().waitFor({ timeout: 30_000 })
+    await s.shot('q-04-live-review')
   })
 
   assert(!s.errors.length, `console errors: ${s.errors.join(' | ')}`)

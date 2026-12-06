@@ -107,6 +107,28 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 - Toasts sit bottom centre, clear of the agent composer; the composer's note is one line.
 - Tests: `tests/improvements.test.ts` (11); `node tests/e2e/improvements.mjs` (run after smoke.mjs).
 
+## Edit quality: working
+- **Review frames after an edit.** After an editor changes the video, Made Studio runs
+  `hyperframes snapshot --review` itself and shows the contact sheets (scenes, every cut, phone width)
+  under the report; click one to see it large. If Claude did not run its own review, or the editor is
+  ChatGPT (whose sandbox cannot take snapshots), the frames go back to the same conversation once to fix
+  what fails, then are taken again. **Send back to fix** sends another round on demand. Setting:
+  Automation › "Send a fix round when an editor skips its review" (on by default).
+- **Beat map.** The longest audio clip of 5s or more is the music. Its beats, downbeats and tempo are
+  measured locally (`hyperframes audio`, never the cloud), honour the clip's trim, are cached in
+  `.studio/beats.json` until the file or clip changes, show as a lane along the ruler, are snap
+  targets for moving and trimming clips, and are listed in PROJECT_CONTEXT.md ("Music beats").
+- **Platform checks.** The composition check uses the project's platform for safe areas (TikTok,
+  Reels, Shorts, otherwise title-safe) and samples at transitions (capped at 24). Render verification
+  adds loudness (target −14 LUFS, warns outside −16…−12), true peak (warns above −1 dBTP) and
+  single-frame flashes; all three are warnings only. The QA tab lists every result of the latest render.
+- Tests: `tests/quality.test.ts` (18, including the real CLI on a trimmed music clip);
+  `node tests/e2e/quality.mjs` 4/4 (review sheets, beat lane, a real render's loudness and flash rows
+  in QA, the setting); `--live` adds one real ChatGPT edit: 5/5 on 6 December 2026 (frames taken,
+  fix round sent with the three sheets attached, frames taken again, check run).
+- Known: the in-app render of the same test project measured −15.1 and −11.5 LUFS on two runs, so the
+  loudness warning can come and go near the edge of the range.
+
 ## Not built
 - Writing to Google Sheets, email sending, or any automatic outreach (intentionally manual).
 - Tax calculations (profit is before tax).

@@ -337,7 +337,7 @@ export interface QaState {
   issues: QaIssue[]
   manual: { item: string; status: 'pass' | 'fail' | 'open'; note: string }[]
   validation: { ok: boolean; errors: number; warnings: number; ranAt: string } | null
-  render: { status: string; failed: number; warned: number; at: string } | null
+  render: { status: string; failed: number; warned: number; at: string; items: QaItem[] } | null
   missingAssets: number
   scenesOpen: number
   signedOff: string | null

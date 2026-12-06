@@ -70,7 +70,7 @@ export class Studio {
       issues,
       manual: QA_MANUAL.map((item) => ({ item, status: saved.get(item)?.status ?? 'open', note: saved.get(item)?.note ?? '' })),
       validation: this.lastValidation(projectId),
-      render: job ? { status: job.status, failed: job.qa.filter((q) => q.status === 'fail').length, warned: job.qa.filter((q) => q.status === 'warn').length, at: job.finishedAt ?? job.createdAt } : null,
+      render: job ? { status: job.status, failed: job.qa.filter((q) => q.status === 'fail').length, warned: job.qa.filter((q) => q.status === 'warn').length, at: job.finishedAt ?? job.createdAt, items: job.qa } : null,
       missingAssets: this.assets.list(projectId).filter((a) => a.missing).length,
       scenesOpen: board ? board.scenes.filter((s) => s.status !== 'approved').length : 0,
       signedOff: this.db.get<{ at: string }>('SELECT at FROM qa_signoff WHERE projectId = ?', projectId)?.at ?? null

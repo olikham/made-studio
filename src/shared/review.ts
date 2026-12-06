@@ -30,7 +30,7 @@ export function decideRound(o: { agent: 'claude' | 'codex'; reviewed: boolean; e
 }
 
 export function reviewPrompt(images: string[], agent: 'claude' | 'codex'): string {
-  const head = 'Made Studio took the review frames of your edit. Open each image below and study it against the quality bar in CLAUDE.md / AGENTS.md, PROJECT_CONTEXT.md and studio/DIRECTION.md: hook, hierarchy, readability and hold time, safe areas, clipping and overlap, contrast, motion, the ending. Fix what fails with the smallest change that fully solves it. If nothing fails, change nothing and say so. Reply with what you checked and what you changed.'
+  const head = 'Made Studio took the review frames of your edit. Open each image below and study it against the quality bar in CLAUDE.md / AGENTS.md, PROJECT_CONTEXT.md and studio/DIRECTION.md: hook, hierarchy, readability and hold time, safe areas, clipping and overlap, contrast, motion, the ending. Fix what fails with the smallest change that fully solves it. If nothing fails, change nothing and say so. Start your reply with one line per image saying what it shows and what, if anything, fails; then say what you changed.'
   return agent === 'codex'
     ? `${head.replace('Open each image below', 'Look at each image')}\nThe review images are attached.`
     : `${head}\nReview images (project-relative):\n${images.map((p) => `  - ${p}`).join('\n')}`

@@ -63,6 +63,7 @@ describe('review loop', () => {
     const codex = reviewPrompt(['a/b.jpg'], 'codex')
     expect(codex).toContain('attached')
     expect(codex).not.toContain('a/b.jpg')
+    for (const text of [claude, codex]) expect(text).toContain('Start your reply with one line per image')
   })
 })
 
