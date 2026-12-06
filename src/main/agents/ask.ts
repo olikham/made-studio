@@ -1,7 +1,8 @@
 /**
- * One-off questions to an editor outside any project: reading a job listing, drafting an application or
- * an outreach message, summarising research. The CLI runs in an empty folder with no file tools, so it
- * can only see what the prompt contains. Nothing it writes is sent anywhere: the user copies it.
+ * One-off questions outside any project: reading a job listing, drafting an application or an outreach
+ * message, researching a company, finding leads. These always run on the user's ChatGPT plan (the Codex
+ * CLI), keeping Claude for editing. The CLI runs in an empty folder with no file tools (web search only
+ * when asked), so it can only see what the prompt contains. Nothing it writes is sent anywhere: the user copies it.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,12 +11,16 @@ import {
   INFERABLE, OPPORTUNITY_LABELS, PROSPECT_LABELS,
   type InferableField, type Opportunity, type OpportunityInput, type PortfolioPiece, type Prospect
 } from '@shared/business'
+import {
+  PLAY_INFO, SEGMENT_LABELS, SIGNAL_LABELS, SIZE_LABELS, WARMTH_LABELS, cadence, leadSuggestion,
+  type LeadSuggestion, type OutreachProfile
+} from '@shared/outreach'
 import { dirs } from '../env'
 import { childEnv, extractJson, run } from '../proc'
 import { claudeCommand, codexCommand } from './detect'
 import type { Editors } from './editors'
 
-export interface AskOptions { editorId: string; web?: boolean }
+export interface AskOptions { web?: boolean }
 
 /** Pure: the arguments for a single, tool-less (or web-only) answer. */
 export function askArgs(provider: 'claude' | 'codex', o: { model: string; effort: string; web: boolean; dir: string; out: string }): string[] {
@@ -29,6 +34,8 @@ export function askArgs(provider: 'claude' | 'codex', o: { model: string; effort
     ]
   }
   return [
+    // Live web search is a top-level flag; the sandbox still keeps it from touching files.
+    ...(o.web ? ['--search'] : []),
     'exec', '--skip-git-repo-check', '--ignore-user-config', '--ephemeral', '--sandbox', 'read-only', '-C', o.dir,
     ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []),
     ...(o.model ? ['-m', o.model] : []),
@@ -47,8 +54,11 @@ export function readClaudeAnswer(stdout: string): string {
 export class Asker {
   constructor(private editors: () => Editors, private settings: () => Settings) {}
 
-  async ask(prompt: string, { editorId, web = false }: AskOptions): Promise<{ text: string; editor: string }> {
-    const { editor, env } = this.editors().resolve(editorId)
+  /** Ask the ChatGPT editor. Claude is never used here: its usage is kept for editing. */
+  async ask(prompt: string, { web = false }: AskOptions = {}): Promise<{ text: string; editor: string }> {
+    const row = await this.editors().chatgpt()
+    if (!row) throw new Error('AI help outside editing uses ChatGPT. Add a ChatGPT editor in Editors.')
+    const { editor, env } = this.editors().resolve(row.id)
     const settings = this.settings()
     if (!settings.consent[editor.provider]) {
       throw new Error(`${editor.provider === 'claude' ? 'Claude' : 'ChatGPT'} has not been allowed to receive your content yet. Allow it in Settings › Agent tools.`)
@@ -153,37 +163,90 @@ export function readApplication(answer: string, valid: string[]): { pieces: stri
 
 const prospectFacts = (p: Prospect) => [
   `Company: ${p.company}`, p.website && `Website: ${p.website}`, p.industry && `Industry: ${p.industry}`,
-  p.name && `Contact: ${p.name}${p.role ? `, ${p.role}` : ''}`, `Status: ${PROSPECT_LABELS[p.status]}`
+  `Type: ${SEGMENT_LABELS[p.segment]}, ${SIZE_LABELS[p.size]}`, `Relationship: ${WARMTH_LABELS[p.warmth]}`,
+  p.name && `Contact: ${p.name}${p.role ? `, ${p.role}` : ''}`, p.channel && `Reach them on: ${p.channel}`,
+  p.signals.length && `Signals: ${p.signals.map((s) => SIGNAL_LABELS[s]).join('; ')}`, `Status: ${PROSPECT_LABELS[p.status]}`
+].filter(Boolean).join('\n')
+
+const profileFacts = (o: OutreachProfile) => [
+  o.idealClient && `Ideal client: ${o.idealClient}`, o.offer && `Offer: ${o.offer}`,
+  o.firstProject && `Small paid first project: ${o.firstProject}${o.price ? ` (£${o.price})` : ''}`, o.proof && `Proof: ${o.proof}`
 ].filter(Boolean).join('\n')
 
 export function researchPrompt(p: Prospect, web: boolean): string {
-  return `You research a company for a freelance video editor who may offer them editing work.
+  return `You research a company for a freelance video editor who may offer them short ads, product videos or social clips.
 ${DATA_RULE}
 
 ${fence('prospect', prospectFacts(p))}
 ${fence('notes', p.notes)}
 
-${web ? 'Look at the company’s website and public social channels.' : 'You have no web access: use only the material above and say what you could not check.'}
-Write a short research summary in Markdown (under 200 words) with these headings: What they do; Their video
-today (channels, formats, how often, quality); Where editing could help; Angle for a first message.
+${web ? 'Look at the company’s website, public social channels and the Meta Ad Library.' : 'You have no web access: use only the material above and say what you could not check.'}
+Write a short research summary in Markdown (under 220 words) with these headings: What they do; Their video
+today (channels, formats, how often, any paid ads, quality); Fit (team size, budget signs, who decides);
+Hooks (two or three concrete, checkable facts a first message could mention, each with where you saw it).
 Mark anything you are unsure of with "(unverified)". Do not invent figures.`
 }
 
-export function outreachPrompt(p: Prospect, portfolio: PortfolioPiece[], business: { name: string; website: string }): string {
-  return `You draft a first outreach message from a freelance video editor (${business.name}${business.website ? `, ${business.website}` : ''}) to a company.
+export function outreachPrompt(p: Prospect, portfolio: PortfolioPiece[], business: { name: string; website: string }, profile: OutreachProfile): string {
+  const c = cadence(p)
+  const play = PLAY_INFO[p.play]
+  const which = c.stage === 'follow-up'
+    ? `This is follow-up ${c.sent} of 4 to a message with no reply yet. ${c.note} Under 70 words, in the same thread (subject "Re: …").`
+    : c.stage === 'reply'
+      ? 'They replied. Answer their last message and move them toward a short call or the small paid first project. Under 110 words.'
+      : `This is the first message. Under 110 words.`
+  return `You draft outreach from a freelance video editor (${business.name}${business.website ? `, ${business.website}` : ''}) to a small business.
 ${DATA_RULE}
 
+${fence('editor', profileFacts(profile) || '(no profile yet)')}
 ${fence('prospect', prospectFacts(p))}
-${fence('notes', p.notes)}
+${fence('facts', p.notes)}
 ${fence('research', p.research)}
-Recent contact: ${p.history.slice(-3).map((h) => `${h.at} ${h.channel}: ${h.summary}`).join(' | ') || 'none'}
+${fence('history', p.history.slice(-6).map((h) => `${h.at} ${h.direction === 'in' ? 'THEY wrote' : h.direction === 'out' ? 'Editor sent' : 'Note'} (${h.channel}): ${h.summary}`).join('\n'))}
+
+The play: ${play.label}. ${play.summary} The ask: "${play.ask}"
+${which}
 
 Portfolio pieces available:
 ${portfolio.length ? portfolio.map(piece).join('\n') : '(none yet)'}
 
-Write one email the editor will review and send themselves: a subject line, then a body under 130 words.
-Personal and specific to them, one clear low-effort ask, at most one portfolio link, no hype, no invented
-facts or results, no placeholder brackets. Format: "Subject: …" on the first line, a blank line, then the body.`
+Rules: open with one concrete fact about them from the material above (never a compliment you cannot back up);
+one clear, low-effort ask; at most one portfolio link; plain words, no hype, no invented facts, results or
+prices beyond the profile; where the play needs a spec or teardown link write [link]. No other brackets.
+Format: "Subject: …" on the first line, a blank line, then the body.`
+}
+
+export function leadsPrompt(profile: OutreachProfile, existing: string[], focus: string, web: boolean): string {
+  const segments = profile.segments.map((s) => SEGMENT_LABELS[s]).join(', ') || 'SaaS, apps and e-commerce brands'
+  return `You find leads for a solo freelance video editor who makes short ads, product videos and social clips.
+${DATA_RULE}
+
+${fence('editor', profileFacts(profile) || '(no profile yet)')}
+Target: ${segments}. ${focus ? `Focus: ${focus}.` : ''}
+Already in the list (skip these): ${existing.slice(0, 200).join(', ') || 'none'}
+
+${web ? 'Search the web (Product Hunt, launch posts, funding news, the Meta Ad Library, job boards) for real, currently active businesses.' : 'You have no web access: suggest only businesses you are confident exist, and say so in source.'}
+Pick up to 8 businesses a freelancer can realistically win: 1–200 people, marketing actively, video needed now.
+Never suggest large corporations, household brands or companies with an in-house video team.
+Do not contact anyone. Only read public pages.
+
+Reply with only one JSON array. Each item: {"company": "", "website": "", "segment": one of ${JSON.stringify(Object.keys(SEGMENT_LABELS))},
+"size": one of ["solo","small","medium","unknown"], "facts": "two or three concrete, checkable facts that make them a fit",
+"source": "the URL or place you saw it", "signals": any of ${JSON.stringify(['running-ads', 'posts-video', 'weak-video', 'launch', 'growing', 'hiring', 'founder'])}}`
+}
+
+/** Pure: the suggestions in an editor's answer that parse; big companies are dropped. */
+export function readLeads(answer: string): LeadSuggestion[] {
+  const text = answer.replace(/^```(?:json)?|```$/gm, '')
+  const start = text.indexOf('[')
+  const end = text.lastIndexOf(']')
+  let raw: unknown
+  try { raw = start >= 0 && end > start ? JSON.parse(text.slice(start, end + 1)) : null } catch { raw = null }
+  if (!Array.isArray(raw)) throw new Error('The editor’s answer was not in the expected format. Try again.')
+  return raw.flatMap((x) => {
+    const parsed = leadSuggestion.safeParse(x)
+    return parsed.success && (x as { size?: string }).size !== 'large' ? [parsed.data] : []
+  }).slice(0, 12)
 }
 
 /** Pure: the vocabulary already in use, so new readings reuse the same labels. */

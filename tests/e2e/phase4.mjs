@@ -180,7 +180,8 @@ try {
 
   await check('Google Sheets dialog accepts only Sheets links and explains publishing', async () => {
     await nav('Outreach')
-    await page.getByRole('button', { name: 'Google Sheets' }).click()
+    await page.getByRole('button', { name: 'Import and export' }).click()
+    await page.getByRole('menuitem', { name: 'Read Google Sheets' }).click()
     const read = dialog().getByRole('button', { name: 'Read sheet' })
     await dialog().getByLabel('Sheet link').fill('https://example.com/not-a-sheet')
     await dialog().getByText('Paste a docs.google.com/spreadsheets link.').waitFor()

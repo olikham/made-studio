@@ -4,7 +4,8 @@ import { toast } from 'sonner'
 import { EXPENSE_CATEGORIES, EXPENSE_LABELS, invoiceStates, type Invoice, type RecordKind } from '@shared/business'
 import { api, attempt, money, useApp, type BusinessDialog, type Page } from '../lib'
 import { Button, Dialog, Field, Input, Select, Switch, Textarea } from '../ui'
-import { AskEditorSelect, NumberField, today, useAskEditor, useRecords } from './business-ui'
+import { SEGMENTS, SEGMENT_LABELS, WARMTH, WARMTH_HINTS, WARMTH_LABELS, suggestPlay, type Segment, type Warmth } from '@shared/outreach'
+import { NumberField, today, useChatGPT, useRecords } from './business-ui'
 
 const CURRENCIES = ['GBP', 'USD', 'EUR', 'CAD', 'AUD']
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
@@ -203,14 +204,14 @@ function ClientDialog({ onClose }: { onClose: () => void }) {
 
 function OpportunityDialog({ onClose }: { onClose: () => void }) {
   const [f, setF] = useState({ message: '', link: '', source: localStorage.getItem('opportunity-source') ?? '', postedAt: today(), title: '' })
-  const [editorId, setEditorId, canAsk] = useAskEditor()
+  const canAsk = useChatGPT()
   const [read, setRead] = useState(canAsk)
   const { busy, run } = useSave('opportunities', async (r) => {
     localStorage.setItem('opportunity-source', f.source)
     onClose()
     goTo('opportunities', r.id)
-    if (read && editorId && f.message.trim()) {
-      const result = await attempt(() => api('ai.readListing', { id: r.id, editorId }), 'The editor could not read the listing')
+    if (read && canAsk && f.message.trim()) {
+      const result = await attempt(() => api('ai.readListing', { id: r.id }), 'The editor could not read the listing')
       if (result) {
         window.dispatchEvent(new CustomEvent('studio:records', { detail: 'opportunities' }))
         toast.success(`${result.editor} read the listing`, { description: result.filled.length ? `Filled in ${result.filled.length} fields, marked AI until you confirm them.` : 'Nothing new to fill in.' })
@@ -230,8 +231,7 @@ function OpportunityDialog({ onClose }: { onClose: () => void }) {
       <Field label="Title (optional)"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
       {canAsk && (
         <div className="flex items-center justify-between gap-3 rounded-sm border border-line p-2">
-          <Switch checked={read} onChange={setRead} label="Read it with an editor" hint="Fills empty fields from the message. Filled fields are marked AI until you confirm them." />
-          {read && <AskEditorSelect value={editorId} onChange={setEditorId} />}
+          <Switch checked={read} onChange={setRead} label="Read it with ChatGPT" hint="Fills empty fields from the message. Filled fields are marked AI until you confirm them." />
         </div>
       )}
     </Frame>
@@ -239,17 +239,20 @@ function OpportunityDialog({ onClose }: { onClose: () => void }) {
 }
 
 function ProspectDialog({ onClose }: { onClose: () => void }) {
-  const [f, setF] = useState({ company: '', website: '', name: '', email: '', industry: '' })
+  const [f, setF] = useState<{ company: string; website: string; name: string; email: string; notes: string; segment: Segment; warmth: Warmth }>({ company: '', website: '', name: '', email: '', notes: '', segment: 'saas', warmth: 'cold' })
   const { busy, run } = useSave('prospects', (r) => { onClose(); goTo('outreach', r.id) }, 'Prospect added')
   return (
-    <Frame open title="New prospect" busy={busy} disabled={!f.company.trim()} saveLabel="Add prospect" onClose={onClose} onSave={() => void run(f)}>
+    <Frame open title="New prospect" busy={busy} disabled={!f.company.trim()} saveLabel="Add prospect" onClose={onClose}
+      onSave={() => void run({ ...f, play: suggestPlay({ ...f, signals: [], clientId: '' }) })}>
       <Field label="Company"><Input autoFocus value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} /></Field>
       <div className="grid grid-cols-2 gap-2">
+        <Field label="Type"><Select label="Type" value={f.segment} onChange={(segment) => setF({ ...f, segment })} options={SEGMENTS.map((s) => ({ value: s, label: SEGMENT_LABELS[s] }))} /></Field>
+        <Field label="Relationship" hint={WARMTH_HINTS[f.warmth]}><Select label="Relationship" value={f.warmth} onChange={(warmth) => setF({ ...f, warmth })} options={WARMTH.map((s) => ({ value: s, label: WARMTH_LABELS[s] }))} /></Field>
         <Field label="Website"><Input value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} /></Field>
-        <Field label="Industry"><Input value={f.industry} onChange={(e) => setF({ ...f, industry: e.target.value })} /></Field>
         <Field label="Contact name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label="Email"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
       </div>
+      <Field label="Email"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+      <Field label="Facts to mention" hint="Something concrete you noticed: a launch, a running ad, a recent post."><Textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
     </Frame>
   )
 }

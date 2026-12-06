@@ -1,6 +1,7 @@
 /** Types shared by the main process, preload and renderer. */
 import type { Param } from './params'
 import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder, Style } from './business'
+import type { LeadSuggestion, OutreachProfile } from './outreach'
 
 export const PROJECT_STATUSES = [
   'brief', 'planning', 'generating', 'editing', 'internal-review',
@@ -401,6 +402,8 @@ export interface Settings {
   paymentDetails: string
   invoiceFooter: string
   sheetsUrl: string
+  /** Who you target, what you offer and the weekly outreach goal. */
+  outreach: OutreachProfile
   linkLargeMedia: boolean
   /** Notify when a render finishes. */
   notifications: boolean
@@ -577,10 +580,17 @@ export interface Api {
   'outreach.import': [void, { added: number; duplicates: number; skipped: number; unmapped: string[] } | null]
   'outreach.importSheet': [{ url: string }, { added: number; duplicates: number; skipped: number; unmapped: string[] }]
   'outreach.export': [void, string | null]
-  'ai.readListing': [{ id: string; editorId: string }, { record: Opportunity; filled: InferableField[]; editor: string }]
-  'ai.application': [{ id: string; editorId: string }, { record: Opportunity; why: string; editor: string }]
-  'ai.research': [{ id: string; editorId: string; web: boolean }, { record: Prospect; editor: string }]
-  'ai.outreach': [{ id: string; editorId: string }, { record: Prospect; editor: string }]
+  // Everything below runs on the ChatGPT editor; Claude is kept for editing.
+  'ai.readListing': [{ id: string }, { record: Opportunity; filled: InferableField[]; editor: string }]
+  'ai.application': [{ id: string }, { record: Opportunity; why: string; editor: string }]
+  'ai.research': [{ id: string; web: boolean }, { record: Prospect; editor: string }]
+  'ai.outreach': [{ id: string }, { record: Prospect; editor: string }]
+  /** An editor suggests leads that fit the profile. Nothing is saved until the user adds them. */
+  'ai.leads': [{ web: boolean; focus: string }, { leads: LeadSuggestion[]; editor: string }]
+  /** Add chosen suggestions as prospects. Ones already here are skipped. */
+  'outreach.addLeads': [{ leads: LeadSuggestion[] }, { added: number; duplicates: number }]
+  /** A won lead becomes a client (once); returns both. */
+  'outreach.won': [{ id: string }, { prospect: Prospect; clientId: string }]
 }
 export type Channel = keyof Api
 

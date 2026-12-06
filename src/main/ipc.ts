@@ -11,10 +11,11 @@ import { Library } from './library'
 import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
 import { Business } from './business'
-import { Asker, applicationPrompt, listingPrompt, mergeListing, outreachPrompt, readApplication, researchPrompt, vocabulary } from './agents/ask'
+import { Asker, applicationPrompt, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, readApplication, readLeads, researchPrompt, vocabulary } from './agents/ask'
 import { RECORDS, canPublish, gbp, type RecordKind } from '@shared/business'
 import { invoiceFileName, invoiceHtml } from '@shared/invoice'
 import { sheetCsvUrl, sheetHostAllowed } from '@shared/sheets'
+import { leadSuggestion } from '@shared/outreach'
 import { Assets } from './assets'
 import { Checkpoints } from './checkpoints'
 import type { Database } from './db'
@@ -475,31 +476,38 @@ export function createHandlers(
       writeFileSync(result.filePath, `\uFEFF${business.exportProspects()}`)
       return result.filePath
     },
-    'ai.readListing': async ({ id: oid, editorId }) => {
+    'ai.readListing': async ({ id: oid }) => {
       const current = business.get('opportunities', id.parse(oid))
       if (!current.message.trim()) throw new Error('Paste the original message first.')
-      const answer = await asker.ask(listingPrompt(current, vocabulary(business.list('opportunities'))), { editorId: id.parse(editorId) })
+      const answer = await asker.ask(listingPrompt(current, vocabulary(business.list('opportunities'))))
       const { next, filled } = mergeListing(current, answer.text)
       return { record: business.save('opportunities', current.id, next), filled, editor: answer.editor }
     },
-    'ai.application': async ({ id: oid, editorId }) => {
+    'ai.application': async ({ id: oid }) => {
       const current = business.get('opportunities', id.parse(oid))
       const pieces = business.list('portfolio').filter((p) => p.publication !== 'draft' && canPublish(p))
-      const answer = await asker.ask(applicationPrompt(current, pieces, businessInfo()), { editorId: id.parse(editorId) })
+      const answer = await asker.ask(applicationPrompt(current, pieces, businessInfo()))
       const draft = readApplication(answer.text, pieces.map((p) => p.id))
       return { record: business.save('opportunities', current.id, { ...current, draft: draft.message, portfolioIds: draft.pieces }), why: draft.why, editor: answer.editor }
     },
-    'ai.research': async ({ id: pid, editorId, web }) => {
+    'ai.research': async ({ id: pid, web }) => {
       const current = business.get('prospects', id.parse(pid))
-      const answer = await asker.ask(researchPrompt(current, !!web), { editorId: id.parse(editorId), web: !!web })
+      const answer = await asker.ask(researchPrompt(current, !!web), { web: !!web })
       return { record: business.save('prospects', current.id, { ...current, research: answer.text.slice(0, 20_000) }), editor: answer.editor }
     },
-    'ai.outreach': async ({ id: pid, editorId }) => {
+    'ai.outreach': async ({ id: pid }) => {
       const current = business.get('prospects', id.parse(pid))
       const pieces = business.list('portfolio').filter((p) => p.publication !== 'draft' && canPublish(p))
-      const answer = await asker.ask(outreachPrompt(current, pieces, businessInfo()), { editorId: id.parse(editorId) })
+      const answer = await asker.ask(outreachPrompt(current, pieces, businessInfo(), settings.get().outreach))
       return { record: business.save('prospects', current.id, { ...current, draft: answer.text.slice(0, 20_000) }), editor: answer.editor }
-    }
+    },
+    'ai.leads': async ({ web, focus }) => {
+      const existing = business.list('prospects').map((p) => p.company)
+      const answer = await asker.ask(leadsPrompt(settings.get().outreach, existing, z.string().max(300).parse(focus ?? ''), !!web), { web: !!web })
+      return { leads: readLeads(answer.text), editor: answer.editor }
+    },
+    'outreach.addLeads': ({ leads }) => business.addLeads(z.array(leadSuggestion).max(20).parse(leads)),
+    'outreach.won': ({ id: pid }) => business.winProspect(id.parse(pid))
   }
   return handlers
 }

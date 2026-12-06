@@ -4,7 +4,7 @@ import { Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import type { RecordKind, RecordTypes } from '@shared/business'
 import { api, attempt, cx, useApp } from '../lib'
-import { Field, Input, Select, Textarea, Tip } from '../ui'
+import { Field, Input, Textarea, Tip } from '../ui'
 
 /** Every list of a kind reloads when any page saves or removes a record of that kind. */
 const changed = (kind: RecordKind) => window.dispatchEvent(new CustomEvent('studio:records', { detail: kind }))
@@ -148,23 +148,17 @@ export function ListField({ label, value, onChange, hint, extra }: { label: stri
   )
 }
 
-/** Which signed-in editor answers business questions. Remembered across pages. */
-export function useAskEditor(): [string, (id: string) => void, boolean] {
-  const editors = useApp((s) => s.editors) ?? []
-  const ready = editors.filter((e) => e.signedIn)
-  const saved = localStorage.getItem('business-editor')
-  const fallback = useApp((s) => s.settings?.defaultEditor) ?? ''
-  const [id, setId] = useState(saved ?? '')
-  const chosen = ready.find((e) => e.id === id) ?? ready.find((e) => e.id === fallback) ?? ready[0]
-  return [chosen?.id ?? '', (next) => { localStorage.setItem('business-editor', next); setId(next) }, ready.length > 0]
+/** AI help outside editing (finding leads, research, drafts, reading listings) always runs on ChatGPT. True once it is signed in. */
+export function useChatGPT(): boolean {
+  return (useApp((s) => s.editors) ?? []).some((e) => e.provider === 'codex' && e.signedIn)
 }
 
-export function AskEditorSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const editors = (useApp((s) => s.editors) ?? []).filter((e) => e.signedIn)
-  if (!editors.length) {
-    return <button type="button" className="text-2xs text-fg-3 underline hover:text-fg-2" onClick={() => useApp.setState({ editorsDialog: true })}>Sign in an editor to use AI help</button>
+export function ChatGPTStatus() {
+  const ready = useChatGPT()
+  if (!ready) {
+    return <button type="button" className="text-2xs text-fg-3 underline hover:text-fg-2" onClick={() => useApp.setState({ editorsDialog: true })}>Sign in ChatGPT to use AI help</button>
   }
-  return <Select label="Editor for AI help" className="!h-6 w-44 text-xs" value={value} onChange={onChange} options={editors.map((e) => ({ value: e.id, label: `Ask ${e.name}` }))} />
+  return <Tip label="Finding leads, research and drafts use your ChatGPT plan. Claude is kept for editing."><span tabIndex={0} className="text-2xs text-fg-3">AI help uses ChatGPT</span></Tip>
 }
 
 export const today = () => new Date().toISOString().slice(0, 10)

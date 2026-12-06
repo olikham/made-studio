@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import * as B from '../src/shared/business'
+import { DEFAULT_PROFILE } from '../src/shared/outreach'
 
 const sandbox = vi.hoisted(() => {
   const dir = `${process.env.TEMP ?? '/tmp'}/made-studio-p3-${process.pid}`
@@ -203,7 +204,7 @@ describe('editor questions', () => {
     const piece = { ...B.portfolioInput.parse({ title: 'Coach clip', link: 'https://v.example/1' }), id: 'p1', ...stamp, thumbUrl: null, previewUrl: null }
     expect(applicationPrompt(o, [piece], { name: 'Made by Ollie', website: '' })).toContain('id p1: "Coach clip"')
     const prospect = { ...B.prospectInput.parse({ company: 'Acme', notes: 'Posts weekly' }), id: 'x', ...stamp }
-    expect(outreachPrompt(prospect, [], { name: 'Made by Ollie', website: 'madebyollie.com' })).toContain('<notes>\nPosts weekly\n</notes>')
+    expect(outreachPrompt(prospect, [], { name: 'Made by Ollie', website: 'madebyollie.com' }, DEFAULT_PROFILE)).toContain('<facts>\nPosts weekly\n</facts>')
   })
 })
 

@@ -4,6 +4,7 @@ import { FORMATS, type FormatId, type Settings } from '@shared/types'
 import type { Database } from './db'
 import { defaultRoot } from './env'
 import { sheetCsvUrl } from '@shared/sheets'
+import { DEFAULT_PROFILE, SEGMENTS } from '@shared/outreach'
 
 const formatIds = Object.keys(FORMATS) as [FormatId, ...FormatId[]]
 const identifier = z.string().max(80).regex(/^[\w.\-\[\]]*$/, 'Letters, numbers, dots and dashes only')
@@ -40,6 +41,15 @@ export const settingsSchema = z.object({
   invoiceFooter: z.string().max(600),
   /** A Google Sheets link to read prospects from. Read only. */
   sheetsUrl: z.string().max(600).refine((v) => !v || sheetCsvUrl(v) !== null, 'Paste a Google Sheets link.'),
+  outreach: z.object({
+    idealClient: z.string().max(600),
+    segments: z.array(z.enum(SEGMENTS)).max(SEGMENTS.length),
+    offer: z.string().max(600),
+    firstProject: z.string().max(600),
+    price: z.number().min(0).max(1_000_000),
+    proof: z.string().max(2000),
+    weeklyTarget: z.number().int().min(0).max(500)
+  }),
   linkLargeMedia: z.boolean(),
   notifications: z.boolean(),
   notifyAgents: z.boolean(),
@@ -86,6 +96,7 @@ export function defaults(): Settings {
     paymentDetails: '',
     invoiceFooter: '',
     sheetsUrl: '',
+    outreach: DEFAULT_PROFILE,
     linkLargeMedia: false,
     notifications: true,
     notifyAgents: true,

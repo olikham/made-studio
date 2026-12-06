@@ -3,6 +3,7 @@
  * maths over them. Shared so the main process validates with the same schemas the interface uses.
  */
 import { z } from 'zod'
+import { PLAYS, RED_FLAGS, SEGMENTS, SIGNALS, SIZES, WARMTH } from './outreach'
 
 const text = (max = 20_000) => z.string().trim().max(max).default('')
 const date = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, 'Use a date like 2026-12-01').default('')
@@ -90,7 +91,11 @@ export const PROSPECT_LABELS: Record<ProspectStatus, string> = {
   research: 'To research', ready: 'Ready to contact', contacted: 'Contacted', replied: 'Replied', call: 'Call booked',
   proposal: 'Proposal sent', won: 'Won', lost: 'Lost', paused: 'Not now'
 }
-export const contactSchema = z.object({ id: z.string().max(40), at: z.string().max(10), channel: text(60), summary: text(4000) })
+/** One touch: a message you sent (out), their answer (in), or a note. Older entries were all messages sent. */
+export const contactSchema = z.object({
+  id: z.string().max(40), at: z.string().max(10), channel: text(60), summary: text(4000),
+  direction: z.enum(['out', 'in', 'note']).default('out')
+})
 export type Contact = z.infer<typeof contactSchema>
 
 export const prospectInput = z.object({
@@ -108,7 +113,18 @@ export const prospectInput = z.object({
   followUp: date,
   research: text(),
   draft: text(),
-  history: z.array(contactSchema).max(500).default([])
+  history: z.array(contactSchema).max(500).default([]),
+  // Qualifying: who they are, how warm the path is, and what signals they buy video.
+  segment: z.enum(SEGMENTS).default('other'),
+  size: z.enum(SIZES).default('unknown'),
+  warmth: z.enum(WARMTH).default('cold'),
+  signals: z.array(z.enum([...SIGNALS, ...RED_FLAGS])).max(20).default([]),
+  /** The approach for this lead. */
+  play: z.enum(PLAYS).default('pilot'),
+  /** Where to reach them besides email: a LinkedIn or X handle, an Instagram, a contact form. */
+  channel: text(300),
+  /** Set when the lead was won and became a client. */
+  clientId: z.string().max(40).default('')
 })
 export type ProspectInput = z.infer<typeof prospectInput>
 export interface Prospect extends ProspectInput { id: string; createdAt: string; updatedAt: string }

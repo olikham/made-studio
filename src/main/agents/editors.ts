@@ -93,6 +93,13 @@ export class Editors {
     return { editor, env: homeEnv(editor.provider, home) }
   }
 
+  /** The ChatGPT (Codex) editor that answers everything outside editing: a signed-in one if there is one. */
+  async chatgpt(): Promise<Row | null> {
+    const rows = this.rows().filter((r) => r.provider === 'codex')
+    for (const row of rows) if ((await this.signIn(row)).ok) return row
+    return rows[0] ?? null
+  }
+
   async signIn(row: Row, fresh = false): Promise<SignIn> {
     const cached = this.status.get(row.id)
     if (!fresh && cached && Date.now() - cached.at < 30_000) return cached.value

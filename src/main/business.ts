@@ -6,6 +6,7 @@ import {
   RECORDS, analyse, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders, styleFile,
   type Analysis, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
 } from '@shared/business'
+import { clientFromProspect, prospectFromLead, type LeadSuggestion } from '@shared/outreach'
 import type { Project } from '@shared/types'
 import type { Database } from './db'
 import { dirs } from './env'
@@ -219,6 +220,31 @@ export class Business {
   }
 
   exportProspects(): string { return prospectsToCsv(this.list('prospects')) }
+
+  /** Suggested leads the user chose. Ones already in the list are skipped, never overwritten. */
+  addLeads(leads: LeadSuggestion[]): { added: number; duplicates: number } {
+    const known = new Set(this.list('prospects').flatMap(prospectKeys))
+    let added = 0
+    let duplicates = 0
+    for (const lead of leads) {
+      const row = { ...prospectFromLead(lead), email: '' }
+      const keys = prospectKeys(row)
+      if (keys.some((k) => known.has(k))) { duplicates++; continue }
+      for (const k of keys) known.add(k)
+      this.save('prospects', null, row)
+      added++
+    }
+    return { added, duplicates }
+  }
+
+  /** A won lead becomes a client, once: winning it again keeps the same client. */
+  winProspect(id: string): { prospect: RecordTypes['prospects']; clientId: string } {
+    const p = this.get('prospects', id)
+    const existing = p.clientId ? this.list('clients').find((c) => c.id === p.clientId) : undefined
+    const clientId = existing?.id ?? this.save('clients', null, clientFromProspect(p)).id
+    const prospect = this.save('prospects', id, { ...p, status: 'won', clientId, followUp: '' })
+    return { prospect, clientId }
+  }
 }
 
 export function aspect(w: number, h: number): string {
