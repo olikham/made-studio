@@ -107,7 +107,7 @@ export function Preview({ project }: { project: Project }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div ref={stage} data-testid="stage" className={cx('ws-stage relative m-1.5 flex min-h-0 flex-1 rounded-[10px]', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : 'overflow-hidden')}>
+      <div ref={stage} data-testid="stage" className={cx('ws-stage relative flex min-h-0 flex-1', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : 'overflow-hidden')}>
         {mode === 'studio' ? (
           urls ? <iframe title="HyperFrames Studio" src={urls.studioUrl} className="h-full w-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups" /> : <Spinner label="Starting HyperFrames" />
         ) : urls && !previewError ? (

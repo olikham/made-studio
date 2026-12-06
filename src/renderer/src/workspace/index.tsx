@@ -132,14 +132,14 @@ export function Workspace({ projectId }: { projectId: string }) {
   if (open !== projectId) return <Spinner label="Opening project" />
 
   return (
-    <div className="flex h-full min-h-0 flex-col pl-1.5">
+    <div className="flex h-full min-h-0 flex-col pl-2">
       {/* The header sits on the sky like every other page; the work sits in four cards below it. */}
       <header className="flex h-12 shrink-0 items-center gap-2.5 pr-0.5 pl-0.5">
         <IconButton label="Back to projects" icon={ArrowLeft} onClick={() => useApp.getState().go('projects')} />
         <h1 title={`${project.client ? `${project.client} · ` : ''}${project.width}×${project.height} · ${project.fps} fps · ${project.duration}s`} className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em]">{project.name}</h1>
         <div className="relative flex shrink-0 items-center">
           <span className="pointer-events-none absolute left-2.5 z-10 flex"><StatusDot status={project.status} /></span>
-          <Select label="Project status" className="w-fit !h-6.5 !rounded-full !pr-2 !pl-6 !text-xs" value={project.status} options={STATUS_OPTIONS}
+          <Select label="Project status" className="w-fit !h-6.5 !rounded-full !border-transparent !bg-transparent !pr-2 !pl-6 !text-xs !text-fg-3 !shadow-none !backdrop-blur-none hover:!bg-hover hover:!text-fg" value={project.status} options={STATUS_OPTIONS}
             onChange={async (status) => { await attempt(() => api('projects.update', { id: project.id, patch: { status } }), 'Status not changed'); await useApp.getState().loadProjects() }} />
         </div>
         <span className="flex-1" />
@@ -167,26 +167,26 @@ export function Workspace({ projectId }: { projectId: string }) {
           ]} />
       </header>
 
-      <PanelGroup direction="horizontal" autoSaveId="workspace-columns" className="ws min-h-0 flex-1">
+      <PanelGroup direction="horizontal" autoSaveId="workspace-columns" className="ws ws-card min-h-0 flex-1">
         <Panel ref={left} id="left" order={1} defaultSize={18} minSize={13} maxSize={32} collapsible collapsedSize={0}
           onCollapse={() => setCollapsed((c) => ({ ...c, left: true }))} onExpand={() => setCollapsed((c) => ({ ...c, left: false }))}>
-          {!collapsed.left && <div className="ws-card h-full"><LeftPanel project={project} /></div>}
+          {!collapsed.left && <LeftPanel project={project} />}
         </Panel>
         <PanelResizeHandle />
         <Panel id="centre" order={2} minSize={30}>
           <PanelGroup direction="vertical" autoSaveId="workspace-rows">
-            <Panel id="preview" order={1} minSize={30}><div className="ws-card h-full"><Preview project={project} /></div></Panel>
+            <Panel id="preview" order={1} minSize={30}><Preview project={project} /></Panel>
             <PanelResizeHandle />
             <Panel ref={bottom} id="dock" order={2} defaultSize={32} minSize={16} collapsible collapsedSize={6}
               onCollapse={() => setCollapsed((c) => ({ ...c, bottom: true }))} onExpand={() => setCollapsed((c) => ({ ...c, bottom: false }))}>
-              <div className="ws-card h-full"><Dock project={project} /></div>
+              <Dock project={project} />
             </Panel>
           </PanelGroup>
         </Panel>
         <PanelResizeHandle />
         <Panel ref={right} id="right" order={3} defaultSize={28} minSize={21} maxSize={45} collapsible collapsedSize={0}
           onCollapse={() => setCollapsed((c) => ({ ...c, right: true }))} onExpand={() => setCollapsed((c) => ({ ...c, right: false }))}>
-          <div className={cx('ws-card h-full', collapsed.right && 'hidden')}><AgentPanel project={project} /></div>
+          <div className={cx('h-full', collapsed.right && 'hidden')}><AgentPanel project={project} /></div>
         </Panel>
       </PanelGroup>
       <Validation open={validate} onClose={() => setValidate(false)} />

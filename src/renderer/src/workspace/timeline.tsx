@@ -280,13 +280,13 @@ export function Dock({ project }: { project: Project }) {
   useEffect(() => localStorage.setItem('dock-tab', tab), [tab])
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="@container flex h-12 shrink-0 items-center gap-2 border-b border-line px-2.5">
-        <Segmented label="Bottom panel" value={tab} onChange={setTab} options={[{ value: 'timeline', label: 'Timeline' }, { value: 'storyboard', label: 'Storyboard' }, { value: 'qa', label: 'QA' }, { value: 'history', label: 'Revisions' }]} />
+      <div className="@container flex h-11 shrink-0 items-center gap-2 border-b border-line px-3.5">
+        <Segmented plain label="Bottom panel" value={tab} onChange={setTab} options={[{ value: 'timeline', label: 'Timeline' }, { value: 'storyboard', label: 'Storyboard' }, { value: 'qa', label: 'QA' }, { value: 'history', label: 'Revisions' }]} />
         <div className="flex min-w-0 flex-1 items-center justify-center gap-1">
           <IconButton label="Previous frame" keys={keyLabel(sc.prevFrame)} icon={ChevronLeft} disabled={!ready} onClick={() => step(-1)} />
           <Tip label={playing ? 'Pause' : 'Play'} keys={keyLabel(sc.playPause)}>
-            <button type="button" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={toggle} className="mx-1 inline-flex size-9 items-center justify-center rounded-full bg-accent text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/25%),0_4px_16px_-4px_var(--accent)] transition-[transform,filter] duration-100 hover:brightness-110 active:scale-[0.94] disabled:opacity-40">
-              {playing ? <Pause size={15} className="fill-current" /> : <Play size={15} className="translate-x-px fill-current" />}
+            <button type="button" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={toggle} className="mx-1 inline-flex size-7.5 items-center justify-center rounded-full bg-fg text-panel transition-[transform,opacity] duration-100 hover:opacity-90 active:scale-[0.94] disabled:opacity-40">
+              {playing ? <Pause size={13} className="fill-current" /> : <Play size={13} className="translate-x-px fill-current" />}
             </button>
           </Tip>
           <IconButton label="Next frame" keys={keyLabel(sc.nextFrame)} icon={ChevronRight} disabled={!ready} onClick={() => step(1)} />

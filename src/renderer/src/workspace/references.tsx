@@ -50,11 +50,11 @@ export function References({ project }: { project: Project }) {
                 className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-[oklch(0_0_0/65%)] text-[oklch(0.95_0_0)] opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"><X size={11} /></button>
             </div>
           ))}
-          <button type="button" onClick={() => void add()} aria-label="Add references"
-            className={cx('flex aspect-square flex-col items-center justify-center gap-1 rounded-[8px] border border-dashed border-line-strong text-fg-3 transition-colors duration-100 hover:border-fg-4 hover:text-fg', !refs?.length && 'col-span-3 aspect-auto h-20 flex-row gap-2 text-xs')}>
-            <Plus size={14} />{!refs?.length && 'Drop images or clips of the look you want'}
-          </button>
+          {!!refs?.length && <button type="button" onClick={() => void add()} aria-label="Add references"
+            className="flex aspect-square items-center justify-center rounded-[8px] border border-dashed border-line-strong text-fg-3 transition-colors duration-100 hover:border-fg-4 hover:text-fg"><Plus size={14} /></button>}
         </div>
+        {refs && !refs.length && <button type="button" onClick={() => void add()}
+          className="flex h-16 w-full items-center justify-center gap-2 rounded-[10px] border border-dashed border-line-strong text-xs text-fg-3 transition-colors duration-100 hover:border-fg-4 hover:text-fg"><Plus size={14} />Drop images or clips of the look you want</button>}
       </section>
 
       <section aria-label="Style">

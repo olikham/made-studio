@@ -50,20 +50,21 @@ export function preferredEditor(editors: Editor[], saved: string | null, fallbac
 }
 
 /** The editor chooser at the top of the agent panel. */
-export function EditorPicker({ value, onChange, disabled }: { value: string; onChange: (id: string) => void; disabled?: boolean }) {
+export function EditorPicker({ value, onChange, disabled, compact }: { value: string; onChange: (id: string) => void; disabled?: boolean; compact?: boolean }) {
   const editors = useApp((s) => s.editors) ?? []
   const current = editors.find((e) => e.id === value)
   const row = 'flex min-h-9 w-full cursor-default items-center gap-2.5 rounded-sm px-2 py-1 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-40'
   return (
     <BaseMenu.Root>
-      <BaseMenu.Trigger disabled={disabled} aria-label="Editor" data-testid="editor-picker"
-        className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-[11px] border border-[var(--glass-edge)] bg-field px-2.5 text-left shadow-[inset_0_1px_0_var(--glass-top)] transition-colors duration-100 hover:border-line-strong disabled:opacity-45">
-        {current ? <Monogram editor={current} /> : <UserRound size={15} className="text-fg-3" />}
+      <BaseMenu.Trigger disabled={disabled} aria-label="Editor" data-testid="editor-picker" title={compact && current ? editorStatus(current) : undefined}
+        className={cx('flex min-w-0 items-center gap-2.5 text-left transition-colors duration-100 disabled:opacity-45',
+          compact ? 'mr-auto h-7 rounded-[8px] px-1.5 hover:bg-hover' : 'h-10 flex-1 rounded-[11px] border border-[var(--glass-edge)] bg-field px-2.5 shadow-[inset_0_1px_0_var(--glass-top)] hover:border-line-strong')}>
+        {current ? <Monogram editor={current} size={compact ? 18 : 20} /> : <UserRound size={15} className="text-fg-3" />}
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block truncate text-xs font-medium">{current ? current.name : 'Manual handoff'}</span>
-          <span className={cx('block truncate text-2xs', current && !current.signedIn ? 'text-warn' : 'text-fg-3')}>
+          {(!compact || (current && !current.signedIn)) && <span className={cx('block truncate text-2xs', current && !current.signedIn ? 'text-warn' : 'text-fg-3')}>
             {current ? (current.signedIn ? editorStatus(current) : `${PROVIDER_LABEL[current.provider]} · ${editorStatus(current)}`) : 'Copy a prepared prompt into any tool'}
-          </span>
+          </span>}
         </span>
         {current && <UsageBadge editor={current} />}
         <ChevronDown size={13} className="shrink-0 text-fg-3" />

@@ -243,14 +243,14 @@ export function AgentPanel({ project }: { project: Project }) {
 
   return (
     <div className="@container flex h-full min-h-0 flex-col" data-testid="agent-panel">
-      <div className="flex shrink-0 flex-col gap-2 border-b border-line p-2.5">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line p-2">
         <div className="flex items-center gap-1.5">
-          <EditorPicker value={editorId} onChange={pickEditor} disabled={!!running} />
+          <EditorPicker compact value={editorId} onChange={pickEditor} disabled={!!running} />
           {/* Model, effort and memory live behind one quiet control: set once, rarely touched. */}
           {agent !== 'manual' && <Menu trigger={
             <button type="button" data-testid="model-menu" aria-label="Model and effort" title="Model, reasoning effort and memory"
-              className="flex h-10 max-w-[45%] shrink-0 items-center gap-1.5 rounded-[11px] px-2 text-left text-2xs leading-tight text-fg-3 transition-colors duration-100 hover:bg-hover hover:text-fg">
-              <span className="min-w-0"><span className="block truncate text-fg-2">{info?.models.find((m) => m.id === model)?.label ?? 'Model'}</span><span className="block truncate">{efforts.includes(effort) ? `${effort} effort` : 'default effort'}</span></span>
+              className="flex h-7 max-w-[50%] shrink-0 items-center gap-1 rounded-[8px] px-2 text-xs text-fg-3 transition-colors duration-100 hover:bg-hover hover:text-fg">
+              <span className="truncate">{(info?.models.find((m) => m.id === model)?.label ?? 'Model').replace(/\s*\(latest\)/i, '')}{efforts.includes(effort) ? ` · ${effort}` : ''}</span>
               <ChevronDown size={12} className="shrink-0" />
             </button>}
             items={[
@@ -275,7 +275,7 @@ export function AgentPanel({ project }: { project: Project }) {
             <Button size="sm" onClick={() => pickEditor(roomier.id)}>Use {roomier.name}</Button>
           </div>
         )}
-        {!!sessions?.length && <div className="[&>div]:w-full [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:px-1"><Segmented label="Editor panel" value={view} onChange={setView} options={[{ value: 'chat', label: 'Conversation' }, { value: 'refs', label: 'References and style' }]} /></div>}
+        {!!sessions?.length && <div className="px-1"><Segmented plain label="Editor panel" value={view} onChange={setView} options={[{ value: 'chat', label: 'Conversation' }, { value: 'refs', label: 'References and style' }]} /></div>}
       </div>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto" aria-live="polite"
@@ -305,7 +305,7 @@ export function AgentPanel({ project }: { project: Project }) {
                 useWork.setState({ draft: recall.current < 0 ? '' : prompts[recall.current] })
               }
             }}
-            className="resize-none !border-0 !bg-transparent !shadow-none !backdrop-blur-none" />
+            className="!resize-none !border-0 !bg-transparent !shadow-none !backdrop-blur-none" />
           <div className="flex items-center gap-1 px-1.5 pb-1.5">
             <IconButton label={useTime ? 'Remove timestamp' : 'Reference the current timestamp'} icon={Clock} active={useTime || !!range} disabled={!!range} onClick={() => setUseTime(!useTime)} />
             <IconButton label="Attach project files" icon={Paperclip} onClick={async () => {

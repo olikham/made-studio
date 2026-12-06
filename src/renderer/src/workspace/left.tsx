@@ -125,8 +125,8 @@ export function LeftPanel({ project }: { project: Project }) {
   const busy = useWork((s) => s.busy)
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center px-2.5 [&>div]:w-full [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:px-1">
-        <Segmented label="Left panel" value={tab} onChange={setTab} options={[{ value: 'assets', label: 'Assets' }, { value: 'scenes', label: 'Scenes' }, { value: 'brief', label: 'Brief' }, { value: 'params', label: 'Parameters' }]} />
+      <div className="flex h-11 shrink-0 items-center border-b border-line px-3.5">
+        <Segmented plain label="Left panel" value={tab} onChange={setTab} options={[{ value: 'assets', label: 'Assets' }, { value: 'scenes', label: 'Scenes' }, { value: 'brief', label: 'Brief' }, { value: 'params', label: 'Parameters' }]} />
       </div>
       <div className="min-h-0 flex-1">
         {tab === 'assets' ? <AssetList project={project} /> : tab === 'scenes' ? <Scenes /> : tab === 'params' ? <ProjectParams projectId={project.id} busy={!!busy} /> : <Brief key={project.id} project={project} />}

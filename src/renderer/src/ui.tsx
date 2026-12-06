@@ -190,7 +190,18 @@ export function Switch({ checked, onChange, label, hint, clamp }: { checked: boo
   )
 }
 
-export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; label: string; options: { value: T; label: string; icon?: LucideIcon }[] }) {
+export function Segmented<T extends string>({ value, onChange, options, label, plain }: { value: T; onChange: (v: T) => void; label: string; options: { value: T; label: string; icon?: LucideIcon }[]; plain?: boolean }) {
+  // Plain tabs are just words: the chosen one reads brighter, nothing else changes.
+  if (plain) return (
+    <div role="radiogroup" aria-label={label} className="flex shrink-0 items-center gap-3.5">
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} aria-label={o.label}
+          className={cx('h-6 text-xs font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'text-fg' : 'text-fg-4 hover:text-fg-2')}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-[10px] border border-[var(--glass-edge)] bg-field p-[3px] shadow-[inset_0_1px_2px_oklch(0_0_0/25%)] backdrop-blur-md">
       {options.map((o) => (
