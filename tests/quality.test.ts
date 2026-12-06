@@ -218,3 +218,52 @@ describe('platform checks', async () => {
     expect(flashItems({ ok: false })).toBeNull()
   })
 })
+
+describe('final review fixes', async () => {
+  const review = await import('../src/shared/review')
+
+  it('ends a run stopped during the review frames as cancelled', () => {
+    expect(review.finalStatus('completed', true)).toBe('cancelled')
+    expect(review.finalStatus('completed', false)).toBe('completed')
+    expect(review.finalStatus('failed', true)).toBe('cancelled')
+  })
+
+  it('tells composition edits and image attachments apart by their real extension', () => {
+    expect(review.isCompositionEdit('index.html')).toBe(true)
+    expect(review.isCompositionEdit('compositions/intro.js')).toBe(true)
+    expect(review.isCompositionEdit('data.ndjson')).toBe(false)
+    expect(review.isCompositionEdit('notes-html')).toBe(false)
+    expect(review.isCompositionEdit('studio/project.json')).toBe(false)
+    expect(review.isImage('a/frame.jpg')).toBe(true)
+    expect(review.isImage('x.apng')).toBe(false)
+  })
+
+  it('does not send an automatic round after a round you asked for', () => {
+    expect(review.decideRound({ agent: 'codex', reviewed: false, enabled: true, images: ['a.jpg'], cancelled: false, requested: true })).toBe(false)
+  })
+
+  it('labels a round as sent only when it was', () => {
+    const e = { t: 'review' as const, round: 1, images: ['a'], reviewedByEditor: false }
+    expect(review.reviewLabel({ ...e, sent: true })).toBe('Review round sent: the editor had not looked at its frames')
+    expect(review.reviewLabel({ ...e, sent: false })).toBe('The editor did not look at its frames; no round was sent')
+    expect(review.reviewLabel({ ...e, reviewedByEditor: true, sent: false })).toBe('Editor reviewed its frames')
+    expect(review.reviewLabel({ ...e, round: 2, reviewedByEditor: true, sent: false })).toBe('Frames after the review round')
+    expect(review.reviewLabel({ ...e, images: [], sent: false, error: 'boom' })).toBe('Review frames could not be taken: boom')
+  })
+
+  it('does not cache a failed beat measurement, and reads only what is cached without measuring', async () => {
+    const { cpSync, mkdtempSync, writeFileSync: write, readFileSync: read, existsSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { beatMap, cachedBeatMap } = await import('../src/main/beats')
+    const { timeline } = await import('../src/main/hyperframes')
+    const dir = join(mkdtempSync(join(tmpdir(), 'msbeat-')), 'p')
+    cpSync('examples/made-by-ollie-ident', dir, { recursive: true })
+    write(join(dir, 'assets', 'broken.wav'), 'not audio at all')
+    const html = join(dir, 'index.html')
+    write(html, read(html, 'utf8').replace('data-fps="30">', 'data-fps="30">\n<audio id="song" src="assets/broken.wav" data-start="0" data-duration="6" data-track-index="2"></audio>'))
+    const line = await timeline(dir)
+    expect(cachedBeatMap(dir, line)).toBeNull()
+    expect(await beatMap(dir, line)).toBeNull()
+    expect(existsSync(join(dir, '.studio', 'beats.json'))).toBe(false)
+  }, 120_000)
+})

@@ -155,7 +155,7 @@ export type AgentEvent =
   | { t: 'files'; files: { path: string; change: string }[]; before: string; after: string }
   | { t: 'validation'; ok: boolean; errors: number; warnings: number }
   /** Frames Made Studio took after an edit; round 2 is after the automatic review round. */
-  | { t: 'review'; round: number; images: string[]; reviewedByEditor: boolean; error?: string }
+  | { t: 'review'; round: number; images: string[]; reviewedByEditor: boolean; sent?: boolean; error?: string }
   | { t: 'usage'; input: number; output: number; cached: number }
   | { t: 'limits'; windows: { label: string; used: number; resetsAt: number; key?: string }[] }
   | { t: 'error'; text: string; hint?: string }
@@ -202,6 +202,8 @@ export interface AgentRequest {
   attachments: string[]
   /** Continue the agent's previous conversation for this project. */
   resume: boolean
+  /** A review round you asked for (Send back to fix): no automatic round follows it. */
+  review?: boolean
 }
 
 export interface AgentInfo {

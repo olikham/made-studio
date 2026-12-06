@@ -20,17 +20,35 @@ export function beatMap(dir: string, t: Timeline | null): Promise<BeatMap | null
   return work
 }
 
-async function measure(dir: string, t: Timeline | null): Promise<BeatMap | null> {
+/** The music clip, its file and its cache key; null when there is no music to measure. */
+function music(dir: string, t: Timeline | null) {
   const clip = t ? musicClip(t) : null
   if (!clip?.src) return null
   const file = resolve(dir, clip.src)
   // Only the project's own files are measured.
   if (!isInside(dir, file) || !existsSync(file)) return null
-  const key = beatKey(clip, statSync(file))
+  return { clip, src: clip.src, file, key: beatKey(clip, statSync(file)) }
+}
+
+function readCache(dir: string, key: string): { map: BeatMap | null } | null {
   try {
     const cached = JSON.parse(readFileSync(cachePath(dir), 'utf8')) as { key: string; map: BeatMap | null }
-    if (cached.key === key) return cached.map
-  } catch { /* no cache yet */ }
+    return cached.key === key ? { map: cached.map } : null
+  } catch { return null }
+}
+
+/** What is already measured, without measuring: for places that must not wait, such as an editor starting. */
+export function cachedBeatMap(dir: string, t: Timeline | null): BeatMap | null {
+  const m = music(dir, t)
+  return m ? readCache(dir, m.key)?.map ?? null : null
+}
+
+async function measure(dir: string, t: Timeline | null): Promise<BeatMap | null> {
+  const m = music(dir, t)
+  if (!m) return null
+  const { clip, src, file, key } = m
+  const cached = readCache(dir, key)
+  if (cached) return cached.map
 
   // Where the clip sits (trim and speed), then the whole file: a short window is too short for a steady beat.
   const ref = clip.ref ?? (clip.elementId ? `#${clip.elementId}` : null)
@@ -39,8 +57,11 @@ async function measure(dir: string, t: Timeline | null): Promise<BeatMap | null>
     : null
   const placement = place ?? { start: clip.start, end: clip.end, mediaStart: 0, playbackRate: 1 }
   const result = await hf(['audio', file, '--only', 'beats,downbeats,bpm', '--quality', 'local', '--json'], { cwd: dir, timeoutMs: 300_000 })
-  const parsed = parseAudioBeats(extractJson(result.stdout), placement)
-  const map = parsed ? { file: clip.src, ...parsed } : null
+  const json = extractJson<{ items?: { error?: unknown }[] }>(result.stdout)
+  // A failed or timed-out measurement is not an answer: leave the cache alone so it is tried again.
+  if (result.code !== 0 || result.timedOut || !json?.items?.length || json.items[0].error) return null
+  const parsed = parseAudioBeats(json, placement)
+  const map = parsed ? { file: src, ...parsed } : null
   mkdirSync(dirname(cachePath(dir)), { recursive: true })
   writeFileSync(cachePath(dir), JSON.stringify({ key, map }))
   return map

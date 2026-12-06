@@ -6,7 +6,7 @@ import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSessio
 import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
 import { writeContext } from '../context'
-import { beatMap } from '../beats'
+import { beatMap, cachedBeatMap } from '../beats'
 import { syncHouseSkills } from '../skills'
 import { listReferences } from '../references'
 import { AGENT_INSTRUCTIONS, LEGACY_INSTRUCTIONS } from '../instructions'
@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import type { Database } from '../db'
 import { log } from '../env'
 import { reviewSnapshot, timeline, validate } from '../hyperframes'
-import { decideRound, reviewedByEditor, reviewPrompt } from '@shared/review'
+import { decideRound, finalStatus, isCompositionEdit, isImage, reviewedByEditor, reviewPrompt } from '@shared/review'
 import type { Locks } from '../locks'
 import { within } from '../paths'
 import { childEnv, killTree, run } from '../proc'
@@ -37,7 +37,9 @@ export const agentRequest = z.object({
   time: z.number().min(0).nullable(),
   range: z.tuple([z.number().min(0), z.number().min(0)]).nullable(),
   attachments: z.array(z.string().max(400)).max(8),
-  resume: z.boolean()
+  resume: z.boolean(),
+  /** This request is itself a review round (Send back to fix): no automatic round follows it. */
+  review: z.boolean().default(false)
 })
 
 export const timecode = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}`
@@ -144,9 +146,12 @@ export class AgentRunner {
     try { upgradeInstructions(project.dir) } catch (error) { log('error', `Could not update the instructions in ${project.name}`, error) }
     let skills: { name: string; description: string }[] = []
     try { skills = syncHouseSkills(project.dir, this.settings.get().houseSkills) } catch (error) { log('error', `Could not copy house skills into ${project.name}`, error) }
+    // Measure in the background so the next request has the beats.
+    void beatMap(project.dir, line).catch((error: Error) => log('error', `Could not measure the beats in ${project.name}`, error))
     writeContext({
       project, timeline: line, assets: this.assets.list(projectId), style, skills, references: listReferences(project.dir).map((r) => r.name),
-      beats: await beatMap(project.dir, line).catch((error: Error) => { log('error', `Could not measure the beats in ${project.name}`, error); return null }),
+      // Never wait for a measurement here: an editor must start at once. Unmeasured beats arrive next time.
+      beats: cachedBeatMap(project.dir, line),
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
         'SELECT COALESCE(e.name, s.agent) AS agent, s.role, s.prompt, s.status FROM sessions s LEFT JOIN editors e ON e.id = s.editorId WHERE s.projectId = ? ORDER BY s.startedAt DESC LIMIT 15', projectId).reverse(),
       version: await this.checkpoints.head(projectId, project.dir)
@@ -269,10 +274,10 @@ export class AgentRunner {
     }
 
     const first = await invoke(composePrompt(req, line), previous,
-      req.attachments.filter((a) => /.(png|jpe?g|webp)$/i.test(a)).map((a) => within(dir, a)))
+      req.attachments.filter(isImage).map((a) => within(dir, a)))
     let status = first.outcome
     const { after, files } = await saveAfter(before, `${editor.name}${status === 'completed' ? '' : ` (${status})`}: ${req.text}`)
-    const edited = status === 'completed' && files.some((f) => /.(html|css|js|json)$/i.test(f.path) && !f.path.startsWith('studio/'))
+    const edited = status === 'completed' && files.some((f) => isCompositionEdit(f.path))
     if (edited && ['brief', 'planning', 'generating'].includes(this.projects.get(req.projectId).status)) {
       this.projects.update(req.projectId, { status: 'editing' })
     }
@@ -282,8 +287,9 @@ export class AgentRunner {
       emit({ t: 'status', text: 'Taking the review frames' })
       const shot = await reviewSnapshot(dir, entry.sessionId, 1).catch((error: Error) => ({ images: [] as string[], error: error.message }))
       const reviewed = agent === 'claude' && reviewedByEditor(seen)
-      emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, ...(shot.error ? { error: shot.error } : {}) })
-      if (decideRound({ agent, reviewed, enabled: settings.automation.reviewRound, images: shot.images, cancelled: entry.cancelled })) {
+      const sent = decideRound({ agent, reviewed, enabled: settings.automation.reviewRound, images: shot.images, cancelled: entry.cancelled, requested: req.review })
+      emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, sent, ...(shot.error ? { error: shot.error } : {}) })
+      if (sent) {
         emit({ t: 'status', text: `Sending a review round to ${editor.name}` })
         const round = await invoke(reviewPrompt(shot.images, agent), first.nativeId, shot.images.map((a) => within(dir, a)))
         if (round.outcome !== 'completed') status = round.outcome
@@ -296,6 +302,8 @@ export class AgentRunner {
       }
     }
 
+    // Stop pressed while the frames were being taken still ends the run as stopped.
+    status = finalStatus(status, entry.cancelled)
     let checked: boolean | null = null
     if (edited && status === 'completed' && settings.automation.checkAfterEdit) {
       emit({ t: 'status', text: 'Validating the composition with hyperframes check' })

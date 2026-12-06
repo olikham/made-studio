@@ -25,8 +25,8 @@ export function reviewedByEditor(events: AgentEvent[]): boolean {
 }
 
 /** One automatic round, only when the editor did not look at its own frames. */
-export function decideRound(o: { agent: 'claude' | 'codex'; reviewed: boolean; enabled: boolean; images: string[]; cancelled: boolean }): boolean {
-  return o.enabled && !o.cancelled && o.images.length > 0 && (o.agent === 'codex' || !o.reviewed)
+export function decideRound(o: { agent: 'claude' | 'codex'; reviewed: boolean; enabled: boolean; images: string[]; cancelled: boolean; requested?: boolean }): boolean {
+  return o.enabled && !o.cancelled && !o.requested && o.images.length > 0 && (o.agent === 'codex' || !o.reviewed)
 }
 
 export function reviewPrompt(images: string[], agent: 'claude' | 'codex'): string {
@@ -34,4 +34,20 @@ export function reviewPrompt(images: string[], agent: 'claude' | 'codex'): strin
   return agent === 'codex'
     ? `${head.replace('Open each image below', 'Look at each image')}\nThe review images are attached.`
     : `${head}\nReview images (project-relative):\n${images.map((p) => `  - ${p}`).join('\n')}`
+}
+
+/** A run stopped at any point, the review frames included, ends cancelled. */
+export function finalStatus(status: 'completed' | 'failed' | 'cancelled', cancelled: boolean): 'completed' | 'failed' | 'cancelled' {
+  return cancelled ? 'cancelled' : status
+}
+
+/** A changed file that is part of the composition (not Made Studio's own notes). */
+export const isCompositionEdit = (path: string): boolean => /\.(html|css|js|json)$/i.test(path) && !path.startsWith('studio/')
+export const isImage = (path: string): boolean => /\.(png|jpe?g|webp)$/i.test(path)
+
+export function reviewLabel(e: Extract<AgentEvent, { t: 'review' }>): string {
+  if (e.error) return `Review frames could not be taken: ${e.error}`
+  if (e.round > 1) return 'Frames after the review round'
+  if (e.reviewedByEditor) return 'Editor reviewed its frames'
+  return e.sent === false ? 'The editor did not look at its frames; no round was sent' : 'Review round sent: the editor had not looked at its frames'
 }

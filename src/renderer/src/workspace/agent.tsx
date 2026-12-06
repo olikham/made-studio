@@ -11,7 +11,7 @@ import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea } from '.
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
 import { seek, useWork } from './store'
 import { References } from './references'
-import { reviewPrompt } from '@shared/review'
+import { reviewLabel, reviewPrompt } from '@shared/review'
 import { droppedPaths, importAndAttach } from '../pages/actions'
 
 type Starter = { label: string; short: string; note: string; role: RoleId; text: string }
@@ -64,11 +64,6 @@ function Tool({ e }: { e: Extract<AgentEvent, { t: 'tool' }> }) {
 /** A project file as a URL the app's own media protocol serves. */
 const projectFile = (dir: string, rel: string) => `msmedia://file/?p=${encodeURIComponent(`${dir.replace(/[\/]+$/, '')}/${rel}`)}`
 
-const REVIEW_LABEL = (e: Extract<AgentEvent, { t: 'review' }>) =>
-  e.error ? `Review frames could not be taken: ${e.error}`
-    : e.round > 1 ? 'Frames after the review round'
-      : e.reviewedByEditor ? 'Editor reviewed its frames' : 'Review round sent: the editor had not looked at its frames'
-
 function Review({ e, dir, canFix, onFix }: { e: Extract<AgentEvent, { t: 'review' }>; dir: string; canFix: boolean; onFix: () => void }) {
   const busy = useWork((w) => w.busy)
   const [open, setOpen] = useState<string | null>(null)
@@ -76,7 +71,7 @@ function Review({ e, dir, canFix, onFix }: { e: Extract<AgentEvent, { t: 'review
     <div className="flex flex-col gap-1.5 rounded-sm border border-line p-2" data-testid="review-sheets">
       <div className="flex min-h-6 items-center gap-2 text-xs">
         {e.error ? <CircleAlert size={13} className="shrink-0 text-warn" /> : <Eye size={13} className="shrink-0 text-fg-3" />}
-        <span className="min-w-0 flex-1 text-fg-2">{REVIEW_LABEL(e)}</span>
+        <span className="min-w-0 flex-1 text-fg-2">{reviewLabel(e)}</span>
         {canFix && <Button size="sm" icon={Wrench} disabled={!!busy} onClick={onFix} data-testid="review-fix">Send back to fix</Button>}
       </div>
       {e.images.length > 0 && (
@@ -280,7 +275,7 @@ export function AgentPanel({ project }: { project: Project }) {
     if (provider === 'manual') return
     void submit(request(reviewPrompt(images, provider), {
       ...(same ? { agent: same.provider, editorId: same.id, model: s.model, effort: s.effort } : {}),
-      role: 'revision', resume: true, time: null, range: null, attachments: images
+      role: 'revision', resume: true, review: true, time: null, range: null, attachments: images
     }), false)
   }
   // A review only helps once its findings are fixed: send the open issues straight back as one revision.
