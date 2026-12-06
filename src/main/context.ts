@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { beatsSection, type BeatMap } from '@shared/beats'
 import { STATUS_LABELS, type Asset, type Project, type Timeline } from '@shared/types'
 
 export interface ContextInput {
@@ -14,11 +15,13 @@ export interface ContextInput {
   skills?: { name: string; description: string }[]
   /** Files in studio/references that show the look wanted. */
   references?: string[]
+  /** The music's beats in film time, when the project has music. */
+  beats?: BeatMap | null
 }
 
 const quoted = (text: string) => (text.trim() ? text.trim().split('\n').map((l) => `> ${l}`).join('\n') : '> (none provided)')
 
-export function buildContext({ project: p, timeline, assets, history, version, style, skills = [], references = [] }: ContextInput, notes: string): string {
+export function buildContext({ project: p, timeline, assets, history, version, style, skills = [], references = [], beats = null }: ContextInput, notes: string): string {
   const scenes = timeline
     ? timeline.tracks.flatMap((t) => t.clips.map((c) => `- ${c.start.toFixed(2)}–${c.end.toFixed(2)}s [${c.kind}] ${c.label} (${c.file}${c.ref ?? ''})`)).slice(0, 80)
     : ['- Timeline could not be read. Inspect index.html.']
@@ -66,7 +69,7 @@ ${quoted(p.brand)}
 ## Current scene structure
 ${scenes.join('\n')}
 
-## Available assets
+${beatsSection(beats)}## Available assets
 ${assets.length ? assets.map((a) => `- ${a.relPath} (${a.kind}${a.duration ? `, ${a.duration.toFixed(1)}s` : ''}${a.width ? `, ${a.width}×${a.height}` : ''})${a.missing ? ' — MISSING' : ''}`).join('\n') : '- None imported yet.'}
 
 ## Completed requests (newest last)

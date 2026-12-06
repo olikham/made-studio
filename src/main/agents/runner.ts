@@ -6,6 +6,7 @@ import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSessio
 import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
 import { writeContext } from '../context'
+import { beatMap } from '../beats'
 import { syncHouseSkills } from '../skills'
 import { listReferences } from '../references'
 import { AGENT_INSTRUCTIONS, LEGACY_INSTRUCTIONS } from '../instructions'
@@ -145,6 +146,7 @@ export class AgentRunner {
     try { skills = syncHouseSkills(project.dir, this.settings.get().houseSkills) } catch (error) { log('error', `Could not copy house skills into ${project.name}`, error) }
     writeContext({
       project, timeline: line, assets: this.assets.list(projectId), style, skills, references: listReferences(project.dir).map((r) => r.name),
+      beats: await beatMap(project.dir, line).catch((error: Error) => { log('error', `Could not measure the beats in ${project.name}`, error); return null }),
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
         'SELECT COALESCE(e.name, s.agent) AS agent, s.role, s.prompt, s.status FROM sessions s LEFT JOIN editors e ON e.id = s.editorId WHERE s.projectId = ? ORDER BY s.startedAt DESC LIMIT 15', projectId).reverse(),
       version: await this.checkpoints.head(projectId, project.dir)

@@ -21,6 +21,7 @@ import { AssetLibrary } from './asset-library'
 import { Checkpoints } from './checkpoints'
 import type { Database } from './db'
 import { appRoot, dataDir, dirs, log } from './env'
+import { beatMap } from './beats'
 import { health } from './health'
 import { PreviewServers, snapshot, timeline, validate } from './hyperframes'
 import { Locks } from './locks'
@@ -220,6 +221,10 @@ export function createHandlers(
     'assets.peaks': ({ projectId, src }) => waveform(within(projects.require(projectId).dir, decodeURIComponent(src))),
     'preview.start': ({ projectId }) => previews.start(projects.require(projectId).dir),
     'timeline.get': ({ projectId }) => timeline(projects.require(projectId).dir),
+    'beats.get': async ({ projectId }) => {
+      const dir = projects.require(projectId).dir
+      return beatMap(dir, await timeline(dir).catch(() => null)).catch((error: Error) => { log('error', 'beat map', error); return null })
+    },
     'validate.run': async ({ projectId }) => studio.recordValidation(projectId, await validate(projects.require(projectId).dir)),
     'frames.capture': async ({ projectId, time }) => {
       const dir = projects.require(projectId).dir

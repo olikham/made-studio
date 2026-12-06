@@ -78,3 +78,96 @@ describe('settings migration', () => {
     expect(new SettingsStore(db).get().automation).toEqual({ checkAfterEdit: false, draftRender: true, briefFile: true, reminders: true, reviewRound: true })
   })
 })
+
+const { parseAudioBeats, readPlacement, musicClip, beatsSection, beatKey } = await import('../src/shared/beats')
+
+describe('beat map', () => {
+  const place = { start: 2, end: 20, mediaStart: 0, playbackRate: 1 }
+  it('moves file-time beats into film time', () => {
+    const map = parseAudioBeats(fixture('audio-click.json'), place)!
+    expect(map.bpm).toBe(120)
+    expect(map.beats[0]).toBe(2.055)
+    expect(map.downbeats).toEqual([2.505, 4.505, 6.505, 8.505])
+  })
+
+  it('drops beats from the trimmed-off part and past the clip end', () => {
+    const map = parseAudioBeats(fixture('audio-click.json'), { start: 1, end: 6, mediaStart: 0.5, playbackRate: 1 })!
+    expect(map.beats[0]).toBe(1.005) // file 0.505 lands at 1 + (0.505 - 0.5)
+    expect(Math.max(...map.beats)).toBeLessThanOrEqual(6)
+    expect(map.beats).not.toContain(0.555)
+  })
+
+  it('reads the clip placement, and has no map without beats', () => {
+    expect(readPlacement(fixture('audio-placement.json'))).toEqual({ start: 1, end: 6, mediaStart: 0.5, playbackRate: 1 })
+    expect(readPlacement({})).toBeNull()
+    expect(parseAudioBeats({ items: [{ beats: { times: [] } }] }, place)).toBeNull()
+    expect(parseAudioBeats(null, place)).toBeNull()
+  })
+
+  const clip = (id: string, start: number, end: number, tag = 'audio') => ({ id, label: id, tag, kind: 'audio', start, end, file: 'index.html', trackIndex: 2, src: `assets/${id}.wav`, ref: `#${id}`, nested: false, warnings: [], elementId: id, localStart: start, editable: false })
+  const line = (...clips: ReturnType<typeof clip>[]) => ({ duration: 20, tracks: [{ kind: 'audio', clips }] })
+
+  it('takes the longest audio clip of five seconds or more as the music', () => {
+    expect(musicClip(line(clip('whoosh', 0, 1.2), clip('song', 0, 12)))?.elementId).toBe('song')
+    expect(musicClip(line(clip('whoosh', 0, 1.2)))).toBeNull()
+    expect(musicClip(line(clip('video', 0, 12, 'video')))).toBeNull()
+    expect(musicClip({ duration: 0, tracks: [] })).toBeNull()
+  })
+
+  it('writes a context section with at most 200 beats', () => {
+    expect(beatsSection(null)).toBe('')
+    const beats = Array.from({ length: 250 }, (_, i) => i * 0.5)
+    const text = beatsSection({ file: 'assets/song.wav', bpm: 120, beats, downbeats: [0, 2] })
+    expect(text).toContain('## Music beats')
+    expect(text).toContain('Tempo: 120 bpm')
+    expect(text).toContain('Downbeats (s): 0.00, 2.00')
+    expect(text.match(/Beats \(s\): (.*)/)![1].split(', ')).toHaveLength(200)
+  })
+
+  it('changes the cache key when the file or the clip changes', () => {
+    const c = clip('song', 0, 12)
+    const a = beatKey(c, { size: 10, mtimeMs: 1 })
+    expect(beatKey(c, { size: 10, mtimeMs: 2 })).not.toBe(a)
+    expect(beatKey({ ...c, start: 1 }, { size: 10, mtimeMs: 1 })).not.toBe(a)
+    expect(beatKey(c, { size: 10, mtimeMs: 1 })).toBe(a)
+  })
+})
+
+describe('beat map on a real project', async () => {
+  const { cpSync, mkdtempSync, utimesSync, existsSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { execFileSync } = await import('node:child_process')
+  const { beatMap } = await import('../src/main/beats')
+  const { timeline } = await import('../src/main/hyperframes')
+  const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true } catch { return false } })()
+
+  it.skipIf(!hasFfmpeg)('measures a trimmed music clip in film time and recomputes when the file changes', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'msbeat-')), 'p')
+    cpSync('examples/made-by-ollie-ident', dir, { recursive: true })
+    const wav = join(dir, 'assets', 'beat.wav')
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=0.05,apad=pad_dur=0.45', '-t', '0.5', join(dir, 'click.wav')])
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-stream_loop', '15', '-i', join(dir, 'click.wav'), '-t', '8', wav])
+    const html = join(dir, 'index.html')
+    const { readFileSync: read, writeFileSync: write } = await import('node:fs')
+    write(html, read(html, 'utf8').replace('data-fps="30">', 'data-fps="30">\n<audio id="music" src="assets/beat.wav" data-start="1" data-duration="5" data-media-start="0.5" data-track-index="2"></audio>'))
+    const line = await timeline(dir)
+    const map = (await beatMap(dir, line))!
+    expect(map.file).toBe('assets/beat.wav')
+    expect(map.bpm).toBe(120)
+    expect(map.beats[0]).toBeCloseTo(1.005, 2)
+    expect(Math.max(...map.beats)).toBeLessThanOrEqual(6)
+    expect(existsSync(join(dir, '.studio', 'beats.json'))).toBe(true)
+    // Same file: served from the cache. A newer file: measured again (the cached key changes).
+    const key = () => JSON.parse(read(join(dir, '.studio', 'beats.json'), 'utf8')).key
+    const first = key()
+    utimesSync(wav, new Date(), new Date(Date.now() + 5000))
+    await beatMap(dir, line)
+    expect(key()).not.toBe(first)
+  }, 120_000)
+
+  it('has no beat map without music', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'msbeat-')), 'p')
+    cpSync('examples/made-by-ollie-ident', dir, { recursive: true })
+    expect(await beatMap(dir, await timeline(dir))).toBeNull()
+  }, 60_000)
+})

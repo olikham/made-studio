@@ -509,6 +509,7 @@ export interface Api {
   'checkpoints.create': [{ projectId: string; label: string }, Checkpoint | null]
   'checkpoints.restore': [{ projectId: string; sha: string }, void]
   'markers.list': [{ projectId: string }, Marker[]]
+  'beats.get': [{ projectId: string }, import('./beats').BeatMap | null]
   'markers.add': [{ projectId: string; time: number; label: string }, Marker]
   'markers.remove': [{ id: string }, void]
   'agents.info': [void, AgentInfo[]]
