@@ -3,7 +3,7 @@
  * beat lane and render findings in QA. Runs on a copy of the smoke project (run smoke.mjs first). No
  * editor usage: sessions and renders are written into the database before the app starts.
  */
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -33,6 +33,14 @@ addEvent({ t: 'review', round: 1, images, reviewedByEditor: false })
 addEvent({ t: 'end', status: 'completed', durationMs: 61_000 })
 db.close()
 
+// Seed: a six-second click track at 120 bpm as the project's music.
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=0.05,apad=pad_dur=0.45', '-t', '0.5', join(project.dir, 'click.wav')])
+mkdirSync(join(project.dir, 'assets', 'audio'), { recursive: true })
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-stream_loop', '15', '-i', join(project.dir, 'click.wav'), '-t', '8', join(project.dir, 'assets', 'audio', 'music.wav')])
+rmSync(join(project.dir, 'click.wav'))
+const indexHtml = join(project.dir, 'index.html')
+writeFileSync(indexHtml, readFileSync(indexHtml, 'utf8').replace(/(<h1 id="title")/, '<audio id="music" src="assets/audio/music.wav" data-start="0" data-duration="6" data-track-index="3"></audio>\n      $1'))
+
 const s = await launch(name, { MADE_STUDIO_PROJECTS_ROOT: join(work, name, 'projects') })
 const { page } = s
 const results = []
@@ -61,6 +69,16 @@ try {
     await page.getByRole('dialog').getByRole('img').waitFor({ timeout: 5000 })
     await s.shot('q-01-review-sheets')
     await page.keyboard.press('Escape')
+  })
+
+  await check('the music beats show along the ruler, downbeats stronger', async () => {
+    const lane = page.getByTestId('beat-lane')
+    await lane.waitFor({ timeout: 90_000 })
+    const count = await page.getByTestId('beat').count()
+    const down = await page.locator('[data-testid="beat"][data-downbeat="true"]').count()
+    assert(count >= 10 && count <= 13, `expected about 12 beats in 6s at 120 bpm, got ${count}`)
+    assert(down >= 2 && down < count, `expected some downbeats, got ${down} of ${count}`)
+    await s.shot('q-02-beat-lane')
   })
 
   await check('the review round setting is on by default and stays changed', async () => {

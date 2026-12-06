@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { AudioLines, Bookmark, BookmarkPlus, Check, Ellipsis, ChevronLeft, ChevronRight, CircleHelp, Lock, Pause, Play, Repeat, SkipBack, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Project, TimelineClip } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
-import { dragResult, timingChange } from '@shared/timeline-edit'
+import { dragResult, snapTargets, timingChange } from '@shared/timeline-edit'
 import { ago, api, attempt, cx, timecode, useShortcuts } from '../lib'
 import { Button, ContextMenu, Dialog, Empty, IconButton, Menu, Segmented, Select, Spinner, Tip } from '../ui'
 import { Storyboard } from './storyboard'
@@ -30,7 +30,7 @@ function Wave({ clip }: { clip: TimelineClip }) {
 type Edge = { start: number; end: number }
 
 function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
-  const { timeline, timelineError, markers, range, duration, projectId, busy } = useWork()
+  const { timeline, timelineError, markers, beats, range, duration, projectId, busy } = useWork()
   // A clip being dragged or nudged shows where it will land until the new timeline arrives.
   const [moving, setMoving] = useState<({ id: string } & Edge) | null>(null)
   const dragged = useRef(false)
@@ -108,10 +108,10 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
     })
   }
 
-  const snapPoints = (clip: TimelineClip) => [
-    0, total, useWork.getState().time, ...markers.map((m) => m.time), ...(range ?? []),
-    ...timeline.tracks.flatMap((t) => t.clips).filter((c) => c.id !== clip.id).flatMap((c) => [c.start, c.end])
-  ]
+  const snapPoints = (clip: TimelineClip) => snapTargets({
+    total, time: useWork.getState().time, markers: markers.map((m) => m.time), range,
+    clips: timeline.tracks.flatMap((t) => t.clips), skip: clip.id, beats: beats?.beats ?? []
+  })
 
   const grab = (e: React.PointerEvent<HTMLButtonElement>, clip: TimelineClip) => {
     if (!clip.editable || e.button !== 0 || busy) return
@@ -170,6 +170,16 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
                   {interval < 1 ? t.toFixed(2) : timecode(t, false)}
                 </span>
               ))}
+              {beats && (
+                <Tip label={`Music: ${beats.bpm ? `${Math.round(beats.bpm)} bpm, ` : ''}${beats.beats.length} beats (${beats.file.split('/').pop()}). Clips snap to beats.`} side="bottom">
+                  <span data-testid="beat-lane" className="absolute inset-x-0 bottom-0 h-1.5">
+                    {beats.beats.map((t) => {
+                      const down = beats.downbeats.some((d) => Math.abs(d - t) < 0.02)
+                      return <span key={t} aria-hidden data-testid="beat" data-downbeat={down} className={cx('pointer-events-none absolute bottom-0 w-px bg-(--track-audio)', down ? 'h-full opacity-70' : 'h-1/2 opacity-35')} style={{ left: x(t) }} />
+                    })}
+                  </span>
+                </Tip>
+              )}
               {markers.map((m) => (
                 <span key={m.id} className="absolute bottom-0" style={{ left: x(m.time) - 6 }} onPointerDown={(e) => e.stopPropagation()}>
                   <ContextMenu items={[{ label: `Remove ${m.label}`, icon: X, onSelect: () => void api('markers.remove', { id: m.id }).then(() => useWork.getState().refresh()) }]}>

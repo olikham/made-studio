@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { BeatMap } from '@shared/beats'
 import type { HyperframesPlayer } from '@hyperframes/player'
 import { mergeEvent, type AgentSession, type Checkpoint, type Marker, type Project, type ProjectDetail, type StudioEvent, type Timeline, type ValidationReport } from '@shared/types'
 import { api, attempt, useApp } from '../lib'
@@ -22,6 +23,8 @@ interface Workspace {
   timeline: Timeline | null
   timelineError: string | null
   markers: Marker[]
+  /** Beats of the music track in film time; null without music. */
+  beats: BeatMap | null
   checkpoints: Checkpoint[]
   sessions: AgentSession[] | null
   validation: ValidationReport | null
@@ -39,7 +42,7 @@ interface Workspace {
 
 const initial = {
   busy: null, urls: null, previewError: null, version: 0, ready: false, duration: 0, time: 0, playing: false, rate: 1, loop: false,
-  range: null, timeline: null, timelineError: null, markers: [], checkpoints: [], sessions: null, validation: null, checking: false,
+  range: null, timeline: null, timelineError: null, markers: [], beats: null, checkpoints: [], sessions: null, validation: null, checking: false,
   attachments: [], draft: ''
 }
 
@@ -70,6 +73,8 @@ export const useWork = create<Workspace>((set, get) => ({
     const { projectId } = get()
     const current = () => get().projectId === projectId
     void api('markers.list', { projectId }).then((markers) => current() && set({ markers }))
+    // Measured in the background after the timeline; a project without music simply has none.
+    void api('beats.get', { projectId }).then((beats) => current() && set({ beats }), () => current() && set({ beats: null }))
     void api('checkpoints.list', { projectId }).then((checkpoints) => current() && set({ checkpoints }), () => {})
     try {
       const timeline = await api('timeline.get', { projectId })

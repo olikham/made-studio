@@ -171,3 +171,12 @@ describe('beat map on a real project', async () => {
     expect(await beatMap(dir, await timeline(dir))).toBeNull()
   }, 60_000)
 })
+
+describe('beat snapping', async () => {
+  const { snapTargets } = await import('../src/shared/timeline-edit')
+  it('offers beats as snap targets next to markers and clip edges', () => {
+    const points = snapTargets({ total: 10, time: 3, markers: [4], range: null, clips: [{ id: 'a', start: 1, end: 2 }, { id: 'b', start: 5, end: 6 }], skip: 'a', beats: [1.505, 2.005] })
+    expect(points).toEqual(expect.arrayContaining([0, 10, 3, 4, 5, 6, 1.505, 2.005]))
+    expect(points).not.toContain(1)
+  })
+})

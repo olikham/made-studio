@@ -53,3 +53,8 @@ export function timingChange(clip: ClipTiming, next: { start: number; end: numbe
   if (Math.abs(next.end - next.start - (clip.end - clip.start)) > 1e-6) out.duration = next.end - next.start
   return out
 }
+
+/** Everything a dragged clip may snap to: the ends, the playhead, markers, the selection, other clips and the music's beats. */
+export function snapTargets(o: { total: number; time: number; markers: number[]; range: [number, number] | null; clips: { id: string; start: number; end: number }[]; skip: string; beats: number[] }): number[] {
+  return [0, o.total, o.time, ...o.markers, ...(o.range ?? []), ...o.clips.filter((c) => c.id !== o.skip).flatMap((c) => [c.start, c.end]), ...o.beats]
+}
