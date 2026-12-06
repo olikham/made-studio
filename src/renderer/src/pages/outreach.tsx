@@ -19,12 +19,15 @@ import {
   copy, shortDate, today, useAutosave, useChatGPT, useRecords
 } from './business-ui'
 import { openDialog } from './money'
+import { checkMessage } from '@shared/growth'
+import { CheckIns, GoalStrip, MessageCheck, RateCardSection, Working } from './growth-ui'
+import { Proposals, proposalForLead, proposalsToChase } from './proposals'
 
 const addDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 const OPEN: ProspectStatus[] = ['research', 'ready', 'contacted', 'replied', 'call', 'proposal']
 const TONE: Record<Fit['tone'], string> = { ok: 'bg-ok', accent: 'bg-accent', warn: 'bg-warn', bad: 'bg-bad' }
 const subjectOf = (message: string) => message.split('\n')[0].replace(/^Subject:\s*/i, '').slice(0, 120)
-type View = 'today' | 'pipeline' | 'playbook'
+type View = 'today' | 'pipeline' | 'proposals' | 'playbook'
 
 /** The fit score as a number with a coloured dot and its word, so colour is never the only signal. */
 export function FitBadge({ fit, compact }: { fit: Fit; compact?: boolean }) {
@@ -84,11 +87,12 @@ function History({ history, onChange }: { history: Contact[]; onChange: (h: Cont
 
 // ---------------------------------------------------------------- one lead
 
-function Detail({ p, save, remove, ready }: { p: Prospect; save: (id: string, data: Prospect) => Promise<unknown>; remove: () => void; ready: boolean }) {
+function Detail({ p, save, remove, ready, onProposal }: { p: Prospect; save: (id: string, data: Prospect) => Promise<unknown>; remove: () => void; ready: boolean; onProposal: (id: string) => void }) {
   const { draft, change, state, flush } = useAutosave(p, save)
   const { put } = useRecords('prospects')
   const settings = useApp((s) => s.settings)
-  const [busy, setBusy] = useState<'research' | 'draft' | 'won' | null>(null)
+  const proposals = useRecords('proposals').items ?? []
+  const [busy, setBusy] = useState<'research' | 'draft' | 'won' | 'proposal' | null>(null)
   const [reply, setReply] = useState<string | null>(null)
   const [web, setWeb] = useState(true)
   if (!draft) return null
@@ -136,6 +140,14 @@ function Detail({ p, save, remove, ready }: { p: Prospect; save: (id: string, da
       action: { label: 'Start a video', onClick: () => useApp.setState({ clientChoice: result.clientId, newProject: true }) }
     })
   }
+  const propose = async () => {
+    await flush()
+    setBusy('proposal')
+    const made = await proposalForLead(draft, settings?.rateCard, proposals)
+    setBusy(null)
+    if (made) onProposal(made.id)
+  }
+  const proposal = proposals.find((x) => x.prospectId === p.id && x.status !== 'declined')
   const useTemplate = () => change({ draft: templateMessage(draft, settings?.outreach ?? DEFAULT_PROFILE, settings?.businessName ?? '') })
 
   return (
@@ -210,6 +222,7 @@ function Detail({ p, save, remove, ready }: { p: Prospect; save: (id: string, da
           </div> : null}>
             {c.note && <p className="mb-2 text-2xs text-fg-3" data-testid="cadence-note">{c.note}</p>}
             <Textarea aria-label="Draft message" rows={9} value={draft.draft} onChange={(e) => change({ draft: e.target.value })} />
+            <MessageCheck notes={c.stage === 'closed' ? [] : checkMessage(draft.draft, c.stage)} />
             <div className="mt-2 flex flex-wrap gap-2">
               <Button icon={Copy} disabled={!draft.draft.trim()} onClick={() => void copy(draft.draft.trim(), 'Message copied')}>Copy</Button>
               <Tip label="Logs it and schedules the next follow-up"><Button icon={Send} disabled={!draft.draft.trim()} onClick={sent}>I sent it</Button></Tip>
@@ -226,7 +239,10 @@ function Detail({ p, save, remove, ready }: { p: Prospect; save: (id: string, da
           <Section title="Next step">
             <div className="flex flex-wrap items-end gap-2">
               <TextField label="Follow up on" type="date" {...bind('followUp')} />
-              {draft.status !== 'won' && <Button variant={c.stage === 'reply' ? 'primary' : 'secondary'} icon={Trophy} busy={busy === 'won'} onClick={() => void win()}>Won: make a client</Button>}
+              {proposal
+                ? <Button variant={c.stage === 'reply' && proposal.status === 'draft' ? 'primary' : 'secondary'} icon={FileText} onClick={() => onProposal(proposal.id)}>Open proposal</Button>
+                : draft.status !== 'won' && <Tip label="Three priced options from your rate card, with their goal"><Button variant={c.stage === 'reply' ? 'primary' : 'secondary'} icon={FileText} busy={busy === 'proposal'} onClick={() => void propose()}>Write proposal</Button></Tip>}
+              {draft.status !== 'won' && <Button variant="secondary" icon={Trophy} busy={busy === 'won'} onClick={() => void win()}>Won: make a client</Button>}
               {draft.status === 'won' && draft.clientId && <>
                 <Button icon={Clapperboard} onClick={() => useApp.setState({ clientChoice: draft.clientId, newProject: true })}>Start a video</Button>
                 <Button variant="ghost" icon={ArrowRight} onClick={() => { useApp.setState({ focus: draft.clientId }); useApp.getState().go('clients') }}>Open client</Button>
@@ -257,39 +273,85 @@ function TodayRow({ p, action, onOpen }: { p: Prospect; action: string; onOpen: 
   )
 }
 
-function Today({ items, open, onFind, onPlaybook }: { items: Prospect[]; open: (id: string) => void; onFind: () => void; onPlaybook: () => void }) {
-  const profile = useApp((s) => s.settings?.outreach) ?? DEFAULT_PROFILE
+function Today({ items, open, onFind, onPlaybook, onProposal, onGoal }: { items: Prospect[]; open: (id: string) => void; onFind: () => void; onPlaybook: () => void; onProposal: (id: string) => void; onGoal: () => void }) {
+  const settings = useApp((s) => s.settings)
+  const profile = settings?.outreach ?? DEFAULT_PROFILE
+  const proposals = useRecords('proposals').items ?? []
+  const { put, save } = useRecords('prospects')
+  const ready = useChatGPT()
+  const [drafting, setDrafting] = useState<{ done: number; total: number } | null>(null)
   const q = todayQueue(items, today(), Math.max(3, Math.ceil(profile.weeklyTarget / 5)))
+  const chase = proposalsToChase(proposals, today())
   const groups: { title: string; list: Prospect[]; action: (p: Prospect) => string }[] = [
     { title: 'Replies to answer', list: q.replies, action: (p) => `${PROSPECT_LABELS[p.status]} · answer today and move to a call or a small paid project` },
-    { title: 'Follow-ups due', list: q.due, action: (p) => `${cadence(p).label} · ${p.followUp < today() ? `due ${shortDate(p.followUp)}` : 'due today'}` },
-    { title: 'Contact next', list: q.ready, action: (p) => `First message · ${PLAY_INFO[p.play].summary}` },
+    { title: 'Follow-ups due', list: q.due, action: (p) => `${cadence(p).label} · ${p.followUp < today() ? `due ${shortDate(p.followUp)}` : 'due today'}${p.draft.trim() ? ' · drafted' : ''}` },
+    { title: 'Contact next', list: q.ready, action: (p) => `First message · ${p.draft.trim() ? 'drafted, check and send' : PLAY_INFO[p.play].summary}` },
     { title: 'Research next', list: q.research, action: (p) => p.notes.trim() ? `Find a hook · ${p.notes.split('\n')[0].slice(0, 80)}` : 'Find two concrete facts to mention' }
   ]
-  const empty = groups.every((g) => !g.list.length)
+  const toDraft = [...q.due, ...q.ready].filter((p) => !p.draft.trim())
+  /** Drafts every due follow-up and first message in turn, with ChatGPT when signed in, otherwise from the template. */
+  const draftAll = async () => {
+    setDrafting({ done: 0, total: toDraft.length })
+    let failed = 0
+    for (const [i, p] of toDraft.entries()) {
+      if (ready) {
+        const result = await attempt(() => api('ai.outreach', { id: p.id }), `The draft for ${p.company} did not finish`)
+        if (result) put(result.record); else failed++
+      } else {
+        await save(p.id, { ...p, draft: templateMessage(p, profile, settings?.businessName ?? '') })
+      }
+      setDrafting({ done: i + 1, total: toDraft.length })
+    }
+    setDrafting(null)
+    toast.success(`Drafted ${toDraft.length - failed} ${toDraft.length - failed === 1 ? 'message' : 'messages'}`, { description: 'Open each one, check it against the notes under the message, and send it yourself.' })
+  }
+  const empty = groups.every((g) => !g.list.length) && !chase.length
   return (
     <div className="mx-auto max-w-[880px] py-2">
+      <GoalStrip prospects={items} proposals={proposals} onSetGoal={onGoal} />
       {!profile.offer.trim() && (
         <div className="flex items-center gap-3 border-b border-line px-6 py-3 text-xs">
           <span className="flex-1 text-fg-2">Write down who you help and your small first offer. Every draft uses it.</span>
           <Button size="sm" onClick={onPlaybook}>Set up your offer</Button>
         </div>
       )}
-      {empty ? (
-        <Empty icon={Check} title="Nothing due today" action={<Button icon={Radar} onClick={onFind}>Find leads</Button>}>Every reply is answered and every follow-up is sent.</Empty>
-      ) : groups.filter((g) => g.list.length).map((g) => (
-        <section key={g.title} className="border-b border-line last:border-0" data-testid={`today-${g.title}`}>
+      {toDraft.length > 1 && (
+        <div className="flex items-center gap-3 border-b border-line px-6 py-3 text-xs" data-testid="draft-all">
+          <span className="tnum flex-1 text-fg-2">{drafting ? `Drafting ${Math.min(drafting.done + 1, drafting.total)} of ${drafting.total}…` : `${toDraft.length} messages to write today.`}</span>
+          <Tip label={ready ? 'ChatGPT drafts each one from its facts and play. Nothing is sent.' : 'Fills each from the template. Sign in ChatGPT for tailored drafts.'}>
+            <span><Button size="sm" icon={ready ? Sparkles : FileText} busy={!!drafting} onClick={() => void draftAll()}>Draft all</Button></span>
+          </Tip>
+        </div>
+      )}
+      {chase.length > 0 && (
+        <section className="border-b border-line" data-testid="today-proposals">
+          <h3 className="flex items-baseline gap-2 px-6 pt-5 pb-2 text-sm font-semibold">Proposals to chase<span className="tnum text-2xs font-normal text-fg-4">{chase.length}</span></h3>
+          {chase.map((p) => (
+            <button key={p.id} type="button" onClick={() => onProposal(p.id)} className="flex w-full items-center gap-4 border-b border-line px-6 py-2.5 text-left transition-colors duration-100 last:border-0 hover:bg-hover/60">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{p.recipient || p.title}</span>
+                <span className="block truncate text-2xs text-fg-3">Sent {shortDate(p.sentAt)} · {p.validUntil && p.validUntil < today() ? 'expired: one last nudge, then close it' : 'ask which option suits, or what is holding them back'}</span>
+              </span>
+              <ArrowRight size={14} className="shrink-0 text-fg-4" />
+            </button>
+          ))}
+        </section>
+      )}
+      {groups.filter((g) => g.list.length).map((g) => (
+        <section key={g.title} className="border-b border-line" data-testid={`today-${g.title}`}>
           <h3 className="flex items-baseline gap-2 px-6 pt-5 pb-2 text-sm font-semibold">{g.title}<span className="tnum text-2xs font-normal text-fg-4">{g.list.length}</span></h3>
           {g.list.map((p) => <TodayRow key={p.id} p={p} action={g.action(p)} onOpen={() => open(p.id)} />)}
         </section>
       ))}
+      <CheckIns prospects={items} />
+      {empty && <Empty icon={Check} title="Nothing due today" action={<Button icon={Radar} onClick={onFind}>Find leads</Button>}>Every reply is answered and every follow-up is sent.</Empty>}
     </div>
   )
 }
 
 // ---------------------------------------------------------------- playbook
 
-function Playbook() {
+function Playbook({ prospects }: { prospects: Prospect[] }) {
   const saved = useApp((s) => s.settings?.outreach) ?? DEFAULT_PROFILE
   const [f, setF] = useState<OutreachProfile>(saved)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -343,6 +405,7 @@ function Playbook() {
             ))}
           </div>
         </Section>
+        <RateCardSection />
         <Section title="Follow-up cadence">
           <ol className="flex flex-col">
             {days.map((d, i) => (
@@ -353,6 +416,7 @@ function Playbook() {
             ))}
           </ol>
         </Section>
+        <Working prospects={prospects} />
       </div>
     </div>
   )
@@ -372,6 +436,8 @@ export function Outreach() {
   const [query, setQuery] = useState('')
   const [sheetOpen, setSheetOpen] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
+  const [proposalFocus, setProposalFocus] = useState<string | null>(null)
+  const showProposal = (pid: string) => { setProposalFocus(pid); show('proposals') }
   const show = (v: View) => { setView(v); localStorage.setItem('outreach-view', v) }
   const open = (id: string) => { setSelected(id); setFilter('all'); show('pipeline') }
   useEffect(() => { if (focus) { open(focus); useApp.setState({ focus: null }) } }, [focus])
@@ -413,7 +479,7 @@ export function Outreach() {
       {!items ? <Spinner label="Loading prospects" /> : (
         <div className="flex h-full min-h-0 flex-col">
           <div className="flex h-11 shrink-0 items-center gap-4 border-b border-line px-4">
-            <Segmented label="View" value={view} onChange={show} options={[{ value: 'today', label: 'Today' }, { value: 'pipeline', label: 'Pipeline' }, { value: 'playbook', label: 'Playbook' }]} />
+            <Segmented label="View" value={view} onChange={show} options={[{ value: 'today', label: 'Today' }, { value: 'pipeline', label: 'Pipeline' }, { value: 'proposals', label: 'Proposals' }, { value: 'playbook', label: 'Playbook' }]} />
             <span className="flex-1" />
             <span className="tnum text-2xs text-fg-3" data-testid="outreach-stats">
               <span className={stats.target && stats.sentWeek >= stats.target ? 'text-ok' : 'text-fg-2'}>{stats.sentWeek}{stats.target ? ` of ${stats.target}` : ''}</span> sent this week
@@ -422,7 +488,7 @@ export function Outreach() {
             </span>
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
-            {view === 'playbook' ? <Playbook /> : !items.length ? (
+            {view === 'playbook' ? <Playbook prospects={items} /> : view === 'proposals' ? <Proposals focus={proposalFocus} onFocused={() => setProposalFocus(null)} /> : !items.length ? (
               <Empty big icon={Send} title="No leads yet" action={<>
                 <Button variant="primary" icon={Plus} onClick={() => openDialog('prospect')}>New prospect</Button>
                 <Button icon={Radar} disabled={!ready} onClick={() => setFindOpen(true)}>Find leads</Button>
@@ -430,7 +496,7 @@ export function Outreach() {
               </>}>
                 Small teams that already market themselves and need video now. Start with your playbook, then add ten.
               </Empty>
-            ) : view === 'today' ? <Today items={items} open={open} onFind={() => setFindOpen(true)} onPlaybook={() => show('playbook')} /> : (
+            ) : view === 'today' ? <Today items={items} open={open} onFind={() => setFindOpen(true)} onPlaybook={() => show('playbook')} onProposal={showProposal} onGoal={() => useApp.getState().go('settings')} /> : (
               <MasterDetail
                 list={<>
                   <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
@@ -451,7 +517,7 @@ export function Outreach() {
                     {!shown.length && <p className="p-4 text-xs text-fg-3">No prospects match.</p>}
                   </div>
                 </>}
-                detail={current && <Detail key={current.id} p={current} ready={ready} save={(id, data) => save(id, data)}
+                detail={current && <Detail key={current.id} p={current} ready={ready} onProposal={showProposal} save={(id, data) => save(id, data)}
                   remove={() => { if (confirm(`Delete ${current.company}?`)) void remove(current.id) }} />} />
             )}
           </div>

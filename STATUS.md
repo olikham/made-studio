@@ -154,6 +154,32 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
   its transcript and a paper edit, light theme, no console errors). `node tests/e2e/improvements.mjs`
   4/5: the settings index check fails the same way on the code before this change.
 
+## Outreach and business: working
+- **Proposals** are a new record kind (`src/shared/proposals.ts`) with a page under Outreach.
+  - Options come from the rate card (`settings.rateCard`, default Starter £150, Launch £450,
+    Campaign £1200, 50% deposit, valid 14 days).
+  - They print to an A4 PDF in a hidden, script-free window, the same way invoices do, and copy as
+    plain text.
+  - `ai.proposal` asks ChatGPT for the words only. Prices, names and the number of options are kept
+    by `readProposal`.
+  - Accepting (`Business.acceptProposal`) reuses or makes the client through the lead, writes one
+    draft deposit invoice (MBO series, now in `src/shared/invoice.ts`), and marks the lead and the job
+    listing won. Running it again changes nothing.
+- **Growth maths** (`src/shared/growth.ts`):
+  - The goal plan turns the profit gap into projects, conversations and messages a week. It uses your
+    own reply and win rates after 20 sent and 5 replies.
+  - The message check, What is working, and past-client check-ins (21+ days quiet → next video;
+    finished with no testimonial → ask for one) with a short note to copy.
+- **Today:** the goal strip, proposals to chase, Draft all (ChatGPT, or the template when not signed
+  in) and past clients. The lead detail shows the message check and Write/Open proposal.
+- All AI here runs through `Asker` on ChatGPT. Nothing is sent or contacted automatically.
+- Tests: `tests/growth.test.ts` (13, including the accept flow on a real database);
+  `node tests/e2e/proposals.mjs` 9/9:
+  - the goal plan, the message check, a proposal from a reply, the PDF written, sending logged on the
+    lead, a yes making the client and a £600 draft deposit invoice, the rate card saved, and Draft
+    all from the template with ChatGPT switched off.
+  - `outreach.mjs` 9/9 and `phase3.mjs` 9/9 still pass.
+
 ## Not built
 - Writing to Google Sheets, email sending, or any automatic outreach (intentionally manual).
 - Tax calculations (profit is before tax).
@@ -165,7 +191,8 @@ Gaps inside built areas:
 - Timeline: move and trim only (no splitting, adding or deleting clips by hand; right-click a clip to
   ask an editor). No preview quality control.
 - Not yet tried with a real editor run: the new instructions and request frames were checked by tests
-  and prompts, not by a live Claude or ChatGPT edit.
+  and prompts, not by a live Claude or ChatGPT edit. The same goes for `ai.proposal` and Draft all
+  with ChatGPT: the prompt and the reading of its answer are tested, but no live ChatGPT call was made.
 - HyperFrames is a pinned dependency, so there is no setting for its path.
 - No `.exe` installer. No official API integrations.
 

@@ -5,6 +5,7 @@ import type { Database } from './db'
 import { defaultRoot } from './env'
 import { sheetCsvUrl } from '@shared/sheets'
 import { DEFAULT_PROFILE, SEGMENTS } from '@shared/outreach'
+import { DEFAULT_RATE_CARD, packageSchema } from '@shared/proposals'
 
 const formatIds = Object.keys(FORMATS) as [FormatId, ...FormatId[]]
 const identifier = z.string().max(80).regex(/^[\w.\-\[\]]*$/, 'Letters, numbers, dots and dashes only')
@@ -49,6 +50,12 @@ export const settingsSchema = z.object({
     price: z.number().min(0).max(1_000_000),
     proof: z.string().max(2000),
     weeklyTarget: z.number().int().min(0).max(500)
+  }),
+  /** Standard packages and terms that new proposals start from. */
+  rateCard: z.object({
+    packages: z.array(packageSchema).min(1).max(4),
+    deposit: z.number().min(0).max(100),
+    validDays: z.number().int().min(1).max(120)
   }),
   linkLargeMedia: z.boolean(),
   notifications: z.boolean(),
@@ -97,6 +104,7 @@ export function defaults(): Settings {
     invoiceFooter: '',
     sheetsUrl: '',
     outreach: DEFAULT_PROFILE,
+    rateCard: DEFAULT_RATE_CARD,
     linkLargeMedia: false,
     notifications: true,
     notifyAgents: true,

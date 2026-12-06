@@ -15,6 +15,7 @@ import {
   PLAY_INFO, SEGMENT_LABELS, SIGNAL_LABELS, SIZE_LABELS, WARMTH_LABELS, cadence, leadSuggestion,
   type LeadSuggestion, type OutreachProfile
 } from '@shared/outreach'
+import type { ProposalInput } from '@shared/proposals'
 import { dirs } from '../env'
 import { childEnv, extractJson, run } from '../proc'
 import { claudeCommand, codexCommand } from './detect'
@@ -253,4 +254,55 @@ export function readLeads(answer: string): LeadSuggestion[] {
 export function vocabulary(list: Pick<Opportunity, 'style' | 'niche'>[]): { styles: string[]; niches: string[] } {
   const top = (values: string[]) => [...values.reduce((m, v) => m.set(v, (m.get(v) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]).map(([v]) => v)
   return { styles: top(list.map((o) => o.style.trim()).filter(Boolean)), niches: top(list.map((o) => o.niche.trim()).filter(Boolean)) }
+}
+
+// ---------------------------------------------------------------- proposals
+
+export interface ProposalSource {
+  prospect?: Prospect | null
+  client?: { name: string; company: string; notes: string } | null
+  listing?: Pick<Opportunity, 'title' | 'message' | 'niche' | 'style'> | null
+}
+
+/** Asks for the words of a proposal. Prices, terms and the number of packages stay the editor's own. */
+export function proposalPrompt(p: ProposalInput, from: ProposalSource, profile: OutreachProfile, business: { name: string; website: string }): string {
+  const packages = p.packages.map((x, i) => `${i}. ${x.name} — £${x.price}, first cut in ${x.turnaround} days, ${x.revisions} rounds of changes\n   ${x.summary}\n   ${x.deliverables.join('; ')}`).join('\n')
+  return `You write a short proposal for a freelance video editor (${business.name}${business.website ? `, ${business.website}` : ''}).
+${DATA_RULE}
+
+${fence('editor', profileFacts(profile) || '(no profile yet)')}
+Proposal for: ${p.recipient || 'unknown'}
+${fence('goal-so-far', p.goal)}
+${from.prospect ? fence('prospect', `${prospectFacts(from.prospect)}\n${from.prospect.notes}`) : ''}
+${from.prospect ? fence('research', from.prospect.research) : ''}
+${from.prospect ? fence('conversation', from.prospect.history.slice(-8).map((h) => `${h.at} ${h.direction === 'in' ? 'THEY wrote' : h.direction === 'out' ? 'Editor sent' : 'Note'}: ${h.summary}`).join('\n')) : ''}
+${from.client ? fence('client', `${from.client.name} ${from.client.company}\n${from.client.notes}`) : ''}
+${from.listing ? fence('listing', `${from.listing.title}\n${from.listing.message}`) : ''}
+
+The editor's packages (keep their order, names and prices; never change a price or add a package):
+${packages}
+
+Write in plain, confident British English, no hype, no invented results, facts or numbers.
+Reply with only one JSON object:
+{"title": "<under 9 words, about their outcome, e.g. 'Launch ads for Acme's new app'>",
+ "goal": "<1–3 sentences: what the video has to achieve for them, from what they said or the material above>",
+ "approach": "<3–5 sentences: how the editor will make it work for them — hook, format, platforms, what they need to send>",
+ "packages": [{"summary": "<one sentence on who this option suits>", "deliverables": ["<concrete item>", ...]}, ... one per package, same order],
+ "recommended": <index of the package that best fits what they need>}
+Deliverables: 2–5 short items each, specific to this client (lengths, versions, platforms), consistent with the package's scope.`
+}
+
+/** Pure: applies an editor's proposal draft. Only words change: prices, turnarounds and package names stay. */
+export function readProposal(current: ProposalInput, answer: string): ProposalInput {
+  const raw = extractJson<Record<string, unknown>>(answer.replace(/^```(?:json)?|```$/gm, ''))
+  if (!raw) throw new Error('The editor’s answer was not in the expected format. Try again.')
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+  const list = Array.isArray(raw.packages) ? raw.packages : []
+  const packages = current.packages.map((pkg, i) => {
+    const got = (list[i] ?? {}) as Record<string, unknown>
+    const deliverables = Array.isArray(got.deliverables) ? got.deliverables.filter((d): d is string => typeof d === 'string' && !!d.trim()).map((d) => d.trim().slice(0, 200)).slice(0, 8) : []
+    return { ...pkg, summary: str(got.summary, 400) || pkg.summary, deliverables: deliverables.length ? deliverables : pkg.deliverables }
+  })
+  const rec = typeof raw.recommended === 'number' && Number.isInteger(raw.recommended) && raw.recommended >= 0 && raw.recommended < packages.length ? raw.recommended : current.recommended
+  return { ...current, title: str(raw.title, 160) || current.title, goal: str(raw.goal, 2000) || current.goal, approach: str(raw.approach, 3000) || current.approach, packages, recommended: rec }
 }

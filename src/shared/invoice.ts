@@ -91,3 +91,9 @@ export function invoiceHtml(d: InvoiceDocument): string {
   <footer>${b.footer.trim() ? lines(b.footer) : `Thank you for your business.`}</footer>
 </div></body></html>`
 }
+
+/** The next number in the MBO-YYYY-NNN series. */
+export function nextInvoiceNumber(invoices: Pick<Invoice, 'number'>[], year = new Date().getFullYear()): string {
+  const used = invoices.map((i) => new RegExp(`^MBO-${year}-(\\d+)$`).exec(i.number)?.[1]).filter(Boolean).map(Number)
+  return `MBO-${year}-${String((used.length ? Math.max(...used) : 0) + 1).padStart(3, '0')}`
+}

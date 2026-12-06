@@ -7,6 +7,8 @@ import {
   type Analysis, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
 } from '@shared/business'
 import { clientFromProspect, prospectFromLead, type LeadSuggestion } from '@shared/outreach'
+import { nextInvoiceNumber } from '@shared/invoice'
+import { split } from '@shared/proposals'
 import type { Project } from '@shared/types'
 import type { Database } from './db'
 import { dirs } from './env'
@@ -244,6 +246,40 @@ export class Business {
     const clientId = existing?.id ?? this.save('clients', null, clientFromProspect(p)).id
     const prospect = this.save('prospects', id, { ...p, status: 'won', clientId, followUp: '' })
     return { prospect, clientId }
+  }
+
+  /**
+   * They said yes to one package: the proposal is marked accepted, the client is made (or reused, through
+   * the lead when there is one), a draft deposit invoice is written for the user to check and send, and
+   * the lead and job listing are marked won. Running it twice reuses what the first run made.
+   */
+  acceptProposal(id: string, chosen: number, on = today()): { proposal: RecordTypes['proposals']; clientId: string; invoiceId: string } {
+    const p = this.get('proposals', id)
+    const pkg = p.packages[chosen]
+    if (!pkg) throw new Error('Pick the package they chose.')
+    let clientId = p.clientId && this.list('clients').some((c) => c.id === p.clientId) ? p.clientId : ''
+    if (!clientId && p.prospectId && this.list('prospects').some((x) => x.id === p.prospectId)) clientId = this.winProspect(p.prospectId).clientId
+    if (!clientId) clientId = this.save('clients', null, { name: p.recipient || p.title, notes: `From the proposal “${p.title}”.` }).id
+    if (p.prospectId) {
+      const lead = this.list('prospects').find((x) => x.id === p.prospectId)
+      if (lead && lead.status !== 'won') this.save('prospects', lead.id, { ...lead, status: 'won', clientId, followUp: '' })
+    }
+    if (p.opportunityId) {
+      const listing = this.list('opportunities').find((x) => x.id === p.opportunityId)
+      if (listing && listing.status !== 'won') this.save('opportunities', listing.id, { ...listing, status: 'won', followUp: '' })
+    }
+    let invoiceId = p.invoiceId && this.list('invoices').some((i) => i.id === p.invoiceId) ? p.invoiceId : ''
+    const due = p.deposit > 0 ? split(pkg.price, p.deposit).deposit : pkg.price
+    if (!invoiceId && due > 0) {
+      const invoices = this.list('invoices')
+      invoiceId = this.save('invoices', null, {
+        clientId, number: nextInvoiceNumber(invoices, Number(on.slice(0, 4))), amount: due, currency: p.currency, rate: p.currency === 'GBP' ? 1 : this.settings.get().rates[p.currency] ?? 1,
+        issuedAt: on, dueAt: on, status: 'draft',
+        note: p.deposit > 0 && p.deposit < 100 ? `${p.deposit}% deposit for ${pkg.name}: ${p.title}` : `${pkg.name}: ${p.title}`
+      }).id
+    }
+    const proposal = this.save('proposals', id, { ...p, status: 'accepted', chosen, decidedAt: on, clientId, invoiceId })
+    return { proposal, clientId, invoiceId }
   }
 }
 

@@ -3,6 +3,7 @@ import type { LibraryCategory, LibraryItem } from './library'
 import type { Param } from './params'
 import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder, Style } from './business'
 import type { LeadSuggestion, OutreachProfile } from './outreach'
+import type { Proposal, RateCard } from './proposals'
 
 export const PROJECT_STATUSES = [
   'brief', 'planning', 'generating', 'editing', 'internal-review',
@@ -408,6 +409,8 @@ export interface Settings {
   sheetsUrl: string
   /** Who you target, what you offer and the weekly outreach goal. */
   outreach: OutreachProfile
+  /** Standard packages and terms that new proposals start from. */
+  rateCard: RateCard
   linkLargeMedia: boolean
   /** Notify when a render finishes. */
   notifications: boolean
@@ -508,6 +511,8 @@ export interface Api {
   'preview.start': [{ projectId: string }, { playerUrl: string; studioUrl: string }]
   'timeline.get': [{ projectId: string }, Timeline]
   'invoices.pdf': [{ id: string }, string | null]
+  'proposals.pdf': [{ id: string }, string | null]
+  'proposals.accept': [{ id: string; chosen: number }, { proposal: Proposal; clientId: string; invoiceId: string }]
   'timeline.edit': [{ projectId: string; file: string; elementId: string; start?: number; duration?: number; label: string }, { before: string; changed: number }]
   'validate.run': [{ projectId: string }, ValidationReport]
   'frames.capture': [{ projectId: string; time: number }, { relPath: string; url: string }]
@@ -615,6 +620,7 @@ export interface Api {
   'ai.application': [{ id: string }, { record: Opportunity; why: string; editor: string }]
   'ai.research': [{ id: string; web: boolean }, { record: Prospect; editor: string }]
   'ai.outreach': [{ id: string }, { record: Prospect; editor: string }]
+  'ai.proposal': [{ id: string }, { record: Proposal; editor: string }]
   /** An editor suggests leads that fit the profile. Nothing is saved until the user adds them. */
   'ai.leads': [{ web: boolean; focus: string }, { leads: LeadSuggestion[]; editor: string }]
   /** Add chosen suggestions as prospects. Ones already here are skipped. */

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { EXPENSE_CATEGORIES, EXPENSE_LABELS, invoiceStates, type Invoice, type RecordKind } from '@shared/business'
+import { nextInvoiceNumber } from '@shared/invoice'
 import { api, attempt, money, useApp, type BusinessDialog, type Page } from '../lib'
 import { Button, Dialog, Field, Input, Select, Switch, Textarea } from '../ui'
 import { SEGMENTS, SEGMENT_LABELS, WARMTH, WARMTH_HINTS, WARMTH_LABELS, suggestPlay, type Segment, type Warmth } from '@shared/outreach'
@@ -112,10 +113,7 @@ function PaymentDialog({ preset, onClose }: { preset?: Record<string, unknown>; 
   )
 }
 
-export function nextInvoiceNumber(invoices: Pick<Invoice, 'number'>[], year = new Date().getFullYear()): string {
-  const used = invoices.map((i) => new RegExp(`^MBO-${year}-(\\d+)$`).exec(i.number)?.[1]).filter(Boolean).map(Number)
-  return `MBO-${year}-${String((used.length ? Math.max(...used) : 0) + 1).padStart(3, '0')}`
-}
+export { nextInvoiceNumber }
 
 function InvoiceDialog({ preset, onClose }: { preset?: Record<string, unknown>; onClose: () => void }) {
   const { clientId, projectId, pickers, projects } = useClientProject(preset)

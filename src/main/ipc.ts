@@ -11,7 +11,8 @@ import { Library } from './library'
 import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
 import { Business } from './business'
-import { Asker, applicationPrompt, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, readApplication, readLeads, researchPrompt, vocabulary } from './agents/ask'
+import { Asker, applicationPrompt, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
+import { proposalFileName, proposalHtml } from '@shared/proposals'
 import { RECORDS, canPublish, gbp, type RecordKind } from '@shared/business'
 import { invoiceFileName, invoiceHtml } from '@shared/invoice'
 import { sheetCsvUrl, sheetHostAllowed } from '@shared/sheets'
@@ -108,6 +109,23 @@ export function createHandlers(
   const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, asker } = s
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
+  /** Asks where to save, then prints the page in a hidden, script-free window in its own session that can load nothing from outside. */
+  const savePdf = async (html: string, title: string, defaultPath: string): Promise<string | null> => {
+    const result = await dialog.showSaveDialog(window()!, { title, defaultPath, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
+    if (result.canceled || !result.filePath) return null
+    const printer = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, partition: 'invoice-print' } })
+    try {
+      printer.webContents.on('will-navigate', (e) => e.preventDefault())
+      printer.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_d, done) => done({ cancel: true }))
+      await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+      const pdf = await printer.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } })
+      writeFileSync(result.filePath, pdf)
+    } finally {
+      printer.destroy()
+    }
+    shell.showItemInFolder(result.filePath)
+    return result.filePath
+  }
   const backupInfo = () => {
     const files = existsSync(dirs.backups) ? readdirSync(dirs.backups).filter((f) => f.endsWith('.db')).sort() : []
     const latest = files.length ? statSync(join(dirs.backups, files[files.length - 1])).mtime.toISOString() : null
@@ -516,24 +534,17 @@ export function createHandlers(
       })
       const folder = join(s.exportsDir, 'Invoices')
       mkdirSync(folder, { recursive: true })
-      const result = await dialog.showSaveDialog(window()!, {
-        title: 'Save invoice as PDF', defaultPath: join(folder, invoiceFileName({ invoice, client })), filters: [{ name: 'PDF', extensions: ['pdf'] }]
-      })
-      if (result.canceled || !result.filePath) return null
-      // A hidden, script-free window in its own session prints the page; it can load nothing from outside.
-      const printer = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, partition: 'invoice-print' } })
-      try {
-        printer.webContents.on('will-navigate', (e) => e.preventDefault())
-        printer.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_d, done) => done({ cancel: true }))
-        await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-        const pdf = await printer.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } })
-        writeFileSync(result.filePath, pdf)
-      } finally {
-        printer.destroy()
-      }
-      shell.showItemInFolder(result.filePath)
-      return result.filePath
+      return savePdf(html, 'Save invoice as PDF', join(folder, invoiceFileName({ invoice, client })))
     },
+    'proposals.pdf': async ({ id: pid }) => {
+      const proposal = business.get('proposals', id.parse(pid))
+      const s = settings.get()
+      const html = proposalHtml(proposal, { name: s.businessName, email: s.businessEmail, website: s.businessWebsite, proof: s.outreach.proof }, new Date().toISOString().slice(0, 10))
+      const folder = join(s.exportsDir, 'Proposals')
+      mkdirSync(folder, { recursive: true })
+      return savePdf(html, 'Save proposal as PDF', join(folder, proposalFileName(proposal)))
+    },
+    'proposals.accept': ({ id: pid, chosen }) => business.acceptProposal(id.parse(pid), z.number().int().min(0).max(3).parse(chosen)),
     'outreach.export': async () => {
       const result = await dialog.showSaveDialog(window()!, {
         title: 'Export prospects', defaultPath: join(app.getPath('documents'), `made-studio-prospects-${new Date().toISOString().slice(0, 10)}.csv`),
@@ -575,7 +586,15 @@ export function createHandlers(
       return { leads: readLeads(answer.text), editor: answer.editor }
     },
     'outreach.addLeads': ({ leads }) => business.addLeads(z.array(leadSuggestion).max(20).parse(leads)),
-    'outreach.won': ({ id: pid }) => business.winProspect(id.parse(pid))
+    'outreach.won': ({ id: pid }) => business.winProspect(id.parse(pid)),
+    'ai.proposal': async ({ id: pid }) => {
+      const current = business.get('proposals', id.parse(pid))
+      const prospect = current.prospectId ? business.list('prospects').find((p) => p.id === current.prospectId) ?? null : null
+      const client = current.clientId ? business.list('clients').find((c) => c.id === current.clientId) ?? null : null
+      const listing = current.opportunityId ? business.list('opportunities').find((o) => o.id === current.opportunityId) ?? null : null
+      const answer = await asker.ask(proposalPrompt(current, { prospect, client, listing }, settings.get().outreach, businessInfo()))
+      return { record: business.save('proposals', current.id, readProposal(current, answer.text)), editor: answer.editor }
+    }
   }
   return handlers
 }

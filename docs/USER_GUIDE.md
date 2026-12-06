@@ -104,8 +104,27 @@ there so foreign budgets count in pounds.
 
 ## Outreach
 Add prospects or import a CSV. Import only adds people who are not already in the list. Research and
-drafts need a signed-in editor. Made Studio never sends anything: after sending a message yourself,
+drafts run on your ChatGPT plan. Made Studio never sends anything: after sending a message yourself,
 press "I sent it" to log it and set a follow-up.
+
+- **Today** starts with this month's plan. It takes your profit goal, what is already paid or agreed,
+  and your usual project price, then works out how many projects, conversations and new messages you
+  need. Until you have about 20 messages of history it uses typical reply and win rates. Below the
+  plan: proposals to chase, replies, follow-ups, leads to contact, and past clients worth a note (the
+  next video, or a testimonial and an introduction). **Draft all** writes every first message and
+  follow-up due today. It uses ChatGPT when you are signed in, otherwise the template.
+- **Message check.** Under each draft, notes flag what stops replies: leftover `[placeholders]`, no
+  question, too many words, "I hope this finds you well", and messages that are mostly about you.
+- **Proposals.** When a lead asks what it costs, press **Write proposal** in the lead's Next step.
+  - It starts from your rate card with their reply as the goal. **Draft with ChatGPT** writes the
+    words but never changes prices.
+  - **Save PDF** or **Copy as text**, send it yourself, then press **I sent it**. A follow-up is set
+    for three days later.
+  - **They said yes** asks which option they chose. It then makes the client and a *draft* deposit
+    invoice for you to check and send from Finances.
+- **Playbook** holds your offer, the **rate card** that every proposal starts from (options, deposit,
+  how long a proposal stands) and **What is working**: replies and wins by play, type of business and
+  lead source.
 
 ## Portfolio
 Add pieces by hand or from a project's latest render. Client work needs the client's permission

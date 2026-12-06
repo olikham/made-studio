@@ -3,6 +3,7 @@
  * maths over them. Shared so the main process validates with the same schemas the interface uses.
  */
 import { z } from 'zod'
+import { proposalInput, type Proposal } from './proposals'
 import { PLAYS, RED_FLAGS, SEGMENTS, SIGNALS, SIZES, WARMTH } from './outreach'
 
 const text = (max = 20_000) => z.string().trim().max(max).default('')
@@ -284,12 +285,13 @@ ${examples.join('\n') || '- None yet.'}
 
 export const RECORDS = {
   clients: clientInput, opportunities: opportunityInput, prospects: prospectInput, portfolio: portfolioInput,
-  invoices: invoiceInput, payments: paymentInput, expenses: expenseInput, time: timeInput, styles: styleInput
+  invoices: invoiceInput, payments: paymentInput, expenses: expenseInput, time: timeInput, styles: styleInput,
+  proposals: proposalInput
 } as const
 export type RecordKind = keyof typeof RECORDS
 export interface RecordTypes {
   clients: Client; opportunities: Opportunity; prospects: Prospect; portfolio: PortfolioPiece
-  invoices: Invoice; payments: Payment; expenses: Expense; time: TimeEntry; styles: Style
+  invoices: Invoice; payments: Payment; expenses: Expense; time: TimeEntry; styles: Style; proposals: Proposal
 }
 export type RecordInput<K extends RecordKind> = z.input<(typeof RECORDS)[K]>
 
