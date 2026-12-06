@@ -115,7 +115,7 @@ try {
   })
 
   await check('numbered frame notes go into the instruction with the marked frame', async () => {
-    await page.locator('button[aria-label="Annotate this frame"]:not([disabled])').click({ timeout: 120_000 })
+    await page.locator('button[aria-label="Draw on this frame for the editor"]:not([disabled])').click({ timeout: 120_000 })
     const canvas = page.getByTestId('annotate-canvas')
     await canvas.waitFor({ timeout: 60_000 })
     const box = await canvas.boundingBox()
