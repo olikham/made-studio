@@ -4,14 +4,15 @@ import {
   ArrowUp, Bookmark, Brain, Check, ChevronRight, CircleAlert, CircleX, Clock, Copy, FileDiff, FileText, LoaderCircle,
   Paperclip, Pencil, Eye, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen, ChevronDown
 } from 'lucide-react'
-import { ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId } from '@shared/types'
+import { ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId, type StudioProgress } from '@shared/types'
+import { pathSteps, quickEdits, type PathStep } from '@shared/quick-edits'
 import { ago, api, attempt, cx, duration, timecode, useApp } from '../lib'
 import { NEAR_LIMIT, peakUse, roomiestEditor, usageSummary } from '@shared/limits'
-import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea } from '../ui'
+import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea, Tip } from '../ui'
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
-import { seek, useWork } from './store'
+import { compose, seek, useWork } from './store'
 import { References } from './references'
-import { projectFileUrl, reviewLabel, reviewPrompt } from '@shared/review'
+import { isCompositionEdit, projectFileUrl, reviewLabel, reviewPrompt } from '@shared/review'
 import { droppedPaths, importAndAttach } from '../pages/actions'
 
 type Starter = { label: string; short: string; note: string; role: RoleId; text: string }
@@ -188,6 +189,71 @@ function Presets({ draft }: { draft: string }) {
     ]} />
 }
 
+/** Which starter each step of the path loads; the last step sends the review's findings back. */
+const STEP_STARTER: Record<Exclude<PathStep['id'], 'fix'>, Starter> = {
+  analyse: STARTERS[0], direction: STARTERS[1], storyboard: STARTERS[2], build: STARTERS[3], review: STARTERS[4]
+}
+
+/** Where this video is on the road from brief to delivery, and the next step one click away. */
+function Path({ project, built, onFix }: { project: Project; built: boolean; onFix: () => void }) {
+  const sessions = useWork((s) => s.sessions)
+  const version = useWork((s) => s.version)
+  const logging = useWork((s) => s.footage?.running ?? false)
+  const [progress, setProgress] = useState<StudioProgress | null>(null)
+  const last = sessions?.at(-1)?.status
+  useEffect(() => { void api('studio.progress', { projectId: project.id }).then(setProgress, () => {}) }, [project.id, sessions?.length, version, last])
+  if (!progress) return null
+  const steps = pathSteps({ ...progress, built })
+  const next = steps.find((s) => !s.done)
+  const load = (step: PathStep) => {
+    if (step.id === 'fix') return onFix()
+    const starter = STEP_STARTER[step.id]
+    compose(starter.text, { role: starter.role, range: null })
+  }
+  const busy = !!useWork.getState().busy
+  return (
+    <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3" data-testid="path">
+      <ol className="flex shrink-0 items-center" aria-label="Steps to a finished video">
+        {steps.map((step) => (
+          <li key={step.id}>
+            <Tip label={`${step.label}${step.done ? ' · done' : step === next ? ' · next' : ''}. Click to load this step.`}>
+              <button type="button" aria-label={`${step.label}${step.done ? ', done' : ''}`} data-step={step.id} data-done={step.done}
+                onClick={() => load(step)} className="group flex h-6 w-5.5 items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent">
+                <span className={cx('h-1 w-4 rounded-full transition-colors duration-100', step.done ? 'bg-ok/80' : step === next ? 'bg-accent' : 'bg-fg-4/40 group-hover:bg-fg-4')} />
+              </button>
+            </Tip>
+          </li>
+        ))}
+      </ol>
+      <span className="min-w-0 flex-1 truncate text-2xs text-fg-3" role="status">
+        {logging ? <span className="inline-flex items-center gap-1"><LoaderCircle size={11} className="spin" />Logging the footage</span>
+          : next ? <>Next: <span className="text-fg-2">{next.id === 'fix' ? `fix ${progress.openIssues} review ${progress.openIssues === 1 ? 'note' : 'notes'}` : STEP_STARTER[next.id].label.toLowerCase()}</span></> : 'Ready for client review'}
+      </span>
+      {next && <Button size="sm" variant={sessions?.length ? 'secondary' : 'primary'} disabled={busy} data-testid="path-next" onClick={() => load(next)}>{next.id === 'fix' ? 'Fix notes' : next.label}</Button>}
+    </div>
+  )
+}
+
+/** One-click instructions a professional editor gives most often; they fill the composer, never send. */
+function QuickEdits({ built, moment }: { built: boolean; moment: boolean }) {
+  const footage = useWork((s) => s.footage)
+  const music = useWork((s) => !!s.beats)
+  const edits = quickEdits({ moment, built, music, speech: !!footage?.logs.some((l) => l.speech), footage: !!footage?.logs.some((l) => l.kind === 'video') })
+  if (!edits.length) return null
+  return (
+    <div className="no-scrollbar -mx-0.5 mb-1.5 flex gap-1 overflow-x-auto px-0.5" data-testid="quick-edits" aria-label={moment ? 'Quick edits for this moment' : 'Quick edits'}>
+      {edits.map((q) => (
+        <Tip key={q.id} label={q.hint} side="top">
+          <button type="button" data-quick={q.id} onClick={() => compose(q.text, { role: q.role })}
+            className="h-6 shrink-0 rounded-full border border-line px-2.5 text-2xs whitespace-nowrap text-fg-2 transition-colors duration-100 hover:border-line-strong hover:bg-hover hover:text-fg active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-accent outline-none">
+            {q.label}
+          </button>
+        </Tip>
+      ))}
+    </div>
+  )
+}
+
 export function AgentPanel({ project }: { project: Project }) {
   const { sessions, busy, draft, attachments, time, range, projectId } = useWork()
   const [dropping, setDropping] = useState(false)
@@ -224,6 +290,8 @@ export function AgentPanel({ project }: { project: Project }) {
   const saveEditor = (patch: Partial<Pick<Editor, 'model' | 'effort'>>) => editor &&
     void attempt(() => api('editors.update', { id: editor.id, ...patch }), 'Not saved').then(() => useApp.getState().loadEditors())
   const running = sessions?.find((s) => s.status === 'running')
+  // Something is built once an editor has changed the composition, or the project has moved past planning.
+  const built = !['brief', 'planning', 'generating'].includes(project.status) || !!sessions?.some((s) => s.status === 'completed' && s.events.some((e) => e.t === 'files' && e.files.some((f) => isCompositionEdit(f.path))))
   // Plan limits belong to an account: show this editor's, and point to one with room when it is nearly out.
   const now = Date.now()
   const peak = editor?.signedIn ? peakUse(editor.usage, now) : null
@@ -233,6 +301,12 @@ export function AgentPanel({ project }: { project: Project }) {
   // Pausing the preview is the natural way to point at a moment, so it attaches the timestamp.
   useEffect(() => useWork.subscribe((s, previous) => { if (previous.playing && !s.playing && s.time > 0.05) setUseTime(true) }), [])
   useEffect(() => { const on = (e: Event) => setRole((e as CustomEvent<RoleId>).detail); window.addEventListener('studio:role', on); return () => window.removeEventListener('studio:role', on) }, [])
+  // A quick edit, a path step or a clip action filled the composer: put the caret at the end, ready to add detail.
+  useEffect(() => {
+    const on = () => requestAnimationFrame(() => { const el = input.current; if (!el) return; setView('chat'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); el.scrollTop = el.scrollHeight })
+    window.addEventListener('studio:compose', on)
+    return () => window.removeEventListener('studio:compose', on)
+  }, [])
   useEffect(() => { sessionStorage.setItem(`draft:${projectId}`, draft) }, [draft, projectId])
   useLayoutEffect(() => { if (pinned.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight }, [sessions])
 
@@ -324,6 +398,8 @@ export function AgentPanel({ project }: { project: Project }) {
         {!!sessions?.length && <div className="px-1"><Segmented plain label="Editor panel" value={view} onChange={setView} options={[{ value: 'chat', label: 'Conversation' }, { value: 'refs', label: 'References and style' }]} /></div>}
       </div>
 
+      {agent !== 'manual' && <Path project={project} built={built} onFix={() => void fixIssues()} />}
+
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto" aria-live="polite"
         onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {sessions === null ? <div className="space-y-2 p-3"><div className="skeleton h-14 rounded-md" /><div className="skeleton h-7 rounded-sm" /></div>
@@ -332,6 +408,7 @@ export function AgentPanel({ project }: { project: Project }) {
       </div>
 
       <div className="shrink-0 p-2.5 pt-2">
+        {!running && !draft.trim() && agent !== 'manual' && <QuickEdits built={built} moment={!!range || useTime} />}
         {/* Files dropped here (from File Explorer or the asset library) are copied into the project and attached. */}
         <div data-testid="prompt-box" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true) } }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false) }}

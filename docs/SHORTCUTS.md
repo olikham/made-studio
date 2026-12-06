@@ -28,6 +28,7 @@ command menu show your keys.
 | `M` | Add marker |
 | `F` | Fullscreen preview |
 | `Ctrl+R` | Render |
+| `Ctrl+Z` / `Ctrl+Shift+Z` (`Ctrl+Y`) | Undo / redo the last change to the video (checkpoints) |
 | `Ctrl+Alt+[` / `]` / `J` | Toggle assets / agent / timeline panel |
 
 Single-key shortcuts are ignored while you type or a dialog or menu is open.

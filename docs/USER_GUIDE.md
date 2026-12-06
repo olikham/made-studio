@@ -2,10 +2,10 @@
 
 ## Make a video
 1. **New video** (`Ctrl+N`). Choose the platform and length, paste the brief, add footage.
-2. In the editor, pick **Claude** or **Codex** and a **role**. The empty conversation offers the
-   production steps: analyse the material, write creative direction, draft a storyboard, build the
-   first cut, review quality. Analysis, direction and storyboard are saved as Markdown in the
-   project's `studio` folder.
+2. In the editor, pick **Claude** or **Codex**. The **path** under the editor picker shows six steps
+   (analyse, direction, storyboard, first cut, review, fix) and how far the video has come; its
+   button loads the next step into the composer. Click any step to load that one instead. Analysis,
+   direction and storyboard are saved as Markdown in the project's `studio` folder.
 3. Send. The first time for each provider you are asked to allow project content to be sent to it.
 4. Watch the tool activity. When files change, the preview reloads and the composition is checked.
 
@@ -13,9 +13,32 @@
 Pause the preview: the timestamp is attached to your next instruction (the clock button toggles it).
 For a section, Shift-drag the timeline ruler, double-click a clip, or press `I` and `O`.
 Use the camera button to attach the current frame, or the pencil to draw on it first.
+Made Studio captures the frames at that moment (the start, middle and end of a range) and shows them
+to the editor with the words spoken then, so "this bit" always means the same thing to both of you.
+
+## Quick edits and clip actions
+- With an empty composer, a row of **quick edits** sits above it: stronger hook, tighten pacing, cut
+  to the music, add captions, polish the motion, mix the audio, match the colour and a finishing
+  pass. Only the ones that fit show (captions need speech, cutting to the music needs music). With a
+  moment or range selected, they change to edits for that moment: tighten, hit harder, readability,
+  transition, a better shot, remove.
+- **Right-click a clip** on the timeline for the same moment edits, aimed at that clip's time.
+- A quick edit fills the composer with a full professional brief. Nothing is sent until you press
+  Send, so add any detail first.
+
+## Footage log
+- Every imported video and audio clip is logged on this computer: speech is transcribed with word
+  timings (Parakeet, or Whisper if installed; never a cloud service), shots are found, and an
+  overview sheet shows the clip at a glance. "Logging footage" shows by the file count while it runs.
+- The log goes to `studio/FOOTAGE.md` and `PROJECT_CONTEXT.md`, with the speech placed on the
+  timeline in film time, so editors cut dead air, land captions and pick shots from facts.
+- Click the log icon on a clip (or right-click › Open footage log) to read it. Click transcript lines
+  to pick them, in order, and **Cut lines in** builds a paper edit for the editor.
 
 ## Undo, history and handoff
 - **Undo revision** returns the files to how they were before the last agent run.
+- `Ctrl+Z` and `Ctrl+Shift+Z` (or `Ctrl+Y`) in the editor step back and forward through the
+  checkpoints, also from the project menu. Text boxes keep their own undo.
 - **Revisions** (bottom panel) lists every checkpoint. Restoring saves the present state first.
 - Checkpoints cover compositions and text files, not video, audio or images.
 - Switch agent at any time. Each reads `PROJECT_CONTEXT.md`, regenerated before every run, and

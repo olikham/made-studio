@@ -131,6 +131,17 @@ export async function snapshot(dir: string, time: number): Promise<string> {
   return relative(dir, join(out, frame)).replaceAll('\\', '/')
 }
 
+/** Stills at exact times in one call, project-relative, in time order. */
+export async function framesAt(dir: string, times: number[]): Promise<string[]> {
+  if (!times.length) return []
+  const relOut = join('.studio', 'frames', `request-${randomUUID().slice(0, 8)}`)
+  const out = join(dir, relOut)
+  mkdirSync(out, { recursive: true })
+  await hf(['snapshot', dir, '--at', times.map((t) => t.toFixed(3)).join(','), '--no-end', '--output', out], { timeoutMs: 180_000 })
+  return readdirSync(out).filter((f) => f.endsWith('.png') && !f.includes('sheet')).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .map((f) => relative(dir, join(out, f)).replaceAll('\\', '/'))
+}
+
 /** Review frames kept on disk: those of the newest editor runs. Older runs show that their frames were cleared. */
 export const REVIEWS_KEPT = 30
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AudioLines, Bookmark, BookmarkPlus, Check, Ellipsis, ChevronLeft, ChevronRight, CircleHelp, Lock, Pause, Play, Repeat, SkipBack, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AudioLines, Bookmark, BookmarkPlus, Check, Ellipsis, ChevronLeft, ChevronRight, CircleHelp, Lock, MessageSquare, Pause, Play, Repeat, Scissors, SkipBack, RotateCcw, TextSelect, Trash2, Wand2, X, ZoomIn, ZoomOut, Zap } from 'lucide-react'
+import { quickEdits } from '@shared/quick-edits'
 import type { Project, TimelineClip } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { dragResult, snapTargets, timingChange } from '@shared/timeline-edit'
@@ -8,7 +9,7 @@ import { ago, api, attempt, cx, timecode, useShortcuts } from '../lib'
 import { Button, ContextMenu, Dialog, Empty, IconButton, Menu, Segmented, Select, Spinner, Tip } from '../ui'
 import { Storyboard } from './storyboard'
 import { QaPanel } from './qa'
-import { addMarker, player, seek, setRate, step, toggle, useWork } from './store'
+import { addMarker, compose, player, seek, setRate, step, toggle, useWork } from './store'
 
 const COLOR: Record<string, string> = { graphics: 'var(--track-graphics)', video: 'var(--track-video)', audio: 'var(--track-audio)', captions: 'var(--track-captions)' }
 const LABEL_WIDTH = 96
@@ -139,6 +140,23 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
     element.addEventListener('pointercancel', up)
   }
 
+  /** Right-click: the edits a professional asks for most, aimed at this clip's time range. */
+  const MOMENT = quickEdits({ moment: true, built: true, music: false, speech: false, footage: false })
+  const clipMenu = (clip: TimelineClip) => {
+    const span: [number, number] = [clip.start, Math.min(clip.end, total)]
+    const ask = (id: string) => { const q = MOMENT.find((m) => m.id === id)!; setSelected(clip.id); compose(q.text, { role: q.role, range: span }) }
+    return [
+      { label: 'Tighten this clip', icon: Scissors, onSelect: () => ask('m-tighten') },
+      { label: 'Make it hit harder', icon: Zap, onSelect: () => ask('m-punch') },
+      ...(clip.kind === 'video' || clip.tag === 'video' || clip.tag === 'img' ? [{ label: 'Find a better shot', icon: Wand2, onSelect: () => ask('m-shot') }] : []),
+      ...(clip.kind === 'audio' ? [] : [{ label: 'Fix readability', icon: TextSelect, onSelect: () => ask('m-read') }]),
+      { label: 'Remove this clip', icon: Trash2, danger: true, onSelect: () => ask('m-remove') },
+      'separator' as const,
+      { label: 'Ask the editor about this clip', icon: MessageSquare, onSelect: () => { setSelected(clip.id); compose('', { range: span }) } },
+      { label: 'Select its time range', icon: Check, onSelect: () => useWork.setState({ range: span }) }
+    ]
+  }
+
   /** Alt+Left/Right moves the focused clip a frame (Shift: ten); a pause of half a second saves it. */
   const nudgeKey = (e: React.KeyboardEvent<HTMLButtonElement>, clip: TimelineClip) => {
     if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !clip.editable || busy) return
@@ -159,7 +177,7 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
           <div className="sticky top-0 z-20 flex h-7 border-b border-line bg-panel">
             {/* The corner holds the how-to, instead of a line of small print under every edit. */}
             <div className="sticky left-0 z-10 flex shrink-0 items-center bg-panel px-2.5" style={{ width: LABEL_WIDTH }}>
-              <Tip label={busy ? 'Timing is locked while the project is busy.' : 'Drag a clip to move it, drag its right edge to trim. Alt+←/→ nudges a frame; hold Alt while dragging to skip snapping. Shift-drag the ruler to select a range.'} side="top">
+              <Tip label={busy ? 'Timing is locked while the project is busy.' : 'Right-click a clip for quick edits. Drag a clip to move it, drag its right edge to trim. Alt+←/→ nudges a frame; hold Alt while dragging to skip snapping. Shift-drag the ruler to select a range. Ctrl+Z undoes.'} side="top">
                 <button type="button" aria-label="How to edit timing" className="flex items-center gap-1 text-2xs text-fg-4 hover:text-fg-2">{busy ? <Lock size={12} /> : <CircleHelp size={12} />}{busy ? 'Locked' : ''}</button>
               </Tip>
             </div>
@@ -211,7 +229,8 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
                         const start = live?.start ?? clip.start
                         const end = live?.end ?? clip.end
                         return (
-                          <button key={clip.id} type="button" data-clip={clip.label} data-editable={clip.editable || undefined}
+                          <ContextMenu key={clip.id} className="contents" items={clipMenu(clip)}>
+                          <button type="button" data-clip={clip.label} data-editable={clip.editable || undefined}
                             onClick={() => pick(clip)} onPointerDown={(e) => grab(e, clip)} onKeyDown={(e) => nudgeKey(e, clip)}
                             onDoubleClick={() => useWork.setState({ range: [clip.start, Math.min(clip.end, total)] })}
                             title={`${clip.label} · ${timecode(clip.start)} – ${timecode(clip.end)} · ${clip.file}${clip.editable ? ' · drag to move, drag the right edge to trim, Alt+←/→ to nudge' : ' · timing is set in code; ask the editor to change it'}${clip.warnings.length ? ` · ${clip.warnings.join(' ')}` : ''}`}
@@ -225,6 +244,7 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
                             </span>
                             {clip.editable && !busy && <span aria-hidden className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize bg-fg/0 transition-colors duration-100 group-hover:bg-fg/35" />}
                           </button>
+                          </ContextMenu>
                         )
                       })}
                     </div>

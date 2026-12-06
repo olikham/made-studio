@@ -467,6 +467,9 @@ export interface ProjectDetail {
   busy: 'agent' | 'render' | 'checkpoint' | null
 }
 
+/** How far a video has come along the path from brief to delivery, from the files in studio/. */
+export interface StudioProgress { analysis: boolean; direction: boolean; storyboard: boolean; reviewed: boolean; openIssues: number }
+
 export type StudioEvent =
   | { type: 'agent'; projectId: string; sessionId: string; event: AgentEvent }
   | { type: 'busy'; projectId: string; busy: ProjectDetail['busy'] }
@@ -475,6 +478,8 @@ export type StudioEvent =
   | { type: 'signin'; editorId: string; state: SignInState }
   | { type: 'editors-changed' }
   | { type: 'library-changed' }
+  /** The footage log of a project started or finished. */
+  | { type: 'footage'; projectId: string; running: boolean }
 
 export interface Api {
   'app.info': [void, { version: string; hyperframes: string; electron: string; dataDir: string }]
@@ -512,6 +517,9 @@ export interface Api {
   'checkpoints.restore': [{ projectId: string; sha: string }, void]
   'markers.list': [{ projectId: string }, Marker[]]
   'beats.get': [{ projectId: string }, import('./beats').BeatMap | null]
+  'footage.get': [{ projectId: string }, { logs: import('./footage').FootageLog[]; film: import('./footage').FilmLine[]; running: boolean; pending: number }]
+  'footage.log': [{ projectId: string }, { logs: import('./footage').FootageLog[]; film: import('./footage').FilmLine[] }]
+  'studio.progress': [{ projectId: string }, StudioProgress]
   'markers.add': [{ projectId: string; time: number; label: string }, Marker]
   'markers.remove': [{ id: string }, void]
   'agents.info': [void, AgentInfo[]]

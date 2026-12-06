@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type { BeatMap } from '@shared/beats'
+import type { Api, RoleId } from '@shared/types'
+import { toast } from 'sonner'
 import type { HyperframesPlayer } from '@hyperframes/player'
 import { mergeEvent, type AgentSession, type Checkpoint, type Marker, type Project, type ProjectDetail, type StudioEvent, type Timeline, type ValidationReport } from '@shared/types'
 import { api, attempt, useApp } from '../lib'
@@ -31,6 +33,8 @@ interface Workspace {
   checking: boolean
   attachments: { relPath: string; url: string | null }[]
   draft: string
+  /** The footage log: transcripts, shots and overview sheets of the imported clips. */
+  footage: Api['footage.get'][1] | null
   open(projectId: string): Promise<void>
   startPreview(): Promise<void>
   refresh(): Promise<void>
@@ -43,7 +47,7 @@ interface Workspace {
 const initial = {
   busy: null, urls: null, previewError: null, version: 0, ready: false, duration: 0, time: 0, playing: false, rate: 1, loop: false,
   range: null, timeline: null, timelineError: null, markers: [], beats: null, checkpoints: [], sessions: null, validation: null, checking: false,
-  attachments: [], draft: ''
+  attachments: [], draft: '', footage: null
 }
 
 
@@ -58,6 +62,10 @@ export const useWork = create<Workspace>((set, get) => ({
     void get().startPreview()
     void get().refresh()
     void get().loadHistory()
+    // Footage imported before logging existed (or while the app was closed) is logged once the project opens.
+    void api('footage.get', { projectId }).then((footage) => {
+      if (get().projectId === projectId && footage.pending > 0 && !footage.running) void api('footage.log', { projectId }).catch(() => null)
+    }, () => {})
   },
   async startPreview() {
     const { projectId } = get()
@@ -76,6 +84,7 @@ export const useWork = create<Workspace>((set, get) => ({
     // Measured in the background after the timeline; a project without music simply has none.
     void api('beats.get', { projectId }).then((beats) => current() && set({ beats }), () => current() && set({ beats: null }))
     void api('checkpoints.list', { projectId }).then((checkpoints) => current() && set({ checkpoints }), () => {})
+    void api('footage.get', { projectId }).then((footage) => current() && set({ footage }), () => {})
     try {
       const timeline = await api('timeline.get', { projectId })
       if (current()) set({ timeline, timelineError: null, duration: get().duration || timeline.duration })
@@ -99,9 +108,11 @@ export const useWork = create<Workspace>((set, get) => ({
     if (event.type === 'render' || event.type === 'signin' || event.type === 'editors-changed' || event.type === 'library-changed') return
     if (event.projectId !== projectId) return
     if (event.type === 'busy') set({ busy: event.busy })
+    if (event.type === 'footage') void api('footage.get', { projectId }).then((footage) => get().projectId === projectId && set({ footage: { ...footage, running: event.running || footage.running } }), () => {})
     if (event.type === 'project-changed') {
       // Reload the player so it shows the new files, keeping the playhead where it was.
       set({ version: get().version + 1, ready: false, validation: null })
+      resetUndo()
       window.dispatchEvent(new CustomEvent('studio:project-files', { detail: projectId }))
       void get().refresh()
       void useApp.getState().loadProjects()
@@ -178,3 +189,46 @@ window.addEventListener('studio:draft', (e) => {
   const { projectId, text } = (e as CustomEvent<{ projectId: string; text: string }>).detail
   if (useWork.getState().projectId === projectId) useWork.setState({ draft: text })
 })
+
+/** Puts an instruction in the composer (and optionally a role and a range) and moves focus there. */
+export function compose(text: string, o: { role?: RoleId; range?: [number, number] | null } = {}) {
+  useWork.setState({ draft: text, ...(o.range !== undefined ? { range: o.range } : {}) })
+  if (o.role) { localStorage.setItem('role', o.role); window.dispatchEvent(new CustomEvent('studio:role', { detail: o.role })) }
+  window.dispatchEvent(new Event('studio:compose'))
+}
+
+/**
+ * Undo and redo walk the project's checkpoints. The list is frozen at the first undo, so redo can go
+ * back up it; any new change (an edit, a run) starts a fresh history.
+ */
+let undo: { list: { sha: string; label: string }[]; at: number; projectId: string } | null = null
+let walking = false
+export const resetUndo = () => { if (!walking) undo = null }
+
+export async function stepHistory(direction: -1 | 1) {
+  const { projectId, busy } = useWork.getState()
+  if (busy || walking) return
+  if (!undo || undo.projectId !== projectId) {
+    // Read the history fresh: checkpoints saved outside this window (a hand edit, another tool) count too.
+    const checkpoints = await attempt(() => api('checkpoints.list', { projectId }), 'Could not read the history')
+    if (!checkpoints) return
+    // Restores add their own bookkeeping commits; only real states are steps.
+    const list = checkpoints.filter((c) => c.label !== 'Before restore' && !c.label.startsWith('Restored:'))
+    if (checkpoints[0] && !list.some((c) => c.sha === checkpoints[0].sha)) list.unshift(checkpoints[0])
+    undo = { list, at: 0, projectId }
+  }
+  const next = undo.at + (direction === -1 ? 1 : -1)
+  const target = undo.list[next]
+  if (!target) return void toast(direction === -1 ? 'Nothing earlier to undo' : 'Nothing to redo')
+  walking = true
+  try {
+    const done = await attempt(() => api('checkpoints.restore', { projectId, sha: target.sha }).then(() => true), direction === -1 ? 'Undo failed' : 'Redo failed')
+    if (!done) return
+    const left = undo.list[undo.at]
+    undo.at = next
+    toast(direction === -1 ? `Undone: ${left.label}` : `Redone: ${target.label}`, {
+      description: 'Ctrl+Z undoes, Ctrl+Shift+Z redoes. Every state stays in Revisions.',
+      action: direction === -1 ? { label: 'Redo', onClick: () => void stepHistory(1) } : undefined
+    })
+  } finally { setTimeout(() => { walking = false }, 1500) }
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
-import { ArrowLeft, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Redo2, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { api, attempt, cx, shortcutFor, timecode, useApp, useShortcuts } from '../lib'
@@ -12,7 +12,7 @@ import { AgentPanel } from './agent'
 import { LeftPanel } from './left'
 import { Preview } from './preview'
 import { Dock } from './timeline'
-import { addMarker, mark, player, seek, setRate, step, toggle, useWork } from './store'
+import { addMarker, mark, player, seek, setRate, step, stepHistory, toggle, useWork } from './store'
 
 function Validation({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { validation, checking } = useWork()
@@ -107,6 +107,13 @@ export function Workspace({ projectId }: { projectId: string }) {
     const keys = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       if (target.closest?.('[data-recording]')) return
+      // Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) step through the project's checkpoints; text fields keep their own undo.
+      const key = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || key === 'y') && !target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"]')) {
+        e.preventDefault()
+        void stepHistory(key === 'y' || e.shiftKey ? 1 : -1)
+        return
+      }
       const id = shortcutFor(e, 'editor')
       if (!id) return
       const modified = e.ctrlKey || e.metaKey || e.altKey
@@ -154,6 +161,9 @@ export function Workspace({ projectId }: { projectId: string }) {
             { label: collapsed.left ? 'Show assets' : 'Hide assets', icon: PanelLeft, keys: keyLabel(sc.toggleLeft), onSelect: () => flip(left) },
             { label: collapsed.bottom ? 'Show timeline' : 'Hide timeline', icon: PanelBottom, keys: keyLabel(sc.toggleBottom), onSelect: () => flip(bottom) },
             { label: collapsed.right ? 'Show editor panel' : 'Hide editor panel', icon: PanelRight, keys: keyLabel(sc.toggleRight), onSelect: () => flip(right) },
+            'separator',
+            { label: 'Undo last change', icon: Undo2, keys: 'Ctrl Z', disabled: !!busy, onSelect: () => void stepHistory(-1) },
+            { label: 'Redo', icon: Redo2, keys: 'Ctrl Shift Z', disabled: !!busy, onSelect: () => void stepHistory(1) },
             'separator',
             { label: 'Open storyboard', icon: Clapperboard, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'storyboard' })) },
             { label: 'Open QA', icon: ListChecks, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'qa' })) },

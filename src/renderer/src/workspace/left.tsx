@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Layers, Paperclip, Upload } from 'lucide-react'
+import { Layers, LoaderCircle, Paperclip, ScrollText, Upload } from 'lucide-react'
+import type { FootageLog } from '@shared/footage'
+import { FootageBadge, FootageDialog } from './footage'
 import type { Project, ProjectInput } from '@shared/types'
 import { api, attempt, bytes, cx, timecode, useApp } from '../lib'
 import { Button, ContextMenu, Empty, Field, IconButton, Input, Segmented, Select, Textarea } from '../ui'
@@ -13,13 +15,18 @@ import { useRecords } from '../pages/business-ui'
 function AssetList({ project }: { project: Project }) {
   const { assets, reload } = useAssets(project.id)
   const [over, setOver] = useState(false)
+  const [log, setLog] = useState<FootageLog | null>(null)
+  const footage = useWork((s) => s.footage)
+  // New files arrive with the footage log: reload the list when logging ends so badges appear.
+  useEffect(() => { if (footage && !footage.running) reload() }, [footage?.running])
   return (
     <div className={cx('flex h-full flex-col', over && assets?.length !== 0 && 'bg-accent-soft')}
       onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); void importPaths(project.id, droppedPaths(e.dataTransfer.files)) }}>
       {assets?.length !== 0 && (
         <div className="flex h-8 shrink-0 items-center justify-between px-3">
-          <span className="tnum text-2xs text-fg-3">{assets ? `${assets.length} ${assets.length === 1 ? 'file' : 'files'}` : ''}</span>
+          <span className="tnum flex items-center gap-1.5 text-2xs text-fg-3" role="status">{assets ? `${assets.length} ${assets.length === 1 ? 'file' : 'files'}` : ''}
+            {footage?.running && <span className="inline-flex items-center gap-1" title="Transcribing speech, finding shots and making overview sheets on this computer"><LoaderCircle size={11} className="spin" />logging footage</span>}</span>
           <Button size="sm" variant="ghost" icon={Upload} onClick={() => void importFootage(project.id)}>Import</Button>
         </div>
       )}
@@ -38,7 +45,10 @@ function AssetList({ project }: { project: Project }) {
           const path = `${project.dir}\\${a.relPath.replaceAll('/', '\\')}`
           const attach = () => useWork.getState().attach({ relPath: a.relPath, url: a.thumbUrl })
           return (
-            <ContextMenu key={a.id} items={[{ label: 'Attach to prompt', icon: Paperclip, disabled: a.missing, onSelect: attach }, ...assetMenu(a, path, reload)]}>
+            <ContextMenu key={a.id} items={[
+              { label: 'Attach to prompt', icon: Paperclip, disabled: a.missing, onSelect: attach },
+              ...(footage?.logs.some((l) => l.relPath === a.relPath) ? [{ label: 'Open footage log', icon: ScrollText, onSelect: () => setLog(footage.logs.find((l) => l.relPath === a.relPath)!) }] : []),
+              ...assetMenu(a, path, reload)]}>
               <div data-asset={a.name} className="group flex h-12 items-center gap-2.5 rounded-[9px] px-1.5 hover:bg-hover">
                 <span className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-stage">
                   {a.thumbUrl ? <img src={a.thumbUrl} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon size={14} className="text-fg-3" />}
@@ -47,12 +57,14 @@ function AssetList({ project }: { project: Project }) {
                   <span className="block truncate text-xs">{a.name}</span>
                   <span className={cx('tnum block truncate text-2xs', a.missing ? 'text-bad' : 'text-fg-3')}>{a.missing ? 'Missing from disk' : `${a.duration ? `${timecode(a.duration, false)} · ` : a.width ? `${a.width}×${a.height} · ` : ''}${bytes(a.size)}`}</span>
                 </span>
+                <FootageBadge relPath={a.relPath} onOpen={setLog} />
                 <IconButton label="Attach to prompt" icon={Paperclip} disabled={a.missing} onClick={attach} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
               </div>
             </ContextMenu>
           )
         })}
       </div>
+      <FootageDialog log={log} dir={project.dir} onClose={() => setLog(null)} />
     </div>
   )
 }

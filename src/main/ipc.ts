@@ -22,6 +22,7 @@ import { Checkpoints } from './checkpoints'
 import type { Database } from './db'
 import { appRoot, dataDir, dirs, log } from './env'
 import { beatMap } from './beats'
+import { cachedFootage, footageRunning, loggable } from './footage'
 import { health } from './health'
 import { PreviewServers, snapshot, timeline, validate } from './hyperframes'
 import { Locks } from './locks'
@@ -207,7 +208,10 @@ export function createHandlers(
     'assets.list': ({ projectId }) => assets.list(projectId, true),
     'assets.import': async ({ projectId, paths }) => {
       const release = locks.acquire(projectId, 'checkpoint')
-      try { return await assets.import(projectId, z.array(z.string()).max(500).parse(paths)) } finally { release() }
+      try { return await assets.import(projectId, z.array(z.string()).max(500).parse(paths)) } finally {
+        release()
+        void agents.logFootage(projectId).catch(() => null)
+      }
     },
     'assets.update': ({ id: aid, ...patch }) => assets.update(aid, patch),
     'assets.remove': async ({ id: aid }) => {
@@ -224,6 +228,19 @@ export function createHandlers(
     'beats.get': async ({ projectId }) => {
       const dir = projects.require(projectId).dir
       return beatMap(dir, await timeline(dir).catch(() => null)).catch((error: Error) => { log('error', 'beat map', error); return null })
+    },
+    'footage.get': ({ projectId }) => {
+      const dir = projects.require(projectId).dir
+      const list = assets.list(projectId)
+      const { logs, film } = cachedFootage(dir, list)
+      return { logs, film, running: footageRunning(dir), pending: loggable(dir, list).length - logs.length }
+    },
+    'footage.log': ({ projectId }) => agents.logFootage(projectId),
+    'studio.progress': ({ projectId }) => {
+      const dir = projects.require(projectId).dir
+      const has = (name: string) => existsSync(join(dir, 'studio', name))
+      const qa = studio.qa(projectId)
+      return { analysis: has('ANALYSIS.md'), direction: has('DIRECTION.md'), storyboard: has('STORYBOARD.md'), reviewed: has('QA.md'), openIssues: qa.issues.filter((i) => !i.done).length }
     },
     'validate.run': async ({ projectId }) => studio.recordValidation(projectId, await validate(projects.require(projectId).dir, projects.require(projectId).platform)),
     'frames.capture': async ({ projectId, time }) => {
@@ -385,7 +402,11 @@ export function createHandlers(
       const release = locks.acquire(projectId, 'checkpoint')
       try { return await assets.copyTo(ids, projectId) } finally { release() }
     },
-    'assets.rescan': ({ projectId }) => assets.rescan(projectId),
+    'assets.rescan': async ({ projectId }) => {
+      const result = await assets.rescan(projectId)
+      if (result.added) void agents.logFootage(projectId).catch(() => null)
+      return result
+    },
     'library.list': () => assetLibrary.list(),
     'library.import': async ({ paths, category }) => {
       const files = paths ?? await pick('Add to the asset library', ['openFile', 'multiSelections'])

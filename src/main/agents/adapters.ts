@@ -11,7 +11,11 @@ export interface Parser {
 
 const clip = (text: string, max = 4000) => (text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters)` : text)
 
-const SAFE_HF = ['lint', 'check', 'timeline', 'snapshot', 'compositions', 'info', 'docs', 'catalog', 'add', 'keyframes', 'audio', 'beats']
+const SAFE_HF = ['lint', 'check', 'timeline', 'snapshot', 'compositions', 'info', 'docs', 'catalog', 'add', 'keyframes', 'audio', 'beats',
+  // Local measuring and finishing tools: transcripts, shots and looks, layout, grading and loudness.
+  'transcribe', 'measure', 'inspect', 'media-treatment', 'normalize-audio', 'grade-compare', 'compare']
+/** Options that would send footage or frames to a cloud service. Deny rules win over the allowed ones. */
+const CLOUD_OPTIONS = ['*--engine heygen*', '*--engine=heygen*', '*-e heygen*', '*--describe*']
 export const CLAUDE_ALLOWED = [
   ...SAFE_HF.flatMap((c) => [`Bash(hyperframes ${c} *)`, `PowerShell(hyperframes ${c} *)`]),
   'Bash(ffprobe *)', 'PowerShell(ffprobe *)'
@@ -19,7 +23,8 @@ export const CLAUDE_ALLOWED = [
 export const CLAUDE_DENIED = [
   'WebFetch', 'WebSearch', 'Task', 'Agent',
   ...['publish', 'share', 'cloud', 'lambda', 'cloudrun', 'auth', 'upgrade', 'skills', 'render', 'preview', 'feedback']
-    .flatMap((c) => [`Bash(hyperframes ${c} *)`, `PowerShell(hyperframes ${c} *)`])
+    .flatMap((c) => [`Bash(hyperframes ${c} *)`, `PowerShell(hyperframes ${c} *)`]),
+  ...CLOUD_OPTIONS.flatMap((o) => [`Bash(hyperframes ${o})`, `PowerShell(hyperframes ${o})`])
 ]
 
 export function claudeArgs(o: { model: string; effort: string; resume: string | null; allowed: string[] }): string[] {
@@ -61,6 +66,7 @@ export function suggestRule(tool: string, input: Record<string, unknown>): strin
   const words = command.split(/\s+/)
   if (/^(rm|del|rmdir|rd|format|curl|wget|iwr|invoke-webrequest|remove-item|ssh|scp)$/i.test(words[0])) return null
   if (words[0] === 'hyperframes' && ['publish', 'share', 'cloud', 'lambda', 'cloudrun', 'auth'].includes(words[1])) return null
+  if (words[0] === 'hyperframes' && /heygen|--describe/i.test(command)) return null
   return `${tool}(${command.slice(0, 200)})`
 }
 

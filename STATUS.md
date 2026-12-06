@@ -129,6 +129,31 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 - Known: the in-app render of the same test project measured −15.1 and −11.5 LUFS on two runs, so the
   loudness warning can come and go near the edge of the range.
 
+## Editing page: working
+- **Footage log.** Imported video and audio is logged on this machine: a word-timed transcript
+  (`hyperframes transcribe`, Parakeet then Whisper, never HeyGen), shots (`measure cuts`) and an
+  overview sheet (`measure frames`). Cached in `.studio/footage` until a file changes, written to
+  `studio/FOOTAGE.md`, summarised in PROJECT_CONTEXT.md with the speech placed on the timeline in film
+  time. Runs after import and rescan, when a project opens with unlogged footage, and an editor run
+  waits up to three minutes for it. Asset rows show a log icon; the log dialog shows the sheet,
+  transcript and shots, and picked lines become a paper edit.
+- **Stronger editors.** New instructions (older projects holding the previous text unchanged are
+  upgraded) add editing craft: pacing and dead air, where to cut, best takes, covering jump cuts,
+  captions, the audio mix (−14 LUFS, ducking, fades), colour matching, framing and transitions, and
+  a plan before big builds. Editors may now run `transcribe`, `measure`, `inspect`, `media-treatment`,
+  `normalize-audio`, `grade-compare` and `compare`; cloud options (`--engine heygen`, `--describe`)
+  are denied and never offered for approval.
+- **Pointing at a moment.** A request with a time or range gets frames captured at that moment
+  (start, middle and end of a range) and the words spoken then; Codex gets the frames as images.
+- **Path and quick edits.** The editor panel shows six steps from analysis to fixing review notes
+  with the next one a click away; quick edits above the composer (whole video, or the selected
+  moment) and on a clip's right-click menu fill the composer with a full brief. Nothing sends itself.
+- **Undo and redo** with `Ctrl+Z` / `Ctrl+Shift+Z` walk the checkpoints (about 1.5s each).
+- Tests: `tests/editing.test.ts` (12, including a real clip logged through the CLI);
+  `node tests/e2e/editing.mjs` 7/7 (path, quick edits, clip menu, undo/redo, a real clip logged with
+  its transcript and a paper edit, light theme, no console errors). `node tests/e2e/improvements.mjs`
+  4/5: the settings index check fails the same way on the code before this change.
+
 ## Not built
 - Writing to Google Sheets, email sending, or any automatic outreach (intentionally manual).
 - Tax calculations (profit is before tax).
@@ -137,7 +162,10 @@ Gaps inside built areas:
 - Template media parameters are chosen in the editor's Parameters tab, not in New video (the
   footage is not imported yet at that point).
 - Changing a clip's start or length does not move the animations inside it; an editor can do that.
-- Timeline: move and trim only (no splitting, adding or deleting clips). No preview quality control.
+- Timeline: move and trim only (no splitting, adding or deleting clips by hand; right-click a clip to
+  ask an editor). No preview quality control.
+- Not yet tried with a real editor run: the new instructions and request frames were checked by tests
+  and prompts, not by a live Claude or ChatGPT edit.
 - HyperFrames is a pinned dependency, so there is no setting for its path.
 - No `.exe` installer. No official API integrations.
 

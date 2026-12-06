@@ -7,6 +7,8 @@ import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
 import { writeContext } from '../context'
 import { beatMap, cachedBeatMap } from '../beats'
+import { cachedFootage, logFootage, needsLogging } from '../footage'
+import { spokenDuring, type FilmLine } from '@shared/footage'
 import { syncHouseSkills } from '../skills'
 import { listReferences } from '../references'
 import { AGENT_INSTRUCTIONS, LEGACY_INSTRUCTIONS } from '../instructions'
@@ -14,7 +16,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Database } from '../db'
 import { log } from '../env'
-import { reviewSnapshot, timeline, validate } from '../hyperframes'
+import { framesAt, reviewSnapshot, timeline, validate } from '../hyperframes'
 import { decideRound, finalStatus, isCompositionEdit, isImage, reviewedByEditor, reviewPrompt } from '@shared/review'
 import type { Locks } from '../locks'
 import { insideOnly, within } from '../paths'
@@ -56,7 +58,20 @@ function upgradeInstructions(dir: string): void {
   }
 }
 
-export function composePrompt(req: AgentRequest, line: Timeline | null): string {
+/** What Made Studio adds to a request: frames of the moment it points at and the words spoken then. */
+export interface PromptExtras { frames?: string[]; speech?: FilmLine[] }
+
+/** The moments worth showing the editor for a request: the time itself, or the start, middle and end of a range. */
+export function momentsOf(req: Pick<AgentRequest, 'time' | 'range'>): number[] {
+  if (req.range) {
+    const [a, b] = req.range
+    const pad = Math.min(0.15, (b - a) / 4)
+    return [a + pad, (a + b) / 2, b - pad].map((t) => Math.round(t * 1000) / 1000)
+  }
+  return req.time !== null ? [req.time] : []
+}
+
+export function composePrompt(req: AgentRequest, line: Timeline | null, extras: PromptExtras = {}): string {
   const role = ROLES[req.role]
   const parts = [
     `You are working in a Made Studio project as the ${role.label.toLowerCase()}. ${role.brief}`,
@@ -72,6 +87,12 @@ export function composePrompt(req: AgentRequest, line: Timeline | null): string 
     parts.push(`The request applies to the range ${timecode(a)} to ${timecode(b)} (${a.toFixed(3)}s–${b.toFixed(3)}s). On screen during it:\n${describe(a, b)}\nLeave the rest of the video unchanged unless the change requires it.`)
   } else if (req.time !== null) {
     parts.push(`The request refers to ${timecode(req.time)} (${req.time.toFixed(3)}s). On screen at that moment:\n${describe(req.time, req.time)}`)
+  }
+  const moment = req.range ?? (req.time !== null ? [req.time, req.time] as [number, number] : null)
+  const said = moment && extras.speech ? spokenDuring(extras.speech, moment[0], moment[1]) : []
+  if (said.length) parts.push(`Spoken then (film time):\n${said.slice(0, 12).map((l) => `  - ${l.start.toFixed(2)}–${l.end.toFixed(2)}s: "${l.text}"`).join('\n')}`)
+  if (extras.frames?.length) {
+    parts.push(`Made Studio captured ${extras.frames.length === 1 ? 'the frame' : 'frames'} the user is pointing at${req.agent === 'codex' ? ' (attached as images)' : ''}. Look at ${extras.frames.length === 1 ? 'it' : 'them'} before you change anything:\n${extras.frames.map((f) => `  - ${f}`).join('\n')}`)
   }
   if (req.attachments.length) {
     parts.push(`Attached files (project-relative, open and look at them):\n${req.attachments.map((a) => `  - ${a}`).join('\n')}`)
@@ -135,6 +156,17 @@ export class AgentRunner {
     this.db.run('INSERT INTO events(sessionId, data) VALUES(?, ?)', sessionId, JSON.stringify(event))
   }
 
+  /** Logs the project's footage in the background and tells the window when it starts and ends. */
+  logFootage(projectId: string) {
+    const project = this.projects.require(projectId)
+    const assets = this.assets.list(projectId)
+    if (!needsLogging(project.dir, assets)) return Promise.resolve(cachedFootage(project.dir, assets))
+    this.send({ type: 'footage', projectId, running: true })
+    return timeline(project.dir).catch(() => null)
+      .then((line) => logFootage(project.dir, assets, line))
+      .finally(() => this.send({ type: 'footage', projectId, running: false }))
+  }
+
   /** Writes the project's saved style into its folder and returns the style's name. Set by the IPC layer. */
   prepareStyle: (project: Project) => string | null = () => null
 
@@ -148,8 +180,10 @@ export class AgentRunner {
     try { skills = syncHouseSkills(project.dir, this.settings.get().houseSkills) } catch (error) { log('error', `Could not copy house skills into ${project.name}`, error) }
     // Measure in the background so the next request has the beats.
     void beatMap(project.dir, line).catch((error: Error) => log('error', `Could not measure the beats in ${project.name}`, error))
+    const assets = this.assets.list(projectId)
+    const footage = cachedFootage(project.dir, assets)
     writeContext({
-      project, timeline: line, assets: this.assets.list(projectId), style, skills, references: listReferences(project.dir).map((r) => r.name),
+      project, timeline: line, assets, footage: footage.logs, speech: footage.film, style, skills, references: listReferences(project.dir).map((r) => r.name),
       // Never wait for a measurement here: an editor must start at once. Unmeasured beats arrive next time.
       beats: cachedBeatMap(project.dir, line),
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
@@ -226,8 +260,23 @@ export class AgentRunner {
     const auth = await this.editors().signIn(editor, true)
     if (!auth.ok) throw new Error(`${editor.name} is not ready: ${auth.detail}. Sign it in from Settings › Editors.`)
 
+    // An editor that has not seen the footage cuts blind: give the log a moment to finish first.
+    const project = this.projects.require(req.projectId)
+    if (needsLogging(dir, this.assets.list(req.projectId))) {
+      emit({ t: 'status', text: 'Logging the footage: transcripts, shots and overview sheets' })
+      await Promise.race([this.logFootage(req.projectId).catch(() => null), new Promise((r) => setTimeout(r, 180_000))])
+      if (entry.cancelled) return this.finish(entry.sessionId, 'cancelled', started, emit)
+    }
     emit({ t: 'status', text: 'Saving a checkpoint and updating project context' })
     const line = await this.refreshContext(req.projectId)
+    // The moment the user points at, as frames the editor can see (unless they attached their own picture).
+    const moments = req.attachments.some(isImage) ? [] : momentsOf(req)
+    let frames: string[] = []
+    if (moments.length) {
+      emit({ t: 'status', text: 'Capturing the frames you pointed at' })
+      frames = await framesAt(dir, moments).catch((error: Error) => { log('error', 'request frames', error); return [] })
+    }
+    const extras: PromptExtras = { frames, speech: cachedFootage(project.dir, this.assets.list(req.projectId)).film }
     const before = await this.checkpoints.save(req.projectId, dir, `Before: ${req.text}`)
     this.db.run('UPDATE sessions SET beforeSha = ? WHERE id = ?', before, entry.sessionId)
     if (entry.cancelled) return this.finish(entry.sessionId, 'cancelled', started, emit)
@@ -273,8 +322,8 @@ export class AgentRunner {
       return { after, files }
     }
 
-    const first = await invoke(composePrompt(req, line), previous,
-      req.attachments.filter(isImage).map((a) => within(dir, a)))
+    const first = await invoke(composePrompt(req, line, extras), previous,
+      [...req.attachments.filter(isImage), ...frames].map((a) => within(dir, a)))
     let status = first.outcome
     const { after, files } = await saveAfter(before, `${editor.name}${status === 'completed' ? '' : ` (${status})`}: ${req.text}`)
     const edited = status === 'completed' && files.some((f) => isCompositionEdit(f.path))
