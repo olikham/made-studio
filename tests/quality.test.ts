@@ -66,3 +66,15 @@ describe('review loop', () => {
   })
 })
 
+
+describe('settings migration', () => {
+  it('keeps saved automation switches and turns the review round on', async () => {
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { Database } = await import('../src/main/db')
+    const { SettingsStore } = await import('../src/main/settings')
+    const db = new Database(join(mkdtempSync(join(tmpdir(), 'msq-')), 'db.sqlite'))
+    db.run('INSERT INTO settings(key, value) VALUES(?, ?)', 'automation', JSON.stringify({ checkAfterEdit: false, draftRender: true, briefFile: true, reminders: true }))
+    expect(new SettingsStore(db).get().automation).toEqual({ checkAfterEdit: false, draftRender: true, briefFile: true, reminders: true, reviewRound: true })
+  })
+})

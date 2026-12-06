@@ -54,7 +54,7 @@ export const settingsSchema = z.object({
   notifications: z.boolean(),
   notifyAgents: z.boolean(),
   notifyReminders: z.boolean(),
-  automation: z.object({ checkAfterEdit: z.boolean(), draftRender: z.boolean(), briefFile: z.boolean(), reminders: z.boolean() }),
+  automation: z.object({ checkAfterEdit: z.boolean(), draftRender: z.boolean(), briefFile: z.boolean(), reminders: z.boolean(), reviewRound: z.boolean().default(true) }),
   backupKeep: z.number().int().min(1).max(90),
   /** Only keys that differ from the defaults. */
   shortcuts: z.record(z.string().max(40), z.string().max(40)),
@@ -101,7 +101,7 @@ export function defaults(): Settings {
     notifications: true,
     notifyAgents: true,
     notifyReminders: true,
-    automation: { checkAfterEdit: true, draftRender: false, briefFile: true, reminders: true },
+    automation: { checkAfterEdit: true, draftRender: false, briefFile: true, reminders: true, reviewRound: true },
     backupKeep: 7,
     shortcuts: {},
     remindedOn: {},

@@ -7,6 +7,7 @@ import type { Finding, Timeline, TimelineClip, ValidationReport } from '@shared/
 import { hyperframesCli, log } from './env'
 import { childEnv, extractJson, killTree, nodeBin, run, type RunOptions } from './proc'
 import { readParams } from './parameters'
+import { parseReview } from '@shared/review'
 
 export function hf(args: string[], options: RunOptions = {}) {
   return run(nodeBin(), [hyperframesCli, ...args], { timeoutMs: 240_000, ...options })
@@ -127,6 +128,16 @@ export async function snapshot(dir: string, time: number): Promise<string> {
     throw new Error(`Could not capture the frame. ${lastLines(result.stderr || result.stdout)}`)
   }
   return relative(dir, join(out, frame)).replaceAll('\\', '/')
+}
+
+/** The review set (`snapshot --review`) for one round of an edit, as project-relative contact sheets. */
+export async function reviewSnapshot(dir: string, sessionId: string, round: number): Promise<{ images: string[]; error: string | null }> {
+  const out = join(dir, '.studio', 'review', sessionId, String(round))
+  mkdirSync(out, { recursive: true })
+  const result = await hf(['snapshot', dir, '--review', '--json', '--output', out], { timeoutMs: 300_000 })
+  const parsed = parseReview(extractJson(result.stdout), dir)
+  if (parsed.error && !extractJson(result.stdout)) parsed.error = result.timedOut ? 'Taking the review frames timed out.' : lastLines(result.stderr || result.stdout) || parsed.error
+  return parsed
 }
 
 interface Server { child: ChildProcess; url: Promise<{ playerUrl: string; studioUrl: string }>; used: number }

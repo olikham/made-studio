@@ -13,7 +13,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Database } from '../db'
 import { log } from '../env'
-import { timeline, validate } from '../hyperframes'
+import { reviewSnapshot, timeline, validate } from '../hyperframes'
+import { decideRound, reviewedByEditor, reviewPrompt } from '@shared/review'
 import type { Locks } from '../locks'
 import { within } from '../paths'
 import { childEnv, killTree, run } from '../proc'
@@ -231,42 +232,70 @@ export class AgentRunner {
           req.projectId, agent, editor.id, editor.managed ? 0 : 1, entry.sessionId)?.nativeId ?? null
       : null
     const command = agent === 'claude' ? claudeCommand(settings)! : codexCommand(settings)!
-    const parser = agent === 'claude' ? claudeParser(emit) : codexParser(emit)
     const allowed = this.db.all<{ rule: string }>('SELECT rule FROM allowed_tools WHERE projectId = ?', req.projectId).map((r) => r.rule)
-    const args = agent === 'claude'
-      ? claudeArgs({ model: req.model, effort: req.effort, resume: previous, allowed })
-      : codexArgs({
-          model: req.model, effort: req.effort, resume: previous, dir, windows: process.platform === 'win32',
-          images: req.attachments.filter((a) => /\.(png|jpe?g|webp)$/i.test(a)).map((a) => within(dir, a))
-        })
-
-    const result = await run(command.file, [...command.prefix, ...args], {
-      cwd: dir, env: childEnv(home), input: composePrompt(req, line), timeoutMs: 45 * 60_000,
-      onSpawn: (child) => { entry.child = child; if (entry.cancelled) killTree(child) },
-      onLine: (text, stream) => {
-        if (stream === 'stderr') { if (/error|fail|warn/i.test(text)) emit({ t: 'log', text: text.slice(0, 600) }); return }
-        parser.line(text)
-        if (parser.state.billingBlocked && entry.child) killTree(entry.child)
+    // Everything this run emits, so the review step can tell whether the editor looked at its own frames.
+    const seen: AgentEvent[] = []
+    const record = (event: AgentEvent, live?: boolean) => { if (!live) seen.push(event); emit(event, live) }
+    const invoke = async (input: string, resume: string | null, images: string[]) => {
+      const parser = agent === 'claude' ? claudeParser(record) : codexParser(record)
+      const args = agent === 'claude'
+        ? claudeArgs({ model: req.model, effort: req.effort, resume, allowed })
+        : codexArgs({ model: req.model, effort: req.effort, resume, dir, windows: process.platform === 'win32', images })
+      const result = await run(command.file, [...command.prefix, ...args], {
+        cwd: dir, env: childEnv(home), input, timeoutMs: 45 * 60_000,
+        onSpawn: (child) => { entry.child = child; if (entry.cancelled) killTree(child) },
+        onLine: (text, stream) => {
+          if (stream === 'stderr') { if (/error|fail|warn/i.test(text)) emit({ t: 'log', text: text.slice(0, 600) }); return }
+          parser.line(text)
+          if (parser.state.billingBlocked && entry.child) killTree(entry.child)
+        }
+      })
+      if (parser.state.nativeId) this.db.run('UPDATE sessions SET nativeId = ? WHERE id = ?', parser.state.nativeId, entry.sessionId)
+      let outcome: 'completed' | 'failed' | 'cancelled' = entry.cancelled ? 'cancelled' : parser.state.failed || result.code !== 0 ? 'failed' : 'completed'
+      if (outcome === 'failed' && !parser.state.failed) {
+        const text = result.timedOut ? 'The agent ran for 45 minutes and was stopped.' : result.stderr.trim().slice(-800) || `The agent exited with code ${result.code}.`
+        emit({ t: 'error', text, hint: authHint(agent, text) })
       }
-    })
-    if (parser.state.nativeId) this.db.run('UPDATE sessions SET nativeId = ? WHERE id = ?', parser.state.nativeId, entry.sessionId)
-
-    let status: 'completed' | 'failed' | 'cancelled' = entry.cancelled ? 'cancelled' : parser.state.failed || result.code !== 0 ? 'failed' : 'completed'
-    if (status === 'failed' && !parser.state.failed) {
-      const text = result.timedOut ? 'The agent ran for 45 minutes and was stopped.' : result.stderr.trim().slice(-800) || `The agent exited with code ${result.code}.`
-      emit({ t: 'error', text, hint: authHint(agent, text) })
+      return { outcome, nativeId: parser.state.nativeId }
+    }
+    const saveAfter = async (from: string, label: string) => {
+      const after = await this.checkpoints.save(req.projectId, dir, label)
+      this.db.run('UPDATE sessions SET afterSha = ? WHERE id = ?', after, entry.sessionId)
+      const files = (await this.checkpoints.changes(req.projectId, dir, from, after)).filter((f) => f.path !== 'PROJECT_CONTEXT.md')
+      emit({ t: 'files', files, before: from, after })
+      return { after, files }
     }
 
-    const after = await this.checkpoints.save(req.projectId, dir, `${editor.name}${status === 'completed' ? '' : ` (${status})`}: ${req.text}`)
-    this.db.run('UPDATE sessions SET afterSha = ? WHERE id = ?', after, entry.sessionId)
-    const files = (await this.checkpoints.changes(req.projectId, dir, before, after)).filter((f) => f.path !== 'PROJECT_CONTEXT.md')
-    emit({ t: 'files', files, before, after })
-    const edited = status === 'completed' && files.some((f) => /\.(html|css|js|json)$/i.test(f.path) && !f.path.startsWith('studio/'))
+    const first = await invoke(composePrompt(req, line), previous,
+      req.attachments.filter((a) => /.(png|jpe?g|webp)$/i.test(a)).map((a) => within(dir, a)))
+    let status = first.outcome
+    const { after, files } = await saveAfter(before, `${editor.name}${status === 'completed' ? '' : ` (${status})`}: ${req.text}`)
+    const edited = status === 'completed' && files.some((f) => /.(html|css|js|json)$/i.test(f.path) && !f.path.startsWith('studio/'))
     if (edited && ['brief', 'planning', 'generating'].includes(this.projects.get(req.projectId).status)) {
       this.projects.update(req.projectId, { status: 'editing' })
     }
+
+    // Review: Made Studio takes the frames itself, and sends them back once if the editor did not look.
+    if (edited && EDITS.includes(req.role) && !entry.cancelled) {
+      emit({ t: 'status', text: 'Taking the review frames' })
+      const shot = await reviewSnapshot(dir, entry.sessionId, 1).catch((error: Error) => ({ images: [] as string[], error: error.message }))
+      const reviewed = agent === 'claude' && reviewedByEditor(seen)
+      emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, ...(shot.error ? { error: shot.error } : {}) })
+      if (decideRound({ agent, reviewed, enabled: settings.automation.reviewRound, images: shot.images, cancelled: entry.cancelled })) {
+        emit({ t: 'status', text: `Sending a review round to ${editor.name}` })
+        const round = await invoke(reviewPrompt(shot.images, agent), first.nativeId, shot.images.map((a) => within(dir, a)))
+        if (round.outcome !== 'completed') status = round.outcome
+        await saveAfter(after, `${editor.name} review round${round.outcome === 'completed' ? '' : ` (${round.outcome})`}: ${req.text}`)
+        if (round.outcome === 'completed') {
+          emit({ t: 'status', text: 'Taking the frames after the review round' })
+          const again = await reviewSnapshot(dir, entry.sessionId, 2).catch((error: Error) => ({ images: [] as string[], error: error.message }))
+          emit({ t: 'review', round: 2, images: again.images, reviewedByEditor: true, ...(again.error ? { error: again.error } : {}) })
+        }
+      }
+    }
+
     let checked: boolean | null = null
-    if (edited && settings.automation.checkAfterEdit) {
+    if (edited && status === 'completed' && settings.automation.checkAfterEdit) {
       emit({ t: 'status', text: 'Validating the composition with hyperframes check' })
       const report = await validate(dir)
       checked = report.ok

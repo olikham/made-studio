@@ -440,6 +440,8 @@ export interface Automation {
   briefFile: boolean
   /** Daily desktop reminders for deadlines, unpaid invoices and follow-ups. */
   reminders: boolean
+  /** Send the review frames back once when an editor skipped its own review (always for ChatGPT). */
+  reviewRound: boolean
 }
 
 export interface HealthCheck {
