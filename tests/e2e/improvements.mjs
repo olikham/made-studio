@@ -87,7 +87,7 @@ try {
     await page.getByRole('menuitem').filter({ hasText: codex.name }).getByLabel(/Plan limits used/).waitFor()
     await s.shot('im-03-picker')
     await page.getByRole('menuitem').filter({ hasText: codex.name }).click()
-    await page.getByTestId('editor-limits').getByText(/Limits used: 5h \d+% · week \d+%/).waitFor()
+    await page.getByTestId('editor-picker').getByLabel(/Plan limits used: 5h \d+% · week \d+%/).waitFor()
     await s.shot('im-04-agent-limits')
   })
 

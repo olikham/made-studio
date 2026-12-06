@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AudioLines, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, CircleHelp, Lock, Pause, Play, Repeat, SkipBack, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AudioLines, Bookmark, BookmarkPlus, Check, Ellipsis, ChevronLeft, ChevronRight, CircleHelp, Lock, Pause, Play, Repeat, SkipBack, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Project, TimelineClip } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { dragResult, timingChange } from '@shared/timeline-edit'
 import { ago, api, attempt, cx, timecode, useShortcuts } from '../lib'
-import { Button, ContextMenu, Dialog, Empty, IconButton, Segmented, Select, Spinner, Tip } from '../ui'
+import { Button, ContextMenu, Dialog, Empty, IconButton, Menu, Segmented, Select, Spinner, Tip } from '../ui'
 import { Storyboard } from './storyboard'
 import { QaPanel } from './qa'
 import { addMarker, player, seek, setRate, step, toggle, useWork } from './store'
@@ -160,7 +160,7 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
             {/* The corner holds the how-to, instead of a line of small print under every edit. */}
             <div className="sticky left-0 z-10 flex shrink-0 items-center bg-panel px-2.5" style={{ width: LABEL_WIDTH }}>
               <Tip label={busy ? 'Timing is locked while the project is busy.' : 'Drag a clip to move it, drag its right edge to trim. Alt+←/→ nudges a frame; hold Alt while dragging to skip snapping. Shift-drag the ruler to select a range.'} side="top">
-                <button type="button" aria-label="How to edit timing" className="flex items-center gap-1 text-2xs text-fg-4 hover:text-fg-2">{busy ? <Lock size={12} /> : <CircleHelp size={12} />}{busy ? 'Locked' : 'Tips'}</button>
+                <button type="button" aria-label="How to edit timing" className="flex items-center gap-1 text-2xs text-fg-4 hover:text-fg-2">{busy ? <Lock size={12} /> : <CircleHelp size={12} />}{busy ? 'Locked' : ''}</button>
               </Tip>
             </div>
             <div className="relative h-full cursor-ew-resize" style={{ width: lane }} onPointerDown={scrub}
@@ -283,7 +283,6 @@ export function Dock({ project }: { project: Project }) {
       <div className="@container flex h-12 shrink-0 items-center gap-2 border-b border-line px-2.5">
         <Segmented label="Bottom panel" value={tab} onChange={setTab} options={[{ value: 'timeline', label: 'Timeline' }, { value: 'storyboard', label: 'Storyboard' }, { value: 'qa', label: 'QA' }, { value: 'history', label: 'Revisions' }]} />
         <div className="flex min-w-0 flex-1 items-center justify-center gap-1">
-          <IconButton label="Go to start" keys={keyLabel(sc.start)} icon={SkipBack} disabled={!ready} onClick={() => seek(0)} />
           <IconButton label="Previous frame" keys={keyLabel(sc.prevFrame)} icon={ChevronLeft} disabled={!ready} onClick={() => step(-1)} />
           <Tip label={playing ? 'Pause' : 'Play'} keys={keyLabel(sc.playPause)}>
             <button type="button" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={toggle} className="mx-1 inline-flex size-9 items-center justify-center rounded-full bg-accent text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/25%),0_4px_16px_-4px_var(--accent)] transition-[transform,filter] duration-100 hover:brightness-110 active:scale-[0.94] disabled:opacity-40">
@@ -291,15 +290,22 @@ export function Dock({ project }: { project: Project }) {
             </button>
           </Tip>
           <IconButton label="Next frame" keys={keyLabel(sc.nextFrame)} icon={ChevronRight} disabled={!ready} onClick={() => step(1)} />
-          <IconButton label="Loop" icon={Repeat} active={loop} onClick={() => useWork.setState({ loop: !loop })} />
           <span data-testid="timecode" className="tnum ml-2 font-mono text-[13px] whitespace-nowrap"><span className="text-fg">{timecode(time)}</span><span className="hidden text-fg-4 @3xl:inline"> / {timecode(duration)}</span></span>
         </div>
         <div className="flex shrink-0 items-center justify-end gap-1">
         {range && <span className="tnum flex items-center gap-1 rounded-sm bg-accent-soft py-0.5 pr-0.5 pl-2 font-mono text-2xs text-accent">{timecode(range[0])}–{timecode(range[1])}<IconButton label="Clear selection" keys="X" icon={X} className="size-5" onClick={() => useWork.setState({ range: null })} /></span>}
-        <Select label="Playback speed" className="w-16 !h-6.5 !text-xs" value={String(rate)} onChange={(v) => setRate(Number(v))} options={[0.25, 0.5, 1, 1.5, 2].map((r) => ({ value: String(r), label: `${r}×` }))} />
-        <IconButton label="Add marker" keys={keyLabel(sc.marker)} icon={BookmarkPlus} disabled={!ready} onClick={() => void addMarker()} />
+        {rate !== 1 && <button type="button" title="Back to normal speed" onClick={() => setRate(1)} className="tnum rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-2xs text-accent">{rate}×</button>}
+        {loop && <IconButton label="Stop looping" icon={Repeat} active onClick={() => useWork.setState({ loop: false })} />}
+        {/* Playback extras are a key or a click away, not always on show. */}
+        <Menu trigger={<button type="button" aria-label="Playback options" className="inline-flex size-6.5 items-center justify-center rounded-[8px] text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>}
+          items={[
+            { label: 'Go to start', icon: SkipBack, keys: keyLabel(sc.start), disabled: !ready, onSelect: () => seek(0) },
+            { label: 'Add marker', icon: BookmarkPlus, keys: keyLabel(sc.marker), disabled: !ready, onSelect: () => void addMarker() },
+            { label: loop ? 'Stop looping' : 'Loop playback', icon: Repeat, onSelect: () => useWork.setState({ loop: !loop }) },
+            'separator',
+            ...[0.25, 0.5, 1, 1.5, 2].map((r) => ({ label: `Speed ${r}×`, icon: r === rate ? Check : undefined, onSelect: () => setRate(r) }))
+          ]} />
         {tab === 'timeline' && <>
-          <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
           <IconButton label="Zoom out" icon={ZoomOut} disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.6))} />
           <IconButton label="Zoom in" icon={ZoomIn} disabled={zoom >= 40} onClick={() => setZoom(Math.min(40, zoom * 1.6))} />
         </>}

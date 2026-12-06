@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useState } from 'react'
 import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
 import {
@@ -28,7 +28,6 @@ export function TitleBar() {
     <header className="drag flex h-11 shrink-0 items-center gap-2.5 pr-36 pl-4">
       <span className="drop-shadow-[0_0_10px_var(--accent)]"><Mark /></span>
       <span className="font-display text-[21px] leading-none tracking-[-0.01em]">Made <em className="text-fg-2">Studio</em></span>
-      {page === 'workspace' && project && <span className="truncate text-xs text-fg-3"><span className="mx-1.5 text-fg-4">/</span>{project.client ? `${project.client} / ` : ''}{project.name}</span>}
       <button
         type="button" onClick={() => useApp.setState({ palette: true })}
         className="glass no-drag absolute left-1/2 flex h-8 w-[min(420px,32vw)] -translate-x-1/2 items-center gap-2 rounded-full px-3.5 text-xs text-fg-3 transition-colors duration-100 hover:text-fg-2">
@@ -68,12 +67,6 @@ export const BUSINESS: NavItem[] = [
 ]
 export const NAV: NavItem[] = [...GROUPS.flatMap((g) => g.items), ...BUSINESS]
 
-function useNarrow(query: string) {
-  return useSyncExternalStore(
-    (changed) => { const media = matchMedia(query); media.addEventListener('change', changed); return () => media.removeEventListener('change', changed) },
-    () => matchMedia(query).matches)
-}
-
 export const toggleSidebar = () => {
   const collapsed = !useApp.getState().navCollapsed
   localStorage.setItem('nav-collapsed', collapsed ? '1' : '0')
@@ -83,8 +76,8 @@ export const toggleSidebar = () => {
 export function Sidebar() {
   const sc = useShortcuts()
   const { page, navCollapsed, renders, projectId } = useApp()
-  const narrow = useNarrow('(max-width: 1439px)')
-  const forced = narrow && page === 'workspace'
+  // The editor needs every pixel: the nav shrinks to its icon rail there.
+  const forced = page === 'workspace'
   const collapsed = navCollapsed || forced
   const onBusiness = BUSINESS.some((b) => b.page === page)
   const [businessOpen, setBusinessOpen] = useState(() => localStorage.getItem('business-open') === '1')

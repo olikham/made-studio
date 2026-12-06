@@ -27,6 +27,8 @@ import { isInside, mediaUrl, within } from './paths'
 import { Projects } from './projects'
 import { RenderQueue } from './render'
 import { SettingsStore } from './settings'
+import { houseSkills } from './skills'
+import { addReferences, listReferences, removeReference } from './references'
 
 export function createServices(db: Database, window: () => BrowserWindow | null, notify: (title: string, body: string) => void) {
   const send = (event: unknown) => window()?.webContents.send('studio:event', event)
@@ -258,6 +260,14 @@ export function createHandlers(
     'agent.history': ({ projectId }) => agents.history(projectId),
     'agent.handoff': (request) => agents.handoff(request),
     'agent.allow': ({ projectId, rule }) => agents.allow(projectId, rule),
+    'skills.list': () => houseSkills(settings.get().houseSkills),
+    'references.list': ({ projectId }) => listReferences(projects.get(id.parse(projectId)).dir),
+    'references.add': async ({ projectId, paths }) => {
+      const project = projects.get(id.parse(projectId))
+      const files = paths ? z.array(z.string().max(1000)).max(100).parse(paths) : await pick('Choose references: images or clips of the look you want', ['openFile', 'multiSelections'])
+      return addReferences(project.dir, files)
+    },
+    'references.remove': ({ projectId, name }) => removeReference(projects.get(id.parse(projectId)).dir, z.string().max(260).parse(name)),
     'presets.list': () => db.all<PromptPreset>('SELECT * FROM presets ORDER BY title'),
     'presets.save': ({ title, text }) => {
       const preset = { id: randomUUID(), title: z.string().trim().min(1).max(80).parse(title), text: z.string().trim().min(1).max(4000).parse(text) }

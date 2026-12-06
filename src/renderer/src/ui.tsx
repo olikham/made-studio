@@ -116,14 +116,17 @@ export function Select<T extends string>({ value, onChange, options, label, clas
 
 export type MenuEntry = 'separator' | { label: string; icon?: LucideIcon; onSelect: () => void; danger?: boolean; disabled?: boolean; keys?: string }
 
-const entries = (list: MenuEntry[], Item: typeof BaseMenu.Item) =>
-  list.map((e, i) => e === 'separator' ? <div key={i} className="mx-1 my-1 h-px bg-line" /> : (
+const entries = (list: MenuEntry[], Item: typeof BaseMenu.Item) => {
+  // When some entries have icons (a tick on the chosen one, say), the rest keep the same text edge.
+  const indent = list.some((e) => e !== 'separator' && e.icon)
+  return list.map((e, i) => e === 'separator' ? <div key={i} className="mx-1 my-1 h-px bg-line" /> : (
     <Item key={i} onClick={e.onSelect} disabled={e.disabled} className={cx(item, e.danger && 'text-bad')}>
-      {e.icon && <e.icon size={14} strokeWidth={1.75} className={e.danger ? '' : 'text-fg-3'} />}
+      {e.icon ? <e.icon size={14} strokeWidth={1.75} className={e.danger ? '' : 'text-fg-3'} /> : indent && <span aria-hidden className="w-3.5 shrink-0" />}
       <span className="flex-1 truncate">{e.label}</span>
       {e.keys && <Kbd>{e.keys}</Kbd>}
     </Item>
   ))
+}
 
 export function Menu({ trigger, items, align = 'end' }: { trigger: ReactElement; items: MenuEntry[]; align?: 'start' | 'end' }) {
   return (
@@ -176,10 +179,10 @@ export function Dialog({ open, onClose, title, description, children, footer, wi
   )
 }
 
-export function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
+export function Switch({ checked, onChange, label, hint, clamp }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; clamp?: boolean }) {
   return (
     <label className="flex items-start justify-between gap-4">
-      <span><span className="block text-fg">{label}</span>{hint && <span className="block text-2xs text-fg-3">{hint}</span>}</span>
+      <span><span className="block text-fg">{label}</span>{hint && <span title={clamp ? hint : undefined} className={cx('text-2xs text-fg-3', clamp ? 'line-clamp-2' : 'block')}>{hint}</span>}</span>
       <BaseSwitch.Root checked={checked} onCheckedChange={onChange} className="mt-0.5 flex h-4 w-7 shrink-0 rounded-full border border-line-strong bg-chrome p-px transition-colors duration-150 data-[checked]:border-accent data-[checked]:bg-accent">
         <BaseSwitch.Thumb className="size-3 rounded-full bg-fg-3 transition-transform duration-150 ease-out-strong data-[checked]:translate-x-3 data-[checked]:bg-on-accent" />
       </BaseSwitch.Root>

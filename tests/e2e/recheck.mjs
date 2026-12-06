@@ -49,9 +49,10 @@ try {
     return `${before.fps} -> ${after.fps} frames per second`
   })
   await step('H1', 'Hand off to Codex on the same project, with consent asked first', async () => {
-    await radio('Codex')
-    await page.getByRole('combobox', { name: 'Reasoning effort' }).click({ timeout: 15_000 })
-    await page.getByRole('option', { name: 'low', exact: true }).click()
+    await page.getByTestId('editor-picker').click()
+    await page.locator('[data-editor]').filter({ hasText: /ChatGPT|Codex/ }).first().click()
+    await page.getByTestId('model-menu').click({ timeout: 15_000 })
+    await page.getByRole('menuitem', { name: 'Effort: low', exact: true }).click()
     const count = (await sessions()).length
     const colour = /ffd166/i.test(readFileSync(join(project.dir, 'index.html'), 'utf8'))
     await page.getByLabel('Instruction for the agent').fill('Change only the subline text to "Aurora One". Do nothing else.')

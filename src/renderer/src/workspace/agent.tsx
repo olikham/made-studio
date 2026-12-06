@@ -2,22 +2,37 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { toast } from 'sonner'
 import {
   ArrowUp, Bookmark, Brain, Check, ChevronRight, CircleAlert, CircleX, Clock, Copy, FileDiff, FileText, LoaderCircle,
-  Paperclip, Pencil, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen
+  Paperclip, Pencil, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen, ChevronDown
 } from 'lucide-react'
 import { ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId } from '@shared/types'
 import { ago, api, attempt, cx, duration, timecode, useApp } from '../lib'
 import { NEAR_LIMIT, peakUse, roomiestEditor, usageSummary } from '@shared/limits'
-import { Button, Dialog, IconButton, Menu, Select, Textarea } from '../ui'
+import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea } from '../ui'
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
 import { seek, useWork } from './store'
+import { References } from './references'
 
-const STARTERS: { label: string; short: string; note: string; role: RoleId; text: string }[] = [
-  { label: 'Analyse the brief and footage', short: 'Analyse', note: 'Finds the hook, the message and anything missing.', role: 'director', text: 'Analyse the brief and the imported material. Report the content structure, main message, hook, target audience, editing opportunities, assets we still need, suitable motion graphics and likely production problems. Save it to studio/ANALYSIS.md. Do not edit the composition.' },
-  { label: 'Write the creative direction', short: 'Direction', note: 'Sets the look: type, colour, motion and pacing.', role: 'director', text: 'Write a creative plan to studio/DIRECTION.md: visual identity, typography, colour palette, motion principles, pacing, sound design and scene progression. Do not edit the composition.' },
-  { label: 'Draft a storyboard', short: 'Storyboard', note: 'Plans every scene to fill the length.', role: 'storyboard', text: 'Draft a storyboard for this video in studio/STORYBOARD.md, one section per scene, filling the target duration. Do not edit the composition.' },
-  { label: 'Build the first cut', short: 'First cut', note: 'Builds the video, then checks it for errors.', role: 'motion', text: 'Build the first cut of this video from the brief (and studio/STORYBOARD.md if present), using the imported assets where they fit. Fill the target duration, then run hyperframes check and fix errors.' },
-  { label: 'Quality review', short: 'Review', note: 'Watches it back and lists anything to fix.', role: 'qa', text: 'Review the current video for pacing, hierarchy, safe areas, clipping, contrast and audio sync. Use snapshots. Record every problem in studio/QA.md with its timestamp. Do not edit composition files.' }
+type Starter = { label: string; short: string; note: string; role: RoleId; text: string }
+
+/** The path to a strong video, in order. Each step builds on the files the one before it wrote. */
+const STARTERS: Starter[] = [
+  { label: 'Analyse the brief and footage', short: 'Analyse', note: 'Finds the hook, the message and anything missing.', role: 'director',
+    text: 'Analyse this video before anything is made. Read the brief and PROJECT_CONTEXT.md, read the house style skill if one fits, and look at every imported asset (open the images; for video, use ffprobe and snapshots where you can). Write studio/ANALYSIS.md with: the one message the viewer must leave with, the audience and platform, three hook ideas for the first second, the story in five beats or fewer, which assets to use where, what is missing or weak, and the production risks. Be specific and opinionated. Do not edit the composition.' },
+  { label: 'Write the creative direction', short: 'Direction', note: 'Sets the look: type, colour, motion and pacing.', role: 'director',
+    text: 'Write studio/DIRECTION.md from studio/ANALYSIS.md (if present), the brief, the brand guidelines and the house style skill if one fits. Give concrete values, not adjectives: fonts with weights and sizes, colours as hex, the background, easing curves with durations, the stagger, the cut rhythm in seconds, the transition language, the sound approach, and three things this video must never do. Do not edit the composition.' },
+  { label: 'Draft a storyboard', short: 'Storyboard', note: 'Plans every scene to fill the length.', role: 'storyboard',
+    text: 'Write studio/STORYBOARD.md from studio/DIRECTION.md and studio/ANALYSIS.md (if present), filling the target length exactly. The first scene must hook within one second. For every scene give the time range, the exact on-screen words, what is visible, how it moves, the sound, and how it becomes the next scene. Use several distinct visual ideas, not a run of text cards. Do not edit the composition.' },
+  { label: 'Build the first cut', short: 'First cut', note: 'Builds it, then checks every frame by eye.', role: 'motion',
+    text: 'Build the video to studio/STORYBOARD.md and studio/DIRECTION.md (if present), or from the brief if they are not, using the imported assets where they fit. Fill the target length. Put each scene\'s beat times together at the top of its code so retiming is easy. Then follow "After you edit" in full and fix everything the snapshots show.' },
+  { label: 'Quality review', short: 'Review', note: 'Watches it back and lists anything to fix.', role: 'qa',
+    text: 'Review the current video as a demanding client and a senior motion designer would. Run hyperframes check and hyperframes snapshot --review, then study every review image against the quality bar in CLAUDE.md, the brief, studio/DIRECTION.md and the house style if one fits. Record each problem in studio/QA.md with its timestamp, worst first, including weak moments that are not strictly errors. Do not edit composition files.' }
 ]
+
+/** Everything above in one run, for when speed matters more than approving each step. */
+const WHOLE: Starter = {
+  label: 'Make the whole video', short: 'Whole video', note: 'Analysis, direction, storyboard, build and review in one run.', role: 'motion',
+  text: 'Make this video from start to finish in one run, as a senior motion designer would.\n1. Read the brief, PROJECT_CONTEXT.md and the house style skill if one fits, and look at every imported asset. Write studio/ANALYSIS.md: the one message, the audience, the hook, the story in five beats or fewer, and what is missing.\n2. Write studio/DIRECTION.md with concrete values: fonts and sizes, hex colours, eases and durations, cut rhythm, transitions and sound.\n3. Write the storyboard to studio/STORYBOARD.md, filling the target length, with a hook in the first second.\n4. Build the composition to that storyboard, using the imported assets where they fit.\n5. Follow "After you edit" in full, with at least two rounds of snapshot review, fixing everything below the quality bar.\nReport what you made and what you would improve with more time.'
+}
 
 const TOOL_ICON: Record<string, typeof Wrench> = { Bash: Terminal, PowerShell: Terminal, Command: Terminal, Read: FileText, Write: Pencil, Edit: Pencil, Glob: Search, Grep: Search, Skill: BookOpen }
 
@@ -44,7 +59,7 @@ function Tool({ e }: { e: Extract<AgentEvent, { t: 'tool' }> }) {
   )
 }
 
-const Session = memo(function Session({ session, latest, onResend }: { session: AgentSession; latest: boolean; onResend: (s: AgentSession, text?: string) => void }) {
+const Session = memo(function Session({ session, latest, onResend, onFix }: { session: AgentSession; latest: boolean; onResend: (s: AgentSession, text?: string) => void; onFix: () => void }) {
   const busy = useWork((w) => w.busy)
   const who = useApp((s) => s.editors?.find((e) => e.id === session.editorId)?.name) ?? (session.agent === 'claude' ? 'Claude' : 'Codex')
   const running = session.status === 'running'
@@ -113,6 +128,7 @@ const Session = memo(function Session({ session, latest, onResend }: { session: 
           <span className="capitalize">{session.status}</span><span>·</span><span className="tnum">{duration(session.durationMs)}</span>
           {session.events.filter((e) => e.t === 'usage').slice(-1).map((e) => e.t === 'usage' && <span key="u" className="tnum" title="Tokens as reported by the agent CLI">· {(e.input + e.cached).toLocaleString('en-GB')} in / {e.output.toLocaleString('en-GB')} out tokens</span>)}
           <span className="flex-1" />
+          {latest && session.role === 'qa' && session.status === 'completed' && <Button size="sm" variant="primary" icon={Wrench} disabled={!!busy} onClick={onFix}>Fix what it found</Button>}
           {latest && session.status === 'failed' && <Button size="sm" variant="ghost" icon={RotateCcw} disabled={!!busy} onClick={() => onResend(session)}>Retry</Button>}
           {latest && session.status !== 'completed' && <Button size="sm" variant="ghost" icon={FastForward} disabled={!!busy} onClick={() => onResend(session, 'Continue the previous task from where it stopped. Check the current files first.')}>Continue</Button>}
         </>}
@@ -128,7 +144,7 @@ function Presets({ draft }: { draft: string }) {
   useEffect(load, [])
   return <Menu align="start" trigger={<button type="button" aria-label="Prompt presets" title="Prompt presets" className="inline-flex size-6.5 items-center justify-center rounded-sm text-fg-3 hover:bg-hover hover:text-fg"><Bookmark size={15} strokeWidth={1.75} /></button>}
     items={[
-      ...STARTERS.map((s) => ({ label: s.label, onSelect: () => { localStorage.setItem('role', s.role); window.dispatchEvent(new CustomEvent('studio:role', { detail: s.role })); useWork.setState({ draft: s.text }) } })),
+      ...[WHOLE, ...STARTERS].map((s) => ({ label: s.label, onSelect: () => { localStorage.setItem('role', s.role); window.dispatchEvent(new CustomEvent('studio:role', { detail: s.role })); useWork.setState({ draft: s.text }) } })),
       ...(presets.length ? ['separator' as const] : []),
       ...presets.map((p) => ({ label: p.title, onSelect: () => useWork.setState({ draft: p.text }) })),
       'separator',
@@ -158,6 +174,7 @@ export function AgentPanel({ project }: { project: Project }) {
   const [consent, setConsent] = useState<AgentRequest | null>(null)
   const [handoff, setHandoff] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  const [view, setView] = useState<'chat' | 'refs'>('chat')
   const recall = useRef(-1)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
@@ -200,6 +217,7 @@ export function AgentPanel({ project }: { project: Project }) {
     const sent = await attempt(() => api('agent.send', req), 'Not sent')
     setSending(false)
     if (!sent) return
+    setView('chat')
     if (clear) { useWork.setState({ draft: '', attachments: [] }); setUseTime(false); recall.current = -1 }
     await useWork.getState().loadHistory()
   }
@@ -213,23 +231,39 @@ export function AgentPanel({ project }: { project: Project }) {
     }), false)
   }
   const prompts = (sessions ?? []).map((s) => s.prompt).reverse()
-  const pick = (s: (typeof STARTERS)[number]) => { setRole(s.role); localStorage.setItem('role', s.role); useWork.setState({ draft: s.text }); input.current?.focus() }
+  // A review only helps once its findings are fixed: send the open issues straight back as one revision.
+  const fixIssues = async () => {
+    const qa = await attempt(() => api('qa.get', { projectId: project.id }), 'Could not read the review')
+    const open = qa?.issues.filter((i) => !i.done) ?? []
+    if (!qa) return
+    if (!open.length) return void toast.success('Nothing open in the review', { description: 'studio/QA.md has no unticked problems.' })
+    void submit(request(`Fix these problems from the quality review, worst first, with the smallest change that fully solves each. Tick each one ("- [x]") in studio/QA.md as you fix it.\n${open.map((i) => `- ${i.time !== null ? `${timecode(i.time)} ` : ''}${i.text}`).join('\n')}`,
+      { role: 'revision', time: null, range: null, attachments: [], resume: true }), false)
+  }
 
   return (
     <div className="@container flex h-full min-h-0 flex-col" data-testid="agent-panel">
       <div className="flex shrink-0 flex-col gap-2 border-b border-line p-2.5">
         <div className="flex items-center gap-1.5">
           <EditorPicker value={editorId} onChange={pickEditor} disabled={!!running} />
+          {/* Model, effort and memory live behind one quiet control: set once, rarely touched. */}
+          {agent !== 'manual' && <Menu trigger={
+            <button type="button" data-testid="model-menu" aria-label="Model and effort" title="Model, reasoning effort and memory"
+              className="flex h-10 max-w-[45%] shrink-0 items-center gap-1.5 rounded-[11px] px-2 text-left text-2xs leading-tight text-fg-3 transition-colors duration-100 hover:bg-hover hover:text-fg">
+              <span className="min-w-0"><span className="block truncate text-fg-2">{info?.models.find((m) => m.id === model)?.label ?? 'Model'}</span><span className="block truncate">{efforts.includes(effort) ? `${effort} effort` : 'default effort'}</span></span>
+              <ChevronDown size={12} className="shrink-0" />
+            </button>}
+            items={[
+              ...(info?.models ?? []).map((m) => ({ label: m.label, icon: m.id === model ? Check : undefined, onSelect: () => saveEditor({ model: m.id }) })),
+              'separator' as const,
+              ...efforts.map((v) => ({ label: `Effort: ${v}`, icon: v === effort ? Check : undefined, onSelect: () => saveEditor({ effort: v }) })),
+              'separator' as const,
+              { label: 'Remember earlier instructions', icon: resume ? Check : undefined, onSelect: () => setResume(!resume) }
+            ]} />}
           {editor && !editor.signedIn && editor.managed && <Button size="sm" variant="primary" onClick={() => setSigning(editor)}>Sign in</Button>}
         </div>
         {editor && !editor.signedIn && !editor.managed && <p className="text-2xs text-warn">This editor uses this computer’s sign-in, which is not ready. Run “{editor.provider === 'claude' ? 'claude auth login' : 'codex login'}” in a terminal, or add an editor with its own sign-in.</p>}
-        {agent !== 'manual' && (
-          <div className="flex items-center gap-1.5">
-            <Select label="Model" className="min-w-0 flex-1 !h-6.5 !text-xs" value={model} options={(info?.models ?? []).map((m) => ({ value: m.id, label: m.label }))} onChange={(v) => saveEditor({ model: v })} />
-            <Select label="Reasoning effort" className="w-24 !h-6.5 !text-xs" value={efforts.includes(effort) ? effort : ''} options={efforts.map((v) => ({ value: v, label: v }))} onChange={(v) => saveEditor({ effort: v })} />
-          </div>
-        )}
-        {summary && agent !== 'manual' && (
+        {summary && agent !== 'manual' && peak !== null && peak >= NEAR_LIMIT && (
           <div className={cx('tnum flex items-center gap-2 px-0.5 text-2xs', peak !== null && peak >= NEAR_LIMIT ? 'text-warn' : 'text-fg-4')} data-testid="editor-limits">
             <span className="truncate">Limits used: {summary}{peak !== null && peak >= 1 ? ' · limit reached' : ''}</span>
             <span className="ml-auto hidden shrink-0 @md:inline">{editor?.usage.checkedAt ? `read ${ago(editor.usage.checkedAt)}` : ''}</span>
@@ -241,50 +275,17 @@ export function AgentPanel({ project }: { project: Project }) {
             <Button size="sm" onClick={() => pickEditor(roomier.id)}>Use {roomier.name}</Button>
           </div>
         )}
+        {!!sessions?.length && <div className="[&>div]:w-full [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:px-1"><Segmented label="Editor panel" value={view} onChange={setView} options={[{ value: 'chat', label: 'Conversation' }, { value: 'refs', label: 'References and style' }]} /></div>}
       </div>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto" aria-live="polite"
         onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {sessions === null ? <div className="space-y-2 p-3"><div className="skeleton h-14 rounded-md" /><div className="skeleton h-7 rounded-sm" /></div>
-          : !sessions.length ? (
-            <div className="flex flex-col gap-4 p-4" data-testid="start-edit">
-              <div>
-                <h2 className="font-display text-[28px] leading-none tracking-[-0.01em]">Make this video</h2>
-                <p className="mt-2 text-xs leading-relaxed text-fg-3">Five steps from brief to finished cut. Pick one to load its instruction, read it, then send. Or just type what you want below.</p>
-              </div>
-              {/* The path to a good video, in order: each step reads the files the one before it wrote. */}
-              <ol aria-label="Steps" className="relative flex flex-col">
-                <span aria-hidden className="absolute top-4 bottom-4 left-[15px] w-px bg-line-strong" />
-                {STARTERS.map((s, i) => (
-                  <li key={s.label}>
-                    <button type="button" onClick={() => pick(s)} data-step={s.short}
-                      className="group relative flex w-full items-start gap-3 rounded-[10px] p-1.5 text-left transition-colors duration-100 hover:bg-hover">
-                      <span className={cx('tnum relative flex size-[22px] shrink-0 items-center justify-center rounded-full text-2xs font-semibold',
-                        i === 0 ? 'bg-accent text-on-accent shadow-[0_0_14px_-2px_var(--accent)]' : 'border border-line-strong bg-panel text-fg-3 group-hover:border-fg-4 group-hover:text-fg')}>{i + 1}</span>
-                      <span className="min-w-0 flex-1 pt-0.5">
-                        <span className="block text-[13px] font-medium">{s.label}{i === 0 && <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-px text-2xs font-normal text-accent">Start here</span>}</span>
-                        <span className="mt-0.5 block text-2xs text-fg-3">{s.note}</span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ) : sessions.map((s, i) => <Session key={s.id} session={s} latest={i === sessions.length - 1} onResend={resend} />)}
+          : !sessions.length || view === 'refs' ? <References project={project} />
+          : sessions.map((s, i) => <Session key={s.id} session={s} latest={i === sessions.length - 1} onResend={resend} onFix={fixIssues} />)}
       </div>
 
       <div className="shrink-0 p-2.5 pt-2">
-        {sessions && sessions.length > 0 && !draft && !running && (
-          <div className="mb-2 flex gap-1 overflow-x-auto" aria-label="Next steps">
-            {STARTERS.map((s, i) => {
-              const done = sessions.some((x) => x.prompt === s.text && x.status === 'completed')
-              return <button key={s.label} type="button" onClick={() => pick(s)} title={s.note} data-step={s.short}
-                className={cx('flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2 text-2xs transition-colors duration-100', done ? 'border-transparent text-fg-4 hover:text-fg-2' : 'border-line-strong text-fg-2 hover:border-fg-4 hover:text-fg')}>
-                {done ? <Check size={11} className="text-ok" /> : <span className="tnum text-fg-4">{i + 1}</span>}{s.short}
-              </button>
-            })}
-          </div>
-        )}
         <div className="rounded-[12px] border border-[var(--glass-edge)] bg-field shadow-[inset_0_1px_0_var(--glass-top)] transition-[border-color,box-shadow] duration-100 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-ring)]">
           {(attachments.length > 0 || range || useTime) && (
             <div className="flex flex-wrap gap-1 px-2 pt-2" data-testid="context-chips">
@@ -293,7 +294,7 @@ export function AgentPanel({ project }: { project: Project }) {
               {attachments.map((a) => <Chip key={a.relPath} icon={Paperclip} label={a.relPath.split('/').pop()!} image={a.url} onRemove={() => useWork.setState({ attachments: attachments.filter((x) => x !== a) })} />)}
             </div>
           )}
-          <Textarea ref={input} aria-label="Instruction for the agent" rows={3} value={draft} placeholder="Tell the editor what to make or change. Pause the preview to point at a moment."
+          <Textarea ref={input} aria-label="Instruction for the agent" rows={2} value={draft} placeholder="Tell the editor what to do"
             onChange={(e) => { useWork.setState({ draft: e.target.value }); recall.current = -1 }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() }
@@ -317,13 +318,12 @@ export function AgentPanel({ project }: { project: Project }) {
             }} />
             <Presets draft={draft} />
             {agent !== 'manual' && <Select label="Role" className="w-fit !h-6 !rounded-full !border-transparent !bg-transparent !px-2 !text-2xs !text-fg-3 !shadow-none hover:!bg-hover" value={role} options={(Object.keys(ROLES) as RoleId[]).map((value) => ({ value, label: ROLES[value].label }))} onChange={(v) => { setRole(v); localStorage.setItem('role', v) }} />}
-            {agent !== 'manual' && <label title="Keep the editor's memory of earlier instructions in this project" className="ml-0.5 hidden items-center gap-1.5 text-2xs text-fg-3 @xs:flex"><input type="checkbox" className="accent-(--accent)" checked={resume} onChange={(e) => setResume(e.target.checked)} />Continue</label>}
             <span className="flex-1" />
             {running ? <Button icon={Square} onClick={() => void attempt(() => api('agent.stop', { projectId }))}>Stop</Button>
-              : <Button variant="primary" icon={agent === 'manual' ? Copy : ArrowUp} busy={sending} disabled={!draft.trim() || !!busy || (agent !== 'manual' && (info?.available === false || !editor?.signedIn))} onClick={send} title="Ctrl+Enter">{agent === 'manual' ? 'Prepare handoff' : 'Send'}</Button>}
+              : <Button variant="primary" icon={agent === 'manual' ? Copy : ArrowUp} busy={sending} disabled={!draft.trim() || !!busy || (agent !== 'manual' && (info?.available === false || !editor?.signedIn))} onClick={send} title={agent === 'claude' || agent === 'codex' ? `Ctrl+Enter · sent to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'} with the files it reads` : 'Ctrl+Enter'}>{agent === 'manual' ? 'Prepare handoff' : 'Send'}</Button>}
           </div>
         </div>
-        <p className="mt-1.5 truncate px-1 text-2xs text-fg-4" title={agent === 'claude' || agent === 'codex' ? `${editor?.name ?? 'The editor'} sends your instruction and the files it reads to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'}.` : undefined}>{busy === 'render' ? 'Editing is paused while this project renders.' : agent === 'manual' ? 'Nothing is sent. You paste the prompt where you choose.' : `Sent to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'} with the files it reads · Ctrl+Enter to send`}</p>
+        {(busy === 'render' || agent === 'manual') && <p className="mt-1.5 truncate px-1 text-2xs text-fg-4">{busy === 'render' ? 'Editing is paused while this project renders.' : 'Nothing is sent. You paste the prompt where you choose.'}</p>}
       </div>
 
       <SignInDialog editor={signing} onClose={() => setSigning(null)} />

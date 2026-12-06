@@ -26,8 +26,8 @@ function AssetList({ project }: { project: Project }) {
         {assets?.length === 0 && (
           <button type="button" onClick={() => void importFootage(project.id)}
             className={cx('m-1 flex flex-1 flex-col items-center justify-center gap-3 rounded-[12px] border border-dashed p-6 text-center transition-colors duration-150',
-              over ? 'border-accent bg-accent-soft' : 'border-line-strong hover:border-fg-4 hover:bg-hover')}>
-            <span className="flex size-11 items-center justify-center rounded-[12px] border border-[var(--glass-edge)] bg-raised text-accent shadow-[inset_0_1px_0_var(--glass-top)]"><Upload size={18} /></span>
+              over ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-hover')}>
+            <Upload size={18} className="text-fg-3" />
             <span className="text-[13px] font-medium">Add your footage</span>
             <span className="max-w-52 text-2xs leading-relaxed text-fg-3">Drop clips, images, music or fonts here, or click to choose. The editor uses them in the cut.</span>
           </button>

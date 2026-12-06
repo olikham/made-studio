@@ -52,7 +52,8 @@ export const settingsSchema = z.object({
   remindedOn: z.record(z.string().max(80), z.string().max(10)),
   libraryDir: z.string(),
   defaultEditor: z.string().max(40),
-  consent: z.object({ claude: z.boolean(), codex: z.boolean() })
+  consent: z.object({ claude: z.boolean(), codex: z.boolean() }),
+  houseSkills: z.array(z.string().max(80)).max(40).nullable()
 })
 
 export function defaults(): Settings {
@@ -95,7 +96,8 @@ export function defaults(): Settings {
     remindedOn: {},
     libraryDir: join(parse(defaultRoot).dir, 'Made Studio Library'),
     defaultEditor: '',
-    consent: { claude: false, codex: false }
+    consent: { claude: false, codex: false },
+    houseSkills: null
   }
 }
 

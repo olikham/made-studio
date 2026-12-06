@@ -416,7 +416,15 @@ export interface Settings {
   defaultEditor: string
   /** Providers the user has agreed may receive project content. */
   consent: { claude: boolean; codex: boolean }
+  /** The user's own skills (from ~/.claude/skills) that editors follow. Null until chosen: skills written for HyperFrames. */
+  houseSkills: string[] | null
 }
+
+/** One of the user's own skills, as offered to editors. */
+export interface HouseSkill { name: string; description: string; video: boolean; on: boolean }
+
+/** An image or clip in studio/references that shows the look the user wants. */
+export interface Reference { name: string; kind: 'image' | 'video' | 'other'; url: string; addedAt: number }
 
 export interface Automation {
   /** Run hyperframes check after an editor changes the composition. */
@@ -502,6 +510,11 @@ export interface Api {
   'agent.handoff': [AgentRequest, { prompt: string }]
   'agent.allow': [{ projectId: string; rule: string }, void]
   'presets.list': [void, PromptPreset[]]
+  'skills.list': [void, HouseSkill[]]
+  'references.list': [{ projectId: string }, Reference[]]
+  /** Copies the given files in, or asks for them when none are given. */
+  'references.add': [{ projectId: string; paths?: string[] }, Reference[]]
+  'references.remove': [{ projectId: string; name: string }, Reference[]]
   'presets.save': [{ title: string; text: string }, PromptPreset]
   'presets.remove': [{ id: string }, void]
   'render.enqueue': [{ projectId: string; settings: RenderSettings }, RenderJob]

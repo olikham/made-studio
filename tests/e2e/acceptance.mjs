@@ -113,8 +113,8 @@ async function core() {
   if (!project) return
   await step('05-06', 'Claude builds a real HyperFrames composition from the brief', async () => {
     const before = compositionHash(project.dir)
-    await s.page.getByRole('combobox', { name: 'Reasoning effort' }).click()
-    await s.page.getByRole('option', { name: 'low' }).click()
+    await s.page.getByTestId('model-menu').click()
+    await s.page.getByRole('menuitem', { name: 'Effort: low' }).click()
     await ask('Build the 6 second teaser from the brief. Give the headline element id="headline" and the subline id="subline". Use assets/images/aurora-speaker.png and play assets/audio/soft-pad.wav as quiet background audio. Keep it to index.html. Run hyperframes check and fix every error.', 'Claude')
     const session = await finished(project.id, 1)
     assert.equal(session.status, 'completed', errorsOf(session))
@@ -191,9 +191,10 @@ async function core() {
     assert(revision)
   })
   await step('H1', 'Hand off to Codex on the same project', async () => {
-    await s.page.getByRole('radio', { name: 'Codex' }).click()
-    await s.page.getByRole('combobox', { name: 'Reasoning effort' }).click()
-    await s.page.getByRole('option', { name: 'low' }).click()
+    await s.page.getByTestId('editor-picker').click()
+    await s.page.locator('[data-editor]').filter({ hasText: /ChatGPT|Codex/ }).first().click()
+    await s.page.getByTestId('model-menu').click()
+    await s.page.getByRole('menuitem', { name: 'Effort: low' }).click()
     const count = (await sessions(project.id)).length
     await ask('Change only the subline text to "Aurora One". Do nothing else.')
     const session = await finished(project.id, count + 1)

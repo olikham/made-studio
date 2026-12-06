@@ -1,10 +1,10 @@
 import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Camera, Expand, Frame, MonitorPlay, PencilLine, RotateCcw, SquareDashed, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, AppWindow, Camera, Check, Ellipsis, Expand, MonitorPlay, PencilLine, RotateCcw, Scan, TriangleAlert } from 'lucide-react'
 import type { HyperframesPlayer } from '@hyperframes/player'
 import type { Project } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { api, attempt, cx, timecode, useShortcuts } from '../lib'
-import { Button, IconButton, Menu, Segmented, Spinner } from '../ui'
+import { Button, IconButton, Menu, Spinner } from '../ui'
 import { Annotate } from './annotate'
 import { now, player, trustTime, useWork } from './store'
 
@@ -93,7 +93,6 @@ export function Preview({ project }: { project: Project }) {
   const pad = full ? 0 : 56
   const fit = Math.max(0, Math.min((size.w - pad) / project.width, (size.h - pad) / project.height))
   const scale = zoom === 'actual' && !full ? 1 : fit
-  const aspect = (() => { const g = (a: number, b: number): number => (b ? g(b, a % b) : a); const d = g(project.width, project.height); return `${project.width / d}:${project.height / d}` })()
 
   const capture = async (annotate: boolean) => {
     player.current?.pause()
@@ -108,27 +107,7 @@ export function Preview({ project }: { project: Project }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="@container flex h-11 shrink-0 items-center gap-2 px-2.5">
-        <Segmented label="Centre view" value={mode} onChange={(m) => { setMode(m); if (m === 'preview') void useWork.getState().refresh(); if (m === 'preview') useWork.setState((s) => ({ version: s.version + 1, ready: false })) }}
-          options={[{ value: 'preview', label: 'Preview' }, { value: 'studio', label: 'HyperFrames Studio' }]} />
-        <span className="tnum hidden truncate text-2xs text-fg-4 @2xl:inline">{aspect}</span>
-        <span className="flex-1" />
-        {mode === 'preview' && <>
-          <Menu items={(Object.keys(GUIDES) as Guide[]).filter((g) => !(g in { tiktok: 1, reels: 1, shorts: 1 }) || project.height > project.width)
-            .map((g) => ({ label: g === 'off' ? 'No guides' : g === 'safe' ? 'Title and action safe' : `${GUIDES[g]!.label} safe area`, icon: g === guide ? SquareDashed : undefined, onSelect: () => setGuide(g) }))}
-            trigger={<button type="button" aria-label="Safe area guides" title="Safe area guides" className={cx('inline-flex size-6.5 items-center justify-center rounded-sm hover:bg-hover', guide === 'off' ? 'text-fg-3' : 'text-accent')}><Frame size={15} strokeWidth={1.75} /></button>} />
-          <Segmented label="Preview size" value={zoom} onChange={setZoom} options={[{ value: 'fit', label: 'Fit' }, { value: 'actual', label: '100%' }]} />
-          <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
-          {/* Pointing at a frame is how notes reach the editor: show it, or draw on it. */}
-          <IconButton label="Show this frame to the editor" icon={Camera} disabled={!ready || capturing} onClick={() => capture(false)} />
-          <IconButton label="Draw on this frame for the editor" icon={PencilLine} disabled={!ready || capturing} onClick={() => capture(true)} />
-          <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
-          <IconButton label="Fullscreen preview" keys={keyLabel(sc.fullscreen)} icon={Expand} disabled={!ready} onClick={() => window.dispatchEvent(new Event('studio:fullscreen'))} />
-        </>}
-        <IconButton label="Reload preview" icon={RotateCcw} onClick={() => (urls ? useWork.setState((s) => ({ version: s.version + 1, ready: false, previewError: null })) : void useWork.getState().startPreview())} />
-      </div>
-
-      <div ref={stage} data-testid="stage" className={cx('ws-stage relative mx-1.5 mb-1.5 flex min-h-0 flex-1 rounded-[10px]', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : 'overflow-hidden')}>
+      <div ref={stage} data-testid="stage" className={cx('ws-stage relative m-1.5 flex min-h-0 flex-1 rounded-[10px]', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : 'overflow-hidden')}>
         {mode === 'studio' ? (
           urls ? <iframe title="HyperFrames Studio" src={urls.studioUrl} className="h-full w-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups" /> : <Spinner label="Starting HyperFrames" />
         ) : urls && !previewError ? (
@@ -150,6 +129,27 @@ export function Preview({ project }: { project: Project }) {
             </div>
           </div>
         )}
+        {/* The few tools the preview needs float on the stage, so the video gets the whole card. */}
+        {!full && (mode === 'studio' ? (
+          <div className="absolute top-2.5 left-2.5 z-10"><Button size="sm" icon={ArrowLeft} onClick={() => { setMode('preview'); void useWork.getState().refresh(); useWork.setState((s) => ({ version: s.version + 1, ready: false })) }}>Back to preview</Button></div>
+        ) : (
+          <div className="glass absolute top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-full p-0.5 opacity-75 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100" data-testid="preview-tools">
+            {/* Pointing at a frame is how notes reach the editor: show it, or draw on it. */}
+            <IconButton label="Show this frame to the editor" icon={Camera} disabled={!ready || capturing} onClick={() => capture(false)} className="!rounded-full" />
+            <IconButton label="Draw on this frame for the editor" icon={PencilLine} disabled={!ready || capturing} onClick={() => capture(true)} className="!rounded-full" />
+            <IconButton label="Fullscreen preview" keys={keyLabel(sc.fullscreen)} icon={Expand} disabled={!ready} onClick={() => window.dispatchEvent(new Event('studio:fullscreen'))} className="!rounded-full" />
+            <Menu trigger={<button type="button" aria-label="More preview options" className="inline-flex size-6.5 items-center justify-center rounded-full text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>}
+              items={[
+                { label: zoom === 'fit' ? 'Show at 100%' : 'Fit to the panel', icon: Scan, onSelect: () => setZoom(zoom === 'fit' ? 'actual' : 'fit') },
+                'separator',
+                ...(Object.keys(GUIDES) as Guide[]).filter((g) => !(g in { tiktok: 1, reels: 1, shorts: 1 }) || project.height > project.width)
+                  .map((g) => ({ label: g === 'off' ? 'No guides' : g === 'safe' ? 'Title and action safe' : `${GUIDES[g]!.label} safe area`, icon: g === guide ? Check : undefined, onSelect: () => setGuide(g) })),
+                'separator',
+                { label: 'Reload preview', icon: RotateCcw, onSelect: () => (urls ? useWork.setState((s) => ({ version: s.version + 1, ready: false, previewError: null })) : void useWork.getState().startPreview()) },
+                { label: 'Open HyperFrames Studio', icon: AppWindow, onSelect: () => setMode('studio') }
+              ]} />
+          </div>
+        ))}
         {capturing && <div role="status" className="absolute inset-0 flex items-center justify-center bg-[oklch(0_0_0/45%)]"><span className="rounded-md bg-raised px-3 py-1.5 text-xs shadow-(--shadow)">Capturing the frame at {timecode(now())}</span></div>}
         {full && <div className="absolute right-3 bottom-3 flex items-center gap-2 rounded-md bg-[oklch(0_0_0/60%)] px-2 py-1 text-2xs text-[oklch(0.9_0_0)]"><MonitorPlay size={12} />Space plays · Esc exits</div>}
       </div>

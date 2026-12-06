@@ -30,10 +30,10 @@ try {
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight')
   await page.keyboard.press('i'); await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('o'); await page.keyboard.press('m')
   await wait(1500); await s.shot('d-editor-dark')
-  await page.getByRole('radio', { name: 'Scenes' }).click(); await page.locator('button[aria-label="Safe area guides"]').click(); await page.getByRole('menuitem', { name: 'TikTok safe area' }).click(); await wait(600); await s.shot('d-editor-guides')
+  await page.getByRole('radio', { name: 'Scenes' }).click(); await page.getByRole('button', { name: 'More preview options' }).click(); await page.getByRole('menuitem', { name: 'TikTok safe area' }).click(); await wait(600); await s.shot('d-editor-guides')
   await page.getByRole('button', { name: 'Render', exact: true }).click(); await wait(400); await s.shot('d-render-dialog'); await page.keyboard.press('Escape')
-  await page.getByRole('radio', { name: 'HyperFrames Studio' }).click(); await wait(12000); await s.shot('d-hyperframes-studio')
-  await page.getByRole('radio', { name: 'Preview' }).click(); await ready()
+  await page.getByRole('button', { name: 'More preview options' }).click(); await page.getByRole('menuitem', { name: 'Open HyperFrames Studio' }).click(); await wait(12000); await s.shot('d-hyperframes-studio')
+  await page.getByRole('button', { name: 'Back to preview' }).click(); await ready()
   for (const [w, h] of [[1280, 720], [1100, 680]]) { await s.size(w, h); await wait(1200); await s.shot(`d-editor-${w}`)
     findings.push({ w, overflow: await page.evaluate(() => [...document.querySelectorAll('[data-testid="agent-panel"] button, header button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 }).map((b) => b.getAttribute('aria-label') || b.textContent)) }) }
   await s.size(1600, 940)

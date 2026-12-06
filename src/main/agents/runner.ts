@@ -6,6 +6,11 @@ import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSessio
 import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
 import { writeContext } from '../context'
+import { syncHouseSkills } from '../skills'
+import { listReferences } from '../references'
+import { AGENT_INSTRUCTIONS, LEGACY_INSTRUCTIONS } from '../instructions'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Database } from '../db'
 import { log } from '../env'
 import { timeline, validate } from '../hyperframes'
@@ -35,6 +40,18 @@ export const agentRequest = z.object({
 
 export const timecode = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}`
 
+/** Roles that change the composition, and so must check their work by eye before replying. */
+const EDITS: RoleId[] = ['editor', 'motion', 'sound', 'revision']
+
+/** Instructions a project still holds word for word from an older version are replaced; edited ones are left alone. */
+function upgradeInstructions(dir: string): void {
+  const plain = (text: string) => text.replace(/\r\n/g, '\n').trim()
+  for (const file of ['CLAUDE.md', 'AGENTS.md']) {
+    const path = join(dir, file)
+    if (existsSync(path) && LEGACY_INSTRUCTIONS.some((old) => plain(old) === plain(readFileSync(path, 'utf8')))) writeFileSync(path, AGENT_INSTRUCTIONS)
+  }
+}
+
 export function composePrompt(req: AgentRequest, line: Timeline | null): string {
   const role = ROLES[req.role]
   const parts = [
@@ -55,12 +72,18 @@ export function composePrompt(req: AgentRequest, line: Timeline | null): string 
   if (req.attachments.length) {
     parts.push(`Attached files (project-relative, open and look at them):\n${req.attachments.map((a) => `  - ${a}`).join('\n')}`)
   }
-  if (req.role === 'storyboard') parts.push(`Storyboard file format (studio/STORYBOARD.md). ${STORYBOARD_FORMAT}`)
+  if (req.role === 'storyboard' || (req.role !== 'qa' && req.text.includes('studio/STORYBOARD.md') && /\b(write|draft)\b/i.test(req.text))) parts.push(`Storyboard file format (studio/STORYBOARD.md). ${STORYBOARD_FORMAT}`)
   if (req.role === 'qa') parts.push(QA_FORMAT)
   if (req.agent === 'codex') {
     parts.push('Your sandbox cannot start the headless browser or FFprobe: run `hyperframes lint` only. Made Studio runs `hyperframes check` after you finish and reports any errors.')
   }
   parts.push(`Request:\n${req.text}`)
+  // The one habit that most separates a finished edit from a first draft: looking at the frames before replying.
+  if (EDITS.includes(req.role)) {
+    parts.push(req.agent === 'codex'
+      ? 'When you have finished, follow "After you edit" in AGENTS.md. Review your HTML and CSS against the quality bar line by line before you reply, since you cannot take snapshots.'
+      : 'When you have finished, follow "After you edit" in CLAUDE.md in full. Do not reply until you have run `hyperframes snapshot --review`, looked at every review image, and fixed what fails the quality bar.')
+  }
   return parts.join('\n\n')
 }
 
@@ -116,8 +139,11 @@ export class AgentRunner {
     const line = await timeline(project.dir).catch(() => null)
     let style: string | null = null
     try { style = this.prepareStyle(project) } catch (error) { log('error', `Could not prepare the style for ${project.name}`, error) }
+    try { upgradeInstructions(project.dir) } catch (error) { log('error', `Could not update the instructions in ${project.name}`, error) }
+    let skills: { name: string; description: string }[] = []
+    try { skills = syncHouseSkills(project.dir, this.settings.get().houseSkills) } catch (error) { log('error', `Could not copy house skills into ${project.name}`, error) }
     writeContext({
-      project, timeline: line, assets: this.assets.list(projectId), style,
+      project, timeline: line, assets: this.assets.list(projectId), style, skills, references: listReferences(project.dir).map((r) => r.name),
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
         'SELECT COALESCE(e.name, s.agent) AS agent, s.role, s.prompt, s.status FROM sessions s LEFT JOIN editors e ON e.id = s.editorId WHERE s.projectId = ? ORDER BY s.startedAt DESC LIMIT 15', projectId).reverse(),
       version: await this.checkpoints.head(projectId, project.dir)

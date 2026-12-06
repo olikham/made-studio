@@ -21,9 +21,12 @@ const { parseProgress, resolveResolution, renderArgs, qualityChecks } = await im
 const { parseCheck, parseTimeline } = await import('../src/main/hyperframes')
 const { adaptStarter, projectInput } = await import('../src/main/projects')
 const { Locks } = await import('../src/main/locks')
+const { addReferences, listReferences, removeReference } = await import('../src/main/references')
 const { Database, MIGRATIONS } = await import('../src/main/db')
 const { SettingsStore } = await import('../src/main/settings')
 const { Checkpoints } = await import('../src/main/checkpoints')
+const { buildContext } = await import('../src/main/context')
+const { listSkills, syncHouseSkills } = await import('../src/main/skills')
 
 const temp = () => mkdtempSync(join(tmpdir(), 'ms-'))
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
@@ -134,6 +137,60 @@ describe('prompts', () => {
   })
   it('rejects option injection through the model name', () => {
     expect(agentRequest.safeParse({ ...base, model: 'x --dangerously-skip-permissions' }).success).toBe(false)
+  })
+  it('makes editing roles look at their frames before replying', () => {
+    expect(composePrompt(base, line)).toContain('hyperframes snapshot --review')
+    expect(composePrompt({ ...base, role: 'revision' }, line)).toContain('hyperframes snapshot --review')
+    expect(composePrompt({ ...base, role: 'qa' }, line)).not.toContain('Do not reply until')
+    expect(composePrompt({ ...base, agent: 'codex' }, line)).not.toContain('snapshot --review')
+  })
+})
+
+describe('house style', () => {
+  const home = temp()
+  const skill = (name: string, body: string) => { mkdirSync(join(home, '.claude', 'skills', name, 'references'), { recursive: true }); writeFileSync(join(home, '.claude', 'skills', name, 'SKILL.md'), `---
+name: ${name}
+description: ${name} taste
+---
+${body}`); writeFileSync(join(home, '.claude', 'skills', name, 'references', 'recipes.md'), 'timings') }
+  skill('mograph', 'Build in HyperFrames.')
+  skill('podcast', 'Build in After Effects.')
+  const before = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME }
+  process.env.USERPROFILE = home; process.env.HOME = home
+  afterAll(() => { process.env.USERPROFILE = before.USERPROFILE; process.env.HOME = before.HOME })
+
+  it('turns on skills written for HyperFrames until the user chooses', () => {
+    expect(listSkills().map((s) => [s.name, s.video])).toEqual([['mograph', true], ['podcast', false]])
+    const dir = temp()
+    expect(syncHouseSkills(dir, null).map((s) => s.name)).toEqual(['mograph'])
+    expect(readFileSync(join(dir, '.claude', 'skills', 'mograph', 'references', 'recipes.md'), 'utf8')).toBe('timings')
+    expect(existsSync(join(dir, '.agents', 'skills', 'mograph', 'SKILL.md'))).toBe(true)
+    expect(existsSync(join(dir, '.claude', 'skills', 'podcast'))).toBe(false)
+    expect(syncHouseSkills(dir, ['podcast']).map((s) => s.name)).toEqual(['podcast'])
+  })
+  it('names the house style in the project context', () => {
+    const project = projectInput.parse({ name: 'Ad', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: 'shorts', width: 1080, height: 1920, fps: 30, duration: 15, deadline: '', price: 0 })
+    const text = buildContext({ project: { ...project, id: 'p', dir: 'x', status: 'brief', createdAt: '', updatedAt: '' }, timeline: null, assets: [], history: [], version: null, skills: [{ name: 'mograph', description: 'mograph taste' }] }, '')
+    expect(text).toContain('## House style')
+    expect(text).toContain('- mograph: mograph taste')
+  })
+})
+
+describe('references', () => {
+  it('copies files in without overwriting, removes only by bare name, and lists them for the editor', () => {
+    const src = temp(), dir = temp()
+    writeFileSync(join(src, 'look.png'), 'a'); writeFileSync(join(src, 'cut.mp4'), 'b')
+    addReferences(dir, [join(src, 'look.png'), join(src, 'cut.mp4')])
+    const list = addReferences(dir, [join(src, 'look.png'), join(src, 'missing.png')])
+    expect(list.map((r) => [r.name, r.kind]).sort()).toEqual([['cut.mp4', 'video'], ['look 2.png', 'image'], ['look.png', 'image']])
+    writeFileSync(join(dir, 'keep.txt'), 'x')
+    removeReference(dir, '../../keep.txt')
+    expect(existsSync(join(dir, 'keep.txt'))).toBe(true)
+    expect(removeReference(dir, 'cut.mp4').map((r) => r.name).sort()).toEqual(['look 2.png', 'look.png'])
+    const project = projectInput.parse({ name: 'Ad', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: 'shorts', width: 1080, height: 1920, fps: 30, duration: 15, deadline: '', price: 0 })
+    const text = buildContext({ project: { ...project, id: 'p', dir, status: 'brief', createdAt: '', updatedAt: '' }, timeline: null, assets: [], history: [], version: null, references: listReferences(dir).map((r) => r.name) }, '')
+    expect(text).toContain('## References')
+    expect(text).toContain('- studio/references/look.png')
   })
 })
 

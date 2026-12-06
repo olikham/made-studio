@@ -10,11 +10,15 @@ export interface ContextInput {
   version: string | null
   /** The saved editing style written to studio/STYLE.md, if the project has one. */
   style?: string | null
+  /** The studio's own skills copied into the project. */
+  skills?: { name: string; description: string }[]
+  /** Files in studio/references that show the look wanted. */
+  references?: string[]
 }
 
 const quoted = (text: string) => (text.trim() ? text.trim().split('\n').map((l) => `> ${l}`).join('\n') : '> (none provided)')
 
-export function buildContext({ project: p, timeline, assets, history, version, style }: ContextInput, notes: string): string {
+export function buildContext({ project: p, timeline, assets, history, version, style, skills = [], references = [] }: ContextInput, notes: string): string {
   const scenes = timeline
     ? timeline.tracks.flatMap((t) => t.clips.map((c) => `- ${c.start.toFixed(2)}–${c.end.toFixed(2)}s [${c.kind}] ${c.label} (${c.file}${c.ref ?? ''})`)).slice(0, 80)
     : ['- Timeline could not be read. Inspect index.html.']
@@ -41,7 +45,19 @@ ${style
     ? `This project uses the saved style "${style}". Read studio/STYLE.md and study the example files in studio/style/ before you edit, and follow them unless the brief says otherwise.`
     : 'No saved style. Follow the creative direction below.'}
 
-## Creative direction
+${skills.length ? `## House style
+These are the studio's own skills: its taste, workflow and exact numbers. When this video is the kind a skill
+describes, read that skill's SKILL.md and the files it points to before any creative decision, and follow it over
+the generic quality bar. Claude: .claude/skills/<name>/. Codex: .agents/skills/<name>/.
+${skills.map((s) => `- ${s.name}: ${s.description}`).join('\n')}
+
+` : ''}${references.length ? `## References
+The user chose these to show the look and feel they want. Study every one before any creative decision (open the
+images; for clips, take frames with ffprobe or snapshots where you can) and match their type, colour, pacing and
+motion unless the brief says otherwise. They are examples to learn from, not media to place in the video.
+${references.map((r) => `- studio/references/${r}`).join('\n')}
+
+` : ''}## Creative direction
 ${quoted(p.direction)}
 
 ## Brand guidelines

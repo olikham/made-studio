@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CircleAlert, CircleCheck, CircleX, FolderOpen, RotateCcw } from 'lucide-react'
-import { FORMATS, PROVIDER_LABEL, type FormatId, type HealthCheck, type Settings } from '@shared/types'
+import { FORMATS, PROVIDER_LABEL, type FormatId, type HealthCheck, type HouseSkill, type Settings } from '@shared/types'
 import { toast } from 'sonner'
 import { comboOf, keyLabel, SHORTCUTS, shortcutProblem, type ShortcutId } from '@shared/shortcuts'
 import { api, attempt, cx, useApp, useShortcuts } from '../lib'
@@ -28,6 +28,34 @@ function Saved({ name, label, hint, type = 'text', folder, rows }: { name: keyof
         {folder && <Button icon={FolderOpen} onClick={async () => { const dir = await api('dialog.folder', { title: label }); if (dir) save(dir) }}>Browse</Button>}
       </span>
     </Field>
+  )
+}
+
+/** The user's own skills that editors read before creative decisions: their taste, carried into every project. */
+function HouseSkills() {
+  const [skills, setSkills] = useState<HouseSkill[] | null>(null)
+  useEffect(() => { void attempt(() => api('skills.list'), 'Could not read your skills').then((s) => setSkills(s ?? [])) }, [])
+  if (!skills) return null
+  if (!skills.length) return <p className="text-xs text-fg-3">No skills found in your Claude skills folder (.claude/skills in your home folder).</p>
+  const toggle = (name: string, on: boolean) => {
+    const next = skills.map((s) => (s.name === name ? { ...s, on } : s))
+    setSkills(next)
+    void useApp.getState().saveSettings({ houseSkills: next.filter((s) => s.on).map((s) => s.name) })
+  }
+  const row = (s: HouseSkill) => <Switch key={s.name} clamp checked={s.on} onChange={(on) => toggle(s.name, on)} label={s.video ? `${s.name} · made for HyperFrames` : s.name} hint={s.description} />
+  const video = skills.filter((s) => s.video)
+  const other = skills.filter((s) => !s.video)
+  const othersOn = other.filter((s) => s.on).length
+  return (
+    <div className="flex flex-col gap-3" data-testid="house-skills">
+      {video.length ? video.map(row) : <p className="text-xs text-fg-3">None of your skills mention HyperFrames yet. You can still switch any of them on below.</p>}
+      {other.length > 0 && (
+        <details className="group" open={othersOn > 0}>
+          <summary className="cursor-default text-xs text-fg-2 select-none hover:text-fg">Other skills ({other.length}{othersOn ? `, ${othersOn} on` : ''})</summary>
+          <div className="mt-3 flex flex-col gap-3">{other.map(row)}</div>
+        </details>
+      )}
+    </div>
   )
 }
 
@@ -242,6 +270,10 @@ export function SettingsPage() {
           <Select label="Default editor" value={s.defaultEditor || (editors?.[0]?.id ?? MANUAL)} onChange={(defaultEditor) => saveSettings({ defaultEditor })}
             options={[...(editors ?? []).map((e) => ({ value: e.id, label: `${e.name} · ${PROVIDER_LABEL[e.provider]}` })), { value: MANUAL, label: 'Manual handoff' }]} />
         </Field>
+      </Group>
+      <Group title="House style">
+        <p className="text-xs text-fg-3">Your own skills, from the skills folder Claude Code uses. Turned-on skills are copied into each project before an edit, and editors follow them over the generic quality bar whenever the video is the kind a skill describes. Skills written for HyperFrames start turned on.</p>
+        <HouseSkills />
       </Group>
       <Group title="Agent tools">
         {agents.filter((a) => a.id !== 'manual').map((a) => (
