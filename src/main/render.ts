@@ -7,11 +7,12 @@ import { z } from 'zod'
 import { FORMATS, type FormatId, type Project, type QaItem, type RenderJob, type RenderSettings, type StudioEvent } from '@shared/types'
 import type { Database } from './db'
 import { dirs, hyperframesCli, log } from './env'
-import { timeline } from './hyperframes'
+import { hf, timeline } from './hyperframes'
+import { flashItems, loudnessItems } from '@shared/platform-checks'
 import type { Locks } from './locks'
 import { audioLevels, probe, thumbnail, type Probe } from './media'
 import { mediaUrl, slugify } from './paths'
-import { childEnv, findExecutable, killTree, nodeBin, run } from './proc'
+import { childEnv, extractJson, findExecutable, killTree, nodeBin, run } from './proc'
 import type { Projects } from './projects'
 import type { SettingsStore } from './settings'
 
@@ -199,10 +200,15 @@ export class RenderQueue {
     const hasAudio = !!line?.tracks.some((t) => t.clips.some((c) => c.tag === 'audio'))
     const decode = await run(findExecutable('ffmpeg') ?? 'ffmpeg', ['-v', 'error', '-i', job.output, '-f', 'null', '-'], { timeoutMs: 1800_000 })
     const levels = info.audioCodec ? await audioLevels(job.output) : null
-    return qualityChecks(info, {
+    const items = qualityChecks(info, {
       width: project.width * scale, height: project.height * scale, fps: job.settings.fps,
       duration: line?.duration ?? project.duration, hasAudio
     }, levels, decode.stderr)
+    // Measured on this machine: loudness against the platform target, and frames that flash for a single frame.
+    const measured = async (args: string[]) => extractJson(await hf(args, { cwd: project.dir, timeoutMs: 600_000 }).then((r) => r.stdout, () => ''))
+    const loudness = info.audioCodec ? loudnessItems(await measured(['audio', job.output, '--only', 'loudness', '--quality', 'local', '--json'])) : null
+    const flashes = flashItems(await measured(['measure', 'cuts', job.output, '--json']))
+    return [...(loudness ? items.filter((i) => i.label !== 'Audio clipping') : items), ...(loudness ?? []), ...(flashes ?? [])]
   }
 
   cancel(id: string): void {

@@ -225,7 +225,7 @@ export function createHandlers(
       const dir = projects.require(projectId).dir
       return beatMap(dir, await timeline(dir).catch(() => null)).catch((error: Error) => { log('error', 'beat map', error); return null })
     },
-    'validate.run': async ({ projectId }) => studio.recordValidation(projectId, await validate(projects.require(projectId).dir)),
+    'validate.run': async ({ projectId }) => studio.recordValidation(projectId, await validate(projects.require(projectId).dir, projects.require(projectId).platform)),
     'frames.capture': async ({ projectId, time }) => {
       const dir = projects.require(projectId).dir
       const relPath = await snapshot(dir, z.number().min(0).parse(time))

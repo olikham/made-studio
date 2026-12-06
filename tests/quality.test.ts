@@ -180,3 +180,40 @@ describe('beat snapping', async () => {
     expect(points).not.toContain(1)
   })
 })
+
+describe('platform checks', async () => {
+  const { checkArgs, loudnessItems, flashItems } = await import('../src/shared/platform-checks')
+
+  it('checks safe areas for the project platform and samples transitions', () => {
+    expect(checkArgs('tiktok')[0]).toBe('--safe-zone=tiktok')
+    expect(checkArgs('reels')[0]).toBe('--safe-zone=reels')
+    expect(checkArgs('shorts')[0]).toBe('--safe-zone=shorts')
+    expect(checkArgs('youtube')[0]).toBe('--safe-zone=standard')
+    expect(checkArgs('custom')[0]).toBe('--safe-zone=standard')
+    expect(checkArgs('square')).toEqual(['--safe-zone=standard', '--at-transitions', '--max-transition-samples=24'])
+  })
+
+  it('warns on loudness away from -14 LUFS and true peak above -1 dBTP, never failing', () => {
+    const quiet = loudnessItems(fixture('audio-click.json'))!
+    expect(quiet.find((i) => i.label === 'Loudness')).toMatchObject({ status: 'warn', detail: '-30.1 LUFS (target -14)' })
+    expect(quiet.find((i) => i.label === 'True peak')).toMatchObject({ status: 'pass' })
+    const hot = loudnessItems({ items: [{ loudness: { lufsIntegrated: -14.5, truePeakDb: -0.5 } }] })!
+    expect(hot.find((i) => i.label === 'Loudness')!.status).toBe('pass')
+    expect(hot.find((i) => i.label === 'True peak')).toMatchObject({ status: 'warn', detail: '-0.5 dBTP (limit -1)' })
+    expect([...quiet, ...hot].some((i) => i.status === 'fail')).toBe(false)
+    expect(loudnessItems({ items: [{}] })).toBeNull()
+    expect(loudnessItems(null)).toBeNull()
+  })
+
+  it('finds single-frame flashes in a render', () => {
+    const flash = flashItems(fixture('measure-cuts-flash.json'))!
+    expect(flash).toHaveLength(1)
+    expect(flash[0].status).toBe('warn')
+    expect(flash[0].detail).toContain('2.00s')
+    expect(flashItems({ ok: true, fps: 30, not_cuts: [], shots: [{ start: 0, end: 4, seconds: 4 }] })![0].status).toBe('pass')
+    // A one-frame shot between two cuts is a flash too; the first and last shots never are.
+    const shots = flashItems({ ok: true, fps: 30, not_cuts: [], shots: [{ start: 0, end: 0.03, seconds: 0.03 }, { start: 0.03, end: 2, seconds: 1.97 }, { start: 2, end: 2.033, seconds: 0.033 }, { start: 2.033, end: 4, seconds: 1.97 }] })!
+    expect(shots[0]).toMatchObject({ status: 'warn', detail: 'Single-frame flash at 2.00s' })
+    expect(flashItems({ ok: false })).toBeNull()
+  })
+})

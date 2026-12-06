@@ -3,7 +3,8 @@ import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Finding, Timeline, TimelineClip, ValidationReport } from '@shared/types'
+import type { Finding, FormatId, Timeline, TimelineClip, ValidationReport } from '@shared/types'
+import { checkArgs } from '@shared/platform-checks'
 import { hyperframesCli, log } from './env'
 import { childEnv, extractJson, killTree, nodeBin, run, type RunOptions } from './proc'
 import { readParams } from './parameters'
@@ -103,8 +104,8 @@ export function parseCheck(data: Record<string, unknown>): ValidationReport {
   }
 }
 
-export async function validate(dir: string): Promise<ValidationReport> {
-  const result = await hf(['check', dir, '--json', '--no-cache'], { timeoutMs: 360_000 })
+export async function validate(dir: string, platform: FormatId): Promise<ValidationReport> {
+  const result = await hf(['check', dir, '--json', '--no-cache', ...checkArgs(platform)], { timeoutMs: 360_000 })
   const data = extractJson<Record<string, unknown>>(result.stdout)
   if (data && ('lint' in data || 'ok' in data)) {
     const report = parseCheck(data)

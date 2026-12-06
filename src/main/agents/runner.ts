@@ -299,7 +299,7 @@ export class AgentRunner {
     let checked: boolean | null = null
     if (edited && status === 'completed' && settings.automation.checkAfterEdit) {
       emit({ t: 'status', text: 'Validating the composition with hyperframes check' })
-      const report = await validate(dir)
+      const report = await validate(dir, this.projects.get(req.projectId).platform)
       checked = report.ok
       emit({ t: 'validation', ok: report.ok, errors: report.failure ? Math.max(1, report.errorCount) : report.errorCount, warnings: report.warningCount })
     }
