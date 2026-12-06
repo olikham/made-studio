@@ -57,7 +57,15 @@ export const MIGRATIONS = [
    CREATE INDEX records_project ON records(projectId);`,
   // Plan limits per editor, as last seen (fractions and reset times as JSON).
   `CREATE TABLE editor_usage (
-     editorId TEXT PRIMARY KEY REFERENCES editors(id) ON DELETE CASCADE, data TEXT NOT NULL, checkedAt TEXT NOT NULL, source TEXT NOT NULL);`
+     editorId TEXT PRIMARY KEY REFERENCES editors(id) ON DELETE CASCADE, data TEXT NOT NULL, checkedAt TEXT NOT NULL, source TEXT NOT NULL);`,
+  // One app-wide asset library. Files live in the library folder; this keeps what the folder cannot (tags, favourites, sizes).
+  `CREATE TABLE library_items (
+     id TEXT PRIMARY KEY, relPath TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL,
+     categorySet INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL, mtime REAL NOT NULL DEFAULT 0,
+     width INTEGER, height INTEGER, duration REAL, fingerprint TEXT NOT NULL, probed INTEGER NOT NULL DEFAULT 0,
+     favourite INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '', licence TEXT NOT NULL DEFAULT '',
+     sourcePath TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL);
+   CREATE INDEX library_fingerprint ON library_items(fingerprint);`
 ]
 
 type Row = Record<string, unknown>

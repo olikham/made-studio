@@ -8,7 +8,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "font-src 'self' data:",
+  "font-src 'self' data: msmedia:",
   "img-src 'self' data: msmedia:",
   "media-src msmedia:",
   "frame-src http://127.0.0.1:* http://localhost:*",

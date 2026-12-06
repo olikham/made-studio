@@ -1,4 +1,5 @@
 /** Types shared by the main process, preload and renderer. */
+import type { LibraryCategory, LibraryItem } from './library'
 import type { Param } from './params'
 import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder, Style } from './business'
 import type { LeadSuggestion, OutreachProfile } from './outreach'
@@ -82,7 +83,6 @@ export interface Asset {
   usedIn: string[] | null
 }
 
-export interface LibraryFile { path: string; name: string; kind: AssetKind; size: number; folder: string }
 
 export interface TimelineClip {
   id: string
@@ -414,7 +414,7 @@ export interface Settings {
   backupKeep: number
   shortcuts: Record<string, string>
   remindedOn: Record<string, string>
-  /** A folder of reusable stock media (music, SFX, logos) browsable from Assets. */
+  /** The app-wide asset library: fonts, reference videos, music and more, filed by category. */
   libraryDir: string
   defaultEditor: string
   /** Providers the user has agreed may receive project content. */
@@ -468,6 +468,7 @@ export type StudioEvent =
   | { type: 'render'; job: RenderJob }
   | { type: 'signin'; editorId: string; state: SignInState }
   | { type: 'editors-changed' }
+  | { type: 'library-changed' }
 
 export interface Api {
   'app.info': [void, { version: string; hyperframes: string; electron: string; dataDir: string }]
@@ -559,7 +560,21 @@ export interface Api {
   'assets.tag': [{ ids: string[]; tags: string[] }, void]
   'assets.copyTo': [{ ids: string[]; projectId: string }, { added: number; skipped: string[] }]
   'assets.rescan': [{ projectId: string }, { added: number }]
-  'assets.library': [void, LibraryFile[]]
+  // The app-wide asset library (fonts, reference videos, footage, images, music, sound effects).
+  'library.list': [void, LibraryItem[]]
+  /** Copies files into the library folder. With no paths, asks for them. */
+  'library.import': [{ paths?: string[]; category?: LibraryCategory }, { added: number; skipped: string[]; ids: string[] }]
+  'library.update': [{ id: string; category?: LibraryCategory; favourite?: boolean; tags?: string[]; licence?: string }, LibraryItem]
+  'library.tag': [{ ids: string[]; tag: string; on: boolean }, void]
+  /** Moves the file to the Recycle Bin. */
+  'library.remove': [{ ids: string[] }, void]
+  'library.scan': [void, void]
+  'library.reveal': [{ id?: string }, void]
+  'library.peaks': [{ id: string }, number[]]
+  /** Starts a native file drag, so an asset can be dropped on the editor, File Explorer or another app. */
+  'library.drag': [{ id: string }, void]
+  /** Copies library assets into a project's assets folder. */
+  'library.use': [{ ids: string[]; projectId: string }, { added: number; skipped: string[]; relPaths: string[] }]
   'collections.list': [void, Collection[]]
   'collections.create': [{ name: string }, Collection]
   'collections.add': [{ id: string; assetIds: string[] }, void]

@@ -260,7 +260,7 @@ export function SettingsPage() {
       <Group title="Folders">
         <Saved name="projectsRoot" label="Projects folder" folder hint="New projects are created here. Existing projects stay where they are." />
         <Saved name="exportsDir" label="Export folder" folder hint="Delivery folders are created here." />
-        <Saved name="libraryDir" label="Asset library folder" folder hint="Your own stock music, sound effects, logos and footage. Browse and import it from Assets › Library folder." />
+        <Saved name="libraryDir" label="Asset library folder" folder hint="One library for every project, filed by type (Fonts, Music, Sound effects…). Files you put here in File Explorer show up in Assets." />
         <Switch checked={s.linkLargeMedia} onChange={(linkLargeMedia) => saveSettings({ linkLargeMedia })} label="Hard-link large media instead of copying" hint="Files over 200 MB on the same drive take no extra space, but editing the original also changes the project copy." />
       </Group>
       <Group title="Editors">

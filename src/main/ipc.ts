@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, net, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, net, shell } from 'electron'
 import { z } from 'zod'
 import { FORMATS, type Api, type Channel, type FormatId, type PromptPreset } from '@shared/types'
 import { AgentRunner } from './agents/runner'
@@ -17,6 +17,7 @@ import { invoiceFileName, invoiceHtml } from '@shared/invoice'
 import { sheetCsvUrl, sheetHostAllowed } from '@shared/sheets'
 import { leadSuggestion } from '@shared/outreach'
 import { Assets } from './assets'
+import { AssetLibrary } from './asset-library'
 import { Checkpoints } from './checkpoints'
 import type { Database } from './db'
 import { appRoot, dataDir, dirs, log } from './env'
@@ -37,6 +38,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const checkpoints = new Checkpoints()
   const projects = new Projects(db, settings, checkpoints)
   const assets = new Assets(db, projects, settings)
+  const assetLibrary = new AssetLibrary(db, settings, send)
   let renders: RenderQueue | null = null
   const locks = new Locks((projectId, busy) => {
     send({ type: 'busy', projectId, busy })
@@ -91,7 +93,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
     settings.set({ remindedOn: { ...kept, ...Object.fromEntries(fresh.map((r) => [`${r.kind}:${r.id}`, today])) } })
   }
 
-  return { db, settings, checkpoints, projects, assets, locks, renders, agents, previews, editors, library, studio, business, asker, remind }
+  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, asker, remind }
 }
 export type Services = ReturnType<typeof createServices>
 
@@ -101,7 +103,7 @@ export function createHandlers(
   s: Services, window: () => BrowserWindow | null, themed: (theme: 'dark' | 'light') => void,
   signInWindow: (url: string, title: string, onClosed: () => void) => BrowserWindow
 ) {
-  const { db, projects, assets, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, asker } = s
+  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, asker } = s
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
   const backupInfo = () => {
@@ -157,8 +159,10 @@ export function createHandlers(
     'app.backupNow': () => { s.db.backup(dirs.backups, settings.get().backupKeep, true); return backupInfo() },
     'settings.get': () => settings.get(),
     'settings.set': (patch) => {
+      const before = settings.get().libraryDir
       const next = settings.set(patch)
       if (patch.theme) themed(next.theme)
+      if (next.libraryDir !== before) void assetLibrary.scan().catch((error) => log('error', 'library scan', error))
       return next
     },
     'dialog.folder': async ({ title }) => (await pick(String(title), ['openDirectory']))[0] ?? null,
@@ -377,7 +381,45 @@ export function createHandlers(
       try { return await assets.copyTo(ids, projectId) } finally { release() }
     },
     'assets.rescan': ({ projectId }) => assets.rescan(projectId),
-    'assets.library': () => assets.library(),
+    'library.list': () => assetLibrary.list(),
+    'library.import': async ({ paths, category }) => {
+      const files = paths ?? await pick('Add to the asset library', ['openFile', 'multiSelections'])
+      return files.length ? assetLibrary.import(files, category) : { added: 0, skipped: [], ids: [] }
+    },
+    'library.update': ({ id: lid, ...patch }) => assetLibrary.update(lid, patch),
+    'library.tag': ({ ids, tag, on }) => assetLibrary.tag(ids, tag, z.boolean().parse(on)),
+    'library.remove': async ({ ids }) => {
+      for (const lid of z.array(id).min(1).max(500).parse(ids)) {
+        const item = assetLibrary.get(lid)
+        if (!item.missing) await shell.trashItem(within(assetLibrary.root(), item.relPath))
+        assetLibrary.forget(lid)
+      }
+    },
+    'library.scan': () => assetLibrary.scan(),
+    'library.reveal': async ({ id: lid }) => {
+      if (lid) shell.showItemInFolder(assetLibrary.path(lid))
+      else await shell.openPath(assetLibrary.ensureFolders())
+    },
+    'library.peaks': ({ id: lid }) => assetLibrary.peaks(lid),
+    'library.drag': ({ id: lid }) => {
+      const item = assetLibrary.get(lid)
+      const thumb = join(dirs.cache, `thumb-${item.fingerprint.slice(0, 32)}.jpg`)
+      let icon = existsSync(thumb) ? nativeImage.createFromPath(thumb) : nativeImage.createEmpty()
+      if (!icon.isEmpty()) icon = icon.resize({ width: 96 })
+      else icon = nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 0x80), { width: 32, height: 32 })
+      window()?.webContents.startDrag({ file: assetLibrary.path(lid), icon })
+    },
+    'library.use': async ({ ids, projectId }) => {
+      const files = assetLibrary.paths(ids)
+      const release = locks.acquire(projectId, 'checkpoint')
+      try {
+        const result = await assets.import(projectId, files)
+        const prints = new Set(z.array(id).parse(ids).map((lid) => assetLibrary.get(lid).fingerprint))
+        const relPaths = db.all<{ relPath: string; fingerprint: string }>('SELECT relPath, fingerprint FROM assets WHERE projectId = ?', projectId)
+          .filter((a) => prints.has(a.fingerprint)).map((a) => a.relPath)
+        return { ...result, skipped: result.skipped.filter((s) => !s.endsWith('already in this project')), relPaths }
+      } finally { release() }
+    },
     'collections.list': () => assets.collections(),
     'collections.create': ({ name }) => assets.createCollection(name),
     'collections.add': ({ id: cid, assetIds }) => assets.addToCollection(id.parse(cid), assetIds),

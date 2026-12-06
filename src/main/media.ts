@@ -1,17 +1,10 @@
 import { spawn } from 'node:child_process'
-import { extname } from 'node:path'
+import { basename } from 'node:path'
 import type { AssetKind } from '@shared/types'
+import { fileKind } from '@shared/library'
 import { childEnv, findExecutable, run } from './proc'
 
-const KINDS: Record<string, AssetKind> = {}
-const register = (kind: AssetKind, list: string) => list.split(' ').forEach((e) => (KINDS[`.${e}`] = kind))
-register('video', 'mp4 mov webm mkv avi m4v mxf')
-register('image', 'png jpg jpeg webp gif svg avif tif tiff bmp')
-register('audio', 'wav mp3 m4a aac flac ogg opus')
-register('font', 'ttf otf woff woff2')
-register('document', 'txt md pdf srt vtt json csv docx')
-
-export const kindOf = (path: string): AssetKind => KINDS[extname(path).toLowerCase()] ?? 'other'
+export const kindOf = (path: string): AssetKind => fileKind(basename(path))
 
 export interface Probe {
   duration: number | null

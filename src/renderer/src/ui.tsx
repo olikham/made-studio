@@ -282,7 +282,7 @@ export const Progress = ({ value, label }: { value: number; label: string }) => 
 const PAGE_LINES: Record<string, string> = {
   Projects: 'Every video you are making, from brief to delivery.',
   Styles: 'How your videos should feel, written down and shown by example.',
-  Assets: 'Footage, pictures, sound and fonts across every project.',
+  Assets: 'Fonts, reference videos, images, music and sound effects for every project.',
   Library: 'Templates and saved pieces to start from.',
   Editors: 'The Claude and ChatGPT accounts that do the editing.',
   'Render queue': 'Videos being made into files, and the ones already done.',

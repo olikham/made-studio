@@ -11,6 +11,7 @@ import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea } from '.
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
 import { seek, useWork } from './store'
 import { References } from './references'
+import { droppedPaths, importAndAttach } from '../pages/actions'
 
 type Starter = { label: string; short: string; note: string; role: RoleId; text: string }
 
@@ -155,6 +156,7 @@ function Presets({ draft }: { draft: string }) {
 
 export function AgentPanel({ project }: { project: Project }) {
   const { sessions, busy, draft, attachments, time, range, projectId } = useWork()
+  const [dropping, setDropping] = useState(false)
   const { settings, agents } = useApp()
   const editors = useApp((s) => s.editors) ?? []
   const [choice, setChoice] = useState<string | null>(localStorage.getItem(`editor:${project.id}`))
@@ -286,7 +288,11 @@ export function AgentPanel({ project }: { project: Project }) {
       </div>
 
       <div className="shrink-0 p-2.5 pt-2">
-        <div className="rounded-[12px] border border-[var(--glass-edge)] bg-field shadow-[inset_0_1px_0_var(--glass-top)] transition-[border-color,box-shadow] duration-100 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-ring)]">
+        {/* Files dropped here (from File Explorer or the asset library) are copied into the project and attached. */}
+        <div data-testid="prompt-box" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true) } }}
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false) }}
+          onDrop={(e) => { e.preventDefault(); setDropping(false); void importAndAttach(projectId, droppedPaths(e.dataTransfer.files), useWork.getState().attach) }}
+          className={cx('rounded-[12px] border border-[var(--glass-edge)] bg-field shadow-[inset_0_1px_0_var(--glass-top)] transition-[border-color,box-shadow] duration-100 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-ring)]', dropping && 'border-accent bg-accent-soft')}>
           {(attachments.length > 0 || range || useTime) && (
             <div className="flex flex-wrap gap-1 px-2 pt-2" data-testid="context-chips">
               {range ? <Chip icon={Clock} label={`${timecode(range[0])}–${timecode(range[1])}`} onRemove={() => useWork.setState({ range: null })} />
@@ -309,12 +315,7 @@ export function AgentPanel({ project }: { project: Project }) {
           <div className="flex items-center gap-1 px-1.5 pb-1.5">
             <IconButton label={useTime ? 'Remove timestamp' : 'Reference the current timestamp'} icon={Clock} active={useTime || !!range} disabled={!!range} onClick={() => setUseTime(!useTime)} />
             <IconButton label="Attach project files" icon={Paperclip} onClick={async () => {
-              const files = await api('dialog.files', { title: 'Choose files to import and attach' })
-              if (!files.length) return
-              await attempt(() => api('assets.import', { projectId, paths: files }), 'Import failed')
-              window.dispatchEvent(new CustomEvent('studio:assets'))
-              const all = await api('assets.list', { projectId })
-              for (const a of all.filter((x) => files.includes(x.sourcePath))) useWork.getState().attach({ relPath: a.relPath, url: a.thumbUrl })
+              await importAndAttach(projectId, await api('dialog.files', { title: 'Choose files to import and attach' }), useWork.getState().attach)
             }} />
             <Presets draft={draft} />
             {agent !== 'manual' && <Select label="Role" className="w-fit !h-6 !rounded-full !border-transparent !bg-transparent !px-2 !text-2xs !text-fg-3 !shadow-none hover:!bg-hover" value={role} options={(Object.keys(ROLES) as RoleId[]).map((value) => ({ value, label: ROLES[value].label }))} onChange={(v) => { setRole(v); localStorage.setItem('role', v) }} />}

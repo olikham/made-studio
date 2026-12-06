@@ -23,6 +23,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 const MIME: Record<string, string> = {
   '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
   '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.ogg': 'audio/ogg',
+  '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff': 'font/woff', '.woff2': 'font/woff2', '.opus': 'audio/ogg',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.avif': 'image/avif'
 }
 
@@ -186,6 +187,12 @@ if (!app.requestSingleInstanceLock()) {
       }
     })
     createWindow(services.settings.get().theme)
+    // Copy any per-project assets into the shared library once, then index the library folder.
+    setTimeout(() => {
+      void services.assetLibrary.migrateProjects()
+        .then(() => { services.assetLibrary.ensureFolders(); return services.assetLibrary.scan() })
+        .catch((error) => log('error', 'asset library', error))
+    }, 1_500)
 
     let quitting = false
     app.on('before-quit', (event) => {
@@ -195,6 +202,7 @@ if (!app.requestSingleInstanceLock()) {
       // Reopening during shutdown must start a fresh copy, not exit silently.
       app.releaseSingleInstanceLock()
       services.renders.stopAll()
+      services.assetLibrary.close()
       services.previews.stopAll()
       services.editors.cancelAll()
       void services.agents.stopAll().finally(() => setTimeout(() => app.quit(), 300))

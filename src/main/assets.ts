@@ -3,7 +3,7 @@ import { constants, existsSync, mkdirSync, readdirSync, readFileSync, type Diren
 import { copyFile, link, open, readdir, stat } from 'node:fs/promises'
 import { basename, extname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
-import type { Asset, Collection, LibraryFile } from '@shared/types'
+import type { Asset, Collection } from '@shared/types'
 import type { Database } from './db'
 import { dirs } from './env'
 import { kindOf, probe, thumbnail } from './media'
@@ -32,7 +32,7 @@ export async function fingerprint(path: string, size: number): Promise<string> {
   return hash.digest('hex')
 }
 
-async function expand(paths: string[], depth = 0): Promise<string[]> {
+export async function expand(paths: string[], depth = 0): Promise<string[]> {
   const files: string[] = []
   for (const path of paths) {
     const info = await stat(path).catch(() => null)
@@ -148,25 +148,6 @@ export class Assets {
     }
     if (added) this.projects.writeManifest(this.projects.get(projectId))
     return { added }
-  }
-
-  /** Media in the shared library folder, ready to import into a project. */
-  async library(): Promise<LibraryFile[]> {
-    const root = this.settings.get().libraryDir
-    if (!root || !existsSync(root)) return []
-    const out: LibraryFile[] = []
-    const visit = async (dir: string, depth: number) => {
-      for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [] as Dirent[])) {
-        if (out.length >= 2000 || entry.name.startsWith('.')) continue
-        const path = join(dir, entry.name)
-        if (entry.isDirectory()) { if (depth < 6) await visit(path, depth + 1); continue }
-        const kind = kindOf(path)
-        if (kind === 'other') continue
-        out.push({ path, name: entry.name, kind, size: (await stat(path).catch(() => null))?.size ?? 0, folder: relative(root, dir).split(sep).join('/') })
-      }
-    }
-    await visit(root, 0)
-    return out.sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name))
   }
 
   collections(): Collection[] {

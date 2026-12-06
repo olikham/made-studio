@@ -7,6 +7,7 @@ import { assetMenu, KIND_ICON, useAssets } from '../pages/assets'
 import { droppedPaths, importFootage, importPaths } from '../pages/actions'
 import { seek, useWork } from './store'
 import { ProjectParams } from '../params-ui'
+import { LibraryBrowser } from '../pages/asset-library'
 import { useRecords } from '../pages/business-ui'
 
 function AssetList({ project }: { project: Project }) {
@@ -51,6 +52,23 @@ function AssetList({ project }: { project: Project }) {
             </ContextMenu>
           )
         })}
+      </div>
+    </div>
+  )
+}
+
+/** The project's own files, or the shared library to add from. */
+function AssetsTab({ project }: { project: Project }) {
+  const [source, setSource] = useState<'project' | 'library'>(() => (localStorage.getItem('editor:assets') as 'library' | null) ?? 'project')
+  const choose = (next: 'project' | 'library') => { setSource(next); localStorage.setItem('editor:assets', next) }
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="shrink-0 px-3 pt-2 pb-1">
+        <Segmented label="Asset source" value={source} onChange={choose} options={[{ value: 'project', label: 'This project' }, { value: 'library', label: 'Library' }]} />
+      </div>
+      <div className="min-h-0 flex-1">
+        {source === 'project' ? <AssetList project={project} />
+          : <div className="h-full pt-1"><LibraryBrowser compact projectId={project.id} onAdded={(paths) => paths.forEach((relPath) => useWork.getState().attach({ relPath, url: null }))} /></div>}
       </div>
     </div>
   )
@@ -129,7 +147,7 @@ export function LeftPanel({ project }: { project: Project }) {
         <Segmented plain label="Left panel" value={tab} onChange={setTab} options={[{ value: 'assets', label: 'Assets' }, { value: 'scenes', label: 'Scenes' }, { value: 'brief', label: 'Brief' }, { value: 'params', label: 'Parameters' }]} />
       </div>
       <div className="min-h-0 flex-1">
-        {tab === 'assets' ? <AssetList project={project} /> : tab === 'scenes' ? <Scenes /> : tab === 'params' ? <ProjectParams projectId={project.id} busy={!!busy} /> : <Brief key={project.id} project={project} />}
+        {tab === 'assets' ? <AssetsTab project={project} /> : tab === 'scenes' ? <Scenes /> : tab === 'params' ? <ProjectParams projectId={project.id} busy={!!busy} /> : <Brief key={project.id} project={project} />}
       </div>
     </div>
   )

@@ -16,4 +16,13 @@ export async function importFootage(projectId: string): Promise<void> {
   await importPaths(projectId, await api('dialog.files', { title: 'Import footage, images, audio or fonts' }))
 }
 
+/** Import files into a project and attach them to the editor's next instruction. */
+export async function importAndAttach(projectId: string, paths: string[], attach: (file: { relPath: string; url: string | null }) => void): Promise<void> {
+  if (!paths.length) return
+  await attempt(() => api('assets.import', { projectId, paths }), 'Import failed')
+  window.dispatchEvent(new CustomEvent('studio:assets', { detail: projectId }))
+  const all = await api('assets.list', { projectId })
+  for (const a of all.filter((x) => paths.includes(x.sourcePath))) attach({ relPath: a.relPath, url: a.thumbUrl })
+}
+
 export const droppedPaths = (list: FileList) => [...list].map((f) => window.studio.pathForFile(f)).filter(Boolean)
