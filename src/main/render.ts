@@ -81,9 +81,11 @@ export function qualityChecks(
 }
 
 interface Row { id: string; data: string }
+/** A running job: the render process, and the processes checking its file. */
+interface Handle { child: ChildProcess | null; cancelled: boolean; checks: Set<ChildProcess> }
 
 export class RenderQueue {
-  private active = new Map<string, { child: ChildProcess | null; cancelled: boolean }>()
+  private active = new Map<string, Handle>()
   constructor(
     private db: Database, private projects: Projects, private settings: SettingsStore, private locks: Locks,
     private send: (event: StudioEvent) => void, private notify: (job: RenderJob) => void = () => {}
@@ -141,7 +143,7 @@ export class RenderQueue {
       if (this.active.size >= limit) return
       if (this.active.has(job.id) || this.locks.get(job.projectId)) continue
       const release = this.locks.acquire(job.projectId, 'render')
-      const handle = { child: null as ChildProcess | null, cancelled: false }
+      const handle: Handle = { child: null, cancelled: false, checks: new Set() }
       this.active.set(job.id, handle)
       this.execute(job, handle, limit)
         .catch((error: Error) => {
@@ -157,7 +159,7 @@ export class RenderQueue {
     }
   }
 
-  private async execute(job: RenderJob, handle: { child: ChildProcess | null; cancelled: boolean }, concurrency: number) {
+  private async execute(job: RenderJob, handle: Handle, concurrency: number) {
     const project = this.projects.require(job.projectId)
     mkdirSync(join(project.dir, 'renders'), { recursive: true })
     let current: RenderJob = { ...job, status: 'rendering', stage: 'Starting', progress: 0, error: null, startedAt: new Date().toISOString() }
@@ -188,32 +190,53 @@ export class RenderQueue {
       return this.save({ ...current, status: 'failed', stage: 'Failed', finishedAt, error: reason.slice(0, 1500) || `HyperFrames exited with code ${result.code}. Open the log for details.` })
     }
     this.save((current = { ...current, stage: 'Verifying output', progress: 99 }))
-    const qa = await this.verify(project, job)
+    const qa = await this.verify(project, job, handle)
+    // Cancel pressed while the file was being checked: the run is cancelled, like during the render.
+    if (handle.cancelled) {
+      rmSync(job.output, { force: true })
+      return this.save({ ...current, status: 'cancelled', stage: 'Cancelled', finishedAt: new Date().toISOString() })
+    }
     await thumbnail(job.output, join(dirs.cache, `render-${job.id}.jpg`), 0.5)
     this.save({ ...current, status: 'completed', stage: 'Completed', progress: 100, finishedAt, size: statSync(job.output).size, qa })
   }
 
-  private async verify(project: Project, job: RenderJob): Promise<QaItem[]> {
+  /** The checks run side by side; each process is registered so Cancel stops them all. */
+  private async verify(project: Project, job: RenderJob, handle: Handle): Promise<QaItem[]> {
+    const onSpawn = (child: ChildProcess) => {
+      handle.checks.add(child)
+      child.once('exit', () => handle.checks.delete(child))
+      if (handle.cancelled) killTree(child)
+    }
     const scale = job.settings.resolution === 'double' ? 2 : 1
     const info = await probe(job.output)
-    const line = await timeline(project.dir).catch(() => null)
+    // Measured on this machine: loudness against the platform target, and frames that flash for a single frame.
+    const measured = async (args: string[]) => extractJson(await hf(args, { cwd: project.dir, timeoutMs: 600_000, onSpawn }).then((r) => r.stdout, () => ''))
+    const [line, decode, levels, loudnessJson, cutsJson] = await Promise.all([
+      timeline(project.dir).catch(() => null),
+      run(findExecutable('ffmpeg') ?? 'ffmpeg', ['-v', 'error', '-i', job.output, '-f', 'null', '-'], { timeoutMs: 1800_000, onSpawn }),
+      info.audioCodec ? audioLevels(job.output, onSpawn) : Promise.resolve(null),
+      info.audioCodec ? measured(['audio', job.output, '--only', 'loudness', '--quality', 'local', '--json']) : Promise.resolve(null),
+      measured(['measure', 'cuts', job.output, '--json'])
+    ])
+    if (handle.cancelled) return []
     const hasAudio = !!line?.tracks.some((t) => t.clips.some((c) => c.tag === 'audio'))
-    const decode = await run(findExecutable('ffmpeg') ?? 'ffmpeg', ['-v', 'error', '-i', job.output, '-f', 'null', '-'], { timeoutMs: 1800_000 })
-    const levels = info.audioCodec ? await audioLevels(job.output) : null
     const items = qualityChecks(info, {
       width: project.width * scale, height: project.height * scale, fps: job.settings.fps,
       duration: line?.duration ?? project.duration, hasAudio
     }, levels, decode.stderr)
-    // Measured on this machine: loudness against the platform target, and frames that flash for a single frame.
-    const measured = async (args: string[]) => extractJson(await hf(args, { cwd: project.dir, timeoutMs: 600_000 }).then((r) => r.stdout, () => ''))
-    const loudness = info.audioCodec ? loudnessItems(await measured(['audio', job.output, '--only', 'loudness', '--quality', 'local', '--json'])) : null
-    const flashes = flashItems(await measured(['measure', 'cuts', job.output, '--json']))
+    const loudness = loudnessJson ? loudnessItems(loudnessJson) : null
+    const flashes = flashItems(cutsJson)
     return [...(loudness ? items.filter((i) => i.label !== 'Audio clipping') : items), ...(loudness ?? []), ...(flashes ?? [])]
   }
 
   cancel(id: string): void {
     const handle = this.active.get(id)
-    if (handle) { handle.cancelled = true; if (handle.child) killTree(handle.child); return }
+    if (handle) {
+      handle.cancelled = true
+      if (handle.child) killTree(handle.child)
+      for (const child of handle.checks) killTree(child)
+      return
+    }
     const job = this.get(id)
     if (job.status === 'queued') this.save({ ...job, status: 'cancelled', stage: 'Cancelled' })
   }

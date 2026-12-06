@@ -17,7 +17,7 @@ import { log } from '../env'
 import { reviewSnapshot, timeline, validate } from '../hyperframes'
 import { decideRound, finalStatus, isCompositionEdit, isImage, reviewedByEditor, reviewPrompt } from '@shared/review'
 import type { Locks } from '../locks'
-import { within } from '../paths'
+import { insideOnly, within } from '../paths'
 import { childEnv, killTree, run } from '../proc'
 import type { Projects } from '../projects'
 import type { SettingsStore } from '../settings'
@@ -291,7 +291,8 @@ export class AgentRunner {
       emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, sent, ...(shot.error ? { error: shot.error } : {}) })
       if (sent) {
         emit({ t: 'status', text: `Sending a review round to ${editor.name}` })
-        const round = await invoke(reviewPrompt(shot.images, agent), first.nativeId, shot.images.map((a) => within(dir, a)))
+        // Without the editor's conversation id the round starts a new conversation: tell it what was asked.
+        const round = await invoke(reviewPrompt(shot.images, agent, first.nativeId ? undefined : req.text), first.nativeId, insideOnly(dir, shot.images))
         if (round.outcome !== 'completed') status = round.outcome
         await saveAfter(after, `${editor.name} review round${round.outcome === 'completed' ? '' : ` (${round.outcome})`}: ${req.text}`)
         if (round.outcome === 'completed') {

@@ -31,6 +31,15 @@ addEvent({ t: 'user', text: 'Make the headline larger', time: null, range: null,
 addEvent({ t: 'files', files: [{ path: 'index.html', change: 'modified' }], before: 'a', after: 'b' })
 addEvent({ t: 'review', round: 1, images, reviewedByEditor: false })
 addEvent({ t: 'end', status: 'completed', durationMs: 61_000 })
+// An older run whose frames were cleared to save space.
+const oldId = randomUUID()
+db.prepare('INSERT INTO sessions(id,projectId,agent,model,effort,role,prompt,status,startedAt,durationMs) VALUES(?,?,?,?,?,?,?,?,?,?)')
+  .run(oldId, project.id, 'codex', '', '', 'editor', 'Tighten the opening', 'completed', new Date(Date.now() - 3600_000).toISOString(), 30_000)
+for (const data of [
+  { t: 'user', text: 'Tighten the opening', time: null, range: null, attachments: [], role: 'editor' },
+  { t: 'review', round: 1, images: [`.studio/review/${oldId}/1/review-beats.jpg`], reviewedByEditor: false, sent: false },
+  { t: 'end', status: 'completed', durationMs: 30_000 }
+]) db.prepare('INSERT INTO events(sessionId, data) VALUES(?, ?)').run(oldId, JSON.stringify(data))
 db.close()
 
 // Seed: a six-second click track at 120 bpm as the project's music.
@@ -58,7 +67,7 @@ try {
 
   await check('review sheets show under the report, with send back to fix', async () => {
     await nav('Editor')
-    const sheets = page.getByTestId('review-sheets')
+    const sheets = page.getByTestId('review-sheets').last()
     await sheets.waitFor({ timeout: 60_000 })
     const thumbs = page.getByTestId('review-sheet')
     assert(await thumbs.count() === 3, `expected 3 sheets, got ${await thumbs.count()}`)
@@ -69,6 +78,11 @@ try {
     await page.getByRole('dialog').getByRole('img').waitFor({ timeout: 5000 })
     await s.shot('q-01-review-sheets')
     await page.keyboard.press('Escape')
+  })
+
+  await check('an older run whose frames were cleared says so instead of showing broken images', async () => {
+    await page.getByText('frames cleared to save space').waitFor({ timeout: 15_000 })
+    assert(await page.getByTestId('review-sheet').count() === 3, 'cleared frames still shown')
   })
 
   await check('the music beats show along the ruler, downbeats stronger', async () => {
@@ -145,7 +159,9 @@ try {
     await s.shot('q-04-live-review')
   })
 
-  assert(!s.errors.length, `console errors: ${s.errors.join(' | ')}`)
+  // The cleared frame of the older run is a 404 by design.
+  const errors = s.errors.filter((e) => !/status of 404/.test(e))
+  assert(!errors.length, `console errors: ${errors.join(' | ')}`)
 } catch (error) {
   results.push({ name: 'run', ok: false, error: error.message })
   console.log(`FAIL run: ${error.message}`)

@@ -29,11 +29,19 @@ export function decideRound(o: { agent: 'claude' | 'codex'; reviewed: boolean; e
   return o.enabled && !o.cancelled && !o.requested && o.images.length > 0 && (o.agent === 'codex' || !o.reviewed)
 }
 
-export function reviewPrompt(images: string[], agent: 'claude' | 'codex'): string {
+/** `request` is given when the round starts a new conversation, which has not seen what was asked. */
+export function reviewPrompt(images: string[], agent: 'claude' | 'codex', request?: string): string {
   const head = 'Made Studio took the review frames of your edit. Open each image below and study it against the quality bar in CLAUDE.md / AGENTS.md, PROJECT_CONTEXT.md and studio/DIRECTION.md: hook, hierarchy, readability and hold time, safe areas, clipping and overlap, contrast, motion, the ending. Fix what fails with the smallest change that fully solves it. If nothing fails, change nothing and say so. Start your reply with one line per image saying what it shows and what, if anything, fails; then say what you changed.'
+  const asked = request?.trim() ? `\n\nYour edit answered this request:\n${request.trim().split('\n').map((l) => `> ${l}`).join('\n')}` : ''
   return agent === 'codex'
-    ? `${head.replace('Open each image below', 'Look at each image')}\nThe review images are attached.`
-    : `${head}\nReview images (project-relative):\n${images.map((p) => `  - ${p}`).join('\n')}`
+    ? `${head.replace('Open each image below', 'Look at each image')}${asked}\nThe review images are attached.`
+    : `${head}${asked}\nReview images (project-relative):\n${images.map((p) => `  - ${p}`).join('\n')}`
+}
+
+/** A project file as a URL the app's own media protocol serves; an absolute path is used as it is. */
+export function projectFileUrl(dir: string, path: string): string {
+  const absolute = /^([a-zA-Z]:[\\/]|[\\/])/.test(path)
+  return `msmedia://file/?p=${encodeURIComponent(absolute ? path : `${dir.replace(/[\\/]+$/, '')}/${path}`)}`
 }
 
 /** A run stopped at any point, the review frames included, ends cancelled. */

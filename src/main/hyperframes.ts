@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -131,8 +131,25 @@ export async function snapshot(dir: string, time: number): Promise<string> {
   return relative(dir, join(out, frame)).replaceAll('\\', '/')
 }
 
+/** Review frames kept on disk: those of the newest editor runs. Older runs show that their frames were cleared. */
+export const REVIEWS_KEPT = 30
+
+/** Delete the review folders of all but the `keep` newest runs, never the one in progress. */
+export function pruneReviews(dir: string, keep: number, current: string): void {
+  const root = join(dir, '.studio', 'review')
+  let folders: { name: string; time: number }[]
+  try {
+    folders = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== current)
+      .map((d) => ({ name: d.name, time: statSync(join(root, d.name)).mtimeMs }))
+  } catch { return }
+  for (const old of folders.sort((a, b) => b.time - a.time).slice(keep)) {
+    try { rmSync(join(root, old.name), { recursive: true, force: true }) } catch (error) { log('error', 'prune review frames', error) }
+  }
+}
+
 /** The review set (`snapshot --review`) for one round of an edit, as project-relative contact sheets. */
 export async function reviewSnapshot(dir: string, sessionId: string, round: number): Promise<{ images: string[]; error: string | null }> {
+  if (round === 1) pruneReviews(dir, REVIEWS_KEPT, sessionId)
   const out = join(dir, '.studio', 'review', sessionId, String(round))
   mkdirSync(out, { recursive: true })
   const result = await hf(['snapshot', dir, '--review', '--json', '--output', out], { timeoutMs: 300_000 })

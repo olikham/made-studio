@@ -12,9 +12,17 @@ export function isInside(root: string, target: string): boolean {
 
 /** Resolve a project-relative path, refusing anything that escapes the project. */
 export function within(root: string, rel: string): string {
+  if (rel.includes('\0')) throw new Error('That path is not valid.')
   const target = resolve(root, rel)
   if (!isInside(root, target)) throw new Error('That path is outside the project folder.')
   return target
+}
+
+/** The paths that resolve inside `root`, resolved; anything else (outside, malformed) is dropped, never thrown. */
+export function insideOnly(root: string, paths: string[]): string[] {
+  return paths.flatMap((p) => {
+    try { return [within(root, p)] } catch { return [] }
+  })
 }
 
 export function slugify(name: string): string {

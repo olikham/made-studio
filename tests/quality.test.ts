@@ -267,3 +267,71 @@ describe('final review fixes', async () => {
     expect(existsSync(join(dir, '.studio', 'beats.json'))).toBe(false)
   }, 120_000)
 })
+
+describe('deferred fixes', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { cpSync, mkdtempSync, mkdirSync, utimesSync, existsSync, writeFileSync: write, readFileSync: read } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true } catch { return false } })()
+
+  it.skipIf(!hasFfmpeg)('moves the beats when the music is trimmed differently, without measuring the file again', async () => {
+    const { beatMap, cachedBeatMap } = await import('../src/main/beats')
+    const { timeline } = await import('../src/main/hyperframes')
+    const dir = join(mkdtempSync(join(tmpdir(), 'msbeat-')), 'p')
+    cpSync('examples/made-by-ollie-ident', dir, { recursive: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=0.05,apad=pad_dur=0.45', '-t', '0.5', join(dir, 'click.wav')])
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-stream_loop', '15', '-i', join(dir, 'click.wav'), '-t', '8', join(dir, 'assets', 'beat.wav')])
+    const html = join(dir, 'index.html')
+    const original = read(html, 'utf8')
+    const place = (mediaStart: string) => write(html, original.replace('data-fps="30">', `data-fps="30">\n<audio id="music" src="assets/beat.wav" data-start="1" data-duration="5" data-media-start="${mediaStart}" data-track-index="2"></audio>`))
+    place('0.5')
+    expect((await beatMap(dir, await timeline(dir)))!.beats[0]).toBeCloseTo(1.005, 2)
+    const fileKey = JSON.parse(read(join(dir, '.studio', 'beats.json'), 'utf8')).fileKey
+    place('0.75')
+    utimesSync(html, new Date(), new Date(Date.now() + 5000))
+    const line = await timeline(dir)
+    expect(cachedBeatMap(dir, line)).toBeNull() // the trim changed: the old map no longer applies
+    const moved = (await beatMap(dir, line))!
+    expect(moved.beats[0]).toBeCloseTo(1.255, 2) // file 1.005 lands at 1 + (1.005 - 0.75)
+    expect(JSON.parse(read(join(dir, '.studio', 'beats.json'), 'utf8')).fileKey).toBe(fileKey)
+    expect(cachedBeatMap(dir, line)!.beats[0]).toBeCloseTo(1.255, 2)
+  }, 180_000)
+
+  it('gives a fresh conversation the request when the editor’s conversation cannot be continued', async () => {
+    const { reviewPrompt } = await import('../src/shared/review')
+    const fresh = reviewPrompt(['a.jpg'], 'claude', 'Make the title bigger')
+    expect(fresh).toContain('Your edit answered this request:\n> Make the title bigger')
+    expect(reviewPrompt(['a.jpg'], 'claude')).not.toContain('Your edit answered')
+  })
+
+  it('keeps only image paths inside the project, without throwing', async () => {
+    const { insideOnly } = await import('../src/main/paths')
+    const root = mkdtempSync(join(tmpdir(), 'msin-'))
+    const kept = insideOnly(root, ['.studio/review/x/1/a.jpg', join(root, 'b.jpg'), 'C:/Windows/c.jpg', '../d.jpg', 'bad\0name.jpg'])
+    expect(kept).toEqual([join(root, '.studio', 'review', 'x', '1', 'a.jpg'), join(root, 'b.jpg')])
+  })
+
+  it('builds a project file URL whatever the folder ends with, and keeps absolute paths as they are', async () => {
+    const { projectFileUrl } = await import('../src/shared/review')
+    const decode = (url: string) => decodeURIComponent(url.split('?p=')[1])
+    expect(decode(projectFileUrl('E:\\Proj\\', '.studio/a.jpg'))).toBe('E:\\Proj/.studio/a.jpg')
+    expect(decode(projectFileUrl('E:/Proj/', '.studio/a.jpg'))).toBe('E:/Proj/.studio/a.jpg')
+    expect(decode(projectFileUrl('E:\\Proj', 'E:\\Other\\b.jpg'))).toBe('E:\\Other\\b.jpg')
+    expect(projectFileUrl('E:\\Proj', 'a.jpg').startsWith('msmedia://file/?p=')).toBe(true)
+  })
+
+  it('keeps the review frames of the newest editor runs only', async () => {
+    const { pruneReviews } = await import('../src/main/hyperframes')
+    const dir = mkdtempSync(join(tmpdir(), 'msrev-'))
+    const base = Date.now() - 100_000
+    for (let i = 0; i < 5; i++) {
+      const folder = join(dir, '.studio', 'review', `s${i}`)
+      mkdirSync(join(folder, '1'), { recursive: true })
+      write(join(folder, '1', 'a.jpg'), 'x')
+      utimesSync(folder, new Date(base + i * 1000), new Date(base + i * 1000))
+    }
+    pruneReviews(dir, 2, 's0')
+    expect(['s0', 's1', 's2', 's3', 's4'].map((s) => existsSync(join(dir, '.studio', 'review', s)))).toEqual([true, false, false, true, true])
+    expect(() => pruneReviews(join(dir, 'missing'), 2, 'x')).not.toThrow()
+  })
+})

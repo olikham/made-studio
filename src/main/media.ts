@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { basename } from 'node:path'
 import type { AssetKind } from '@shared/types'
 import { fileKind } from '@shared/library'
-import { childEnv, findExecutable, run } from './proc'
+import { childEnv, findExecutable, run, type RunOptions } from './proc'
 
 export const kindOf = (path: string): AssetKind => fileKind(basename(path))
 
@@ -78,10 +78,10 @@ export function waveform(path: string, buckets = 600): Promise<number[]> {
   })
 }
 
-export async function audioLevels(path: string): Promise<{ max: number; mean: number; silences: [number, number][] } | null> {
+export async function audioLevels(path: string, onSpawn?: RunOptions['onSpawn']): Promise<{ max: number; mean: number; silences: [number, number][] } | null> {
   const ffmpeg = findExecutable('ffmpeg')
   if (!ffmpeg) return null
-  const result = await run(ffmpeg, ['-hide_banner', '-nostats', '-i', path, '-vn', '-af', 'volumedetect,silencedetect=noise=-50dB:d=1.5', '-f', 'null', '-'], { timeoutMs: 300_000 })
+  const result = await run(ffmpeg, ['-hide_banner', '-nostats', '-i', path, '-vn', '-af', 'volumedetect,silencedetect=noise=-50dB:d=1.5', '-f', 'null', '-'], { timeoutMs: 300_000, onSpawn })
   const max = Number(/max_volume: (-?[\d.]+) dB/.exec(result.stderr)?.[1])
   const mean = Number(/mean_volume: (-?[\d.]+) dB/.exec(result.stderr)?.[1])
   if (!Number.isFinite(max)) return null

@@ -46,7 +46,15 @@ Measured by Made Studio from the music track. Cut, land words and start moves on
 `
 }
 
-/** Changes whenever the music file or the clip's place in the film changes. */
-export function beatKey(clip: TimelineClip, stat: { size: number; mtimeMs: number }): string {
-  return `${clip.src}|${stat.size}|${stat.mtimeMs}|${clip.start}|${clip.end}`
+/** Changes whenever the music file changes: its beats in file time stay valid until then. */
+export function fileKey(src: string, stat: { size: number; mtimeMs: number }): string {
+  return `${src}|${stat.size}|${stat.mtimeMs}`
+}
+
+/**
+ * Changes whenever the music file or the clip's place in the film changes. Trim and speed live in the
+ * composition file's markup, so that file's own change time is part of the key.
+ */
+export function beatKey(clip: TimelineClip, stat: { size: number; mtimeMs: number }, compositionMtimeMs = 0): string {
+  return `${fileKey(clip.src ?? '', stat)}|${clip.start}|${clip.end}|${compositionMtimeMs}`
 }

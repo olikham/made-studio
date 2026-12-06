@@ -11,7 +11,7 @@ import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea } from '.
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
 import { seek, useWork } from './store'
 import { References } from './references'
-import { reviewLabel, reviewPrompt } from '@shared/review'
+import { projectFileUrl, reviewLabel, reviewPrompt } from '@shared/review'
 import { droppedPaths, importAndAttach } from '../pages/actions'
 
 type Starter = { label: string; short: string; note: string; role: RoleId; text: string }
@@ -61,31 +61,30 @@ function Tool({ e }: { e: Extract<AgentEvent, { t: 'tool' }> }) {
   )
 }
 
-/** A project file as a URL the app's own media protocol serves. */
-const projectFile = (dir: string, rel: string) => `msmedia://file/?p=${encodeURIComponent(`${dir.replace(/[\/]+$/, '')}/${rel}`)}`
-
 function Review({ e, dir, canFix, onFix }: { e: Extract<AgentEvent, { t: 'review' }>; dir: string; canFix: boolean; onFix: () => void }) {
   const busy = useWork((w) => w.busy)
   const [open, setOpen] = useState<string | null>(null)
+  // Frames of older runs are cleared to save space; the conversation says so instead of showing broken images.
+  const [cleared, setCleared] = useState(false)
   return (
     <div className="flex flex-col gap-1.5 rounded-sm border border-line p-2" data-testid="review-sheets">
       <div className="flex min-h-6 items-center gap-2 text-xs">
         {e.error ? <CircleAlert size={13} className="shrink-0 text-warn" /> : <Eye size={13} className="shrink-0 text-fg-3" />}
-        <span className="min-w-0 flex-1 text-fg-2">{reviewLabel(e)}</span>
-        {canFix && <Button size="sm" icon={Wrench} disabled={!!busy} onClick={onFix} data-testid="review-fix">Send back to fix</Button>}
+        <span className="min-w-0 flex-1 text-fg-2">{reviewLabel(e)}{cleared && <span className="text-fg-3"> · frames cleared to save space</span>}</span>
+        {canFix && !cleared && <Button size="sm" icon={Wrench} disabled={!!busy} onClick={onFix} data-testid="review-fix">Send back to fix</Button>}
       </div>
-      {e.images.length > 0 && (
+      {e.images.length > 0 && !cleared && (
         <div className="flex gap-1.5 overflow-x-auto">
           {e.images.map((rel) => (
             <button key={rel} type="button" data-testid="review-sheet" title={rel.split('/').pop()} onClick={() => setOpen(rel)}
               className="shrink-0 overflow-hidden rounded-[4px] border border-line outline-none hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent">
-              <img src={projectFile(dir, rel)} alt={rel.split('/').pop()} className="h-16 w-auto object-cover" draggable={false} />
+              <img src={projectFileUrl(dir, rel)} alt={rel.split('/').pop()} onError={() => setCleared(true)} className="h-16 w-auto object-cover" draggable={false} />
             </button>
           ))}
         </div>
       )}
       <Dialog open={open !== null} onClose={() => setOpen(null)} width={1100} title={open?.split('/').pop() ?? ''} description="Frames Made Studio took after the edit">
-        {open && <img src={projectFile(dir, open)} alt={open.split('/').pop()} className="max-h-[70vh] w-full object-contain" />}
+        {open && <img src={projectFileUrl(dir, open)} alt={open.split('/').pop()} className="max-h-[70vh] w-full object-contain" />}
       </Dialog>
     </div>
   )

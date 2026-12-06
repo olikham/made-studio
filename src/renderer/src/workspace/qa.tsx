@@ -55,8 +55,8 @@ export function QaPanel({ project }: { project: Project }) {
           {qa.render && qa.render.items.length > 0 && (
             <li className="border-b border-line py-1 pl-5.5" data-testid="render-findings">
               <ul className="flex flex-col gap-0.5">
-                {qa.render.items.map((item) => (
-                  <li key={item.label} className="flex items-baseline gap-1.5 text-2xs">
+                {qa.render.items.map((item, n) => (
+                  <li key={`${n}-${item.label}`} className="flex items-baseline gap-1.5 text-2xs">
                     <span aria-label={item.status === 'pass' ? 'passed' : item.status === 'warn' ? 'warning' : 'failed'} className={cx('size-1.5 shrink-0 translate-y-[-1px] rounded-full', item.status === 'pass' ? 'bg-ok' : item.status === 'warn' ? 'bg-warn' : 'bg-bad')} />
                     <span className="shrink-0 text-fg-2">{item.label}</span>
                     <span className="min-w-0 truncate text-fg-3" title={item.detail}>{item.detail}</span>
