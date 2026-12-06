@@ -133,9 +133,10 @@ try {
     await s.shot('p2-04-who-edits')
     const system = (await call('editors.list')).find((e) => !e.managed && e.provider === 'claude')
     if (system) {
-      await page.locator(`[data-editor-choice="${system.name}"]`).click()
+      await page.getByTestId('editor-picker').click()
+      await page.locator(`[data-editor="${system.name}"]`).click()
       const after = await page.getByTestId('editor-picker').textContent()
-      assert(after.includes(system.name), 'choosing in the list should switch the editor')
+      assert(after.includes(system.name), 'choosing in the picker should switch the editor')
     }
   })
 

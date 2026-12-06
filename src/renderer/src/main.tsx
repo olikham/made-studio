@@ -122,7 +122,7 @@ function App() {
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
-        <main style={{ animationDelay: `${Math.max(0, 1250 - performance.now())}ms` }} className={cx('app-in min-w-0 flex-1 overflow-hidden', page === 'workspace' && 'glass mr-2 mb-2 rounded-[18px] !bg-panel/95')}>
+        <main style={{ animationDelay: `${Math.max(0, 1250 - performance.now())}ms` }} className={cx('app-in min-w-0 flex-1 overflow-hidden', page === 'workspace' && 'mr-2 mb-2')}>
             <Boundary page={page}>
               <Suspense fallback={<Spinner label="Opening" />}>
               <div key={page} className="h-full">

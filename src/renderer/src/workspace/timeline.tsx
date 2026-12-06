@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AudioLines, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Pause, Play, Repeat, SkipBack, History, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AudioLines, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, CircleHelp, Lock, Pause, Play, Repeat, SkipBack, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Project, TimelineClip } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { dragResult, timingChange } from '@shared/timeline-edit'
@@ -29,9 +29,8 @@ function Wave({ clip }: { clip: TimelineClip }) {
 
 type Edge = { start: number; end: number }
 
-function Tracks({ fps }: { fps: number }) {
+function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
   const { timeline, timelineError, markers, range, duration, projectId, busy } = useWork()
-  const [zoom, setZoom] = useState(1)
   // A clip being dragged or nudged shows where it will land until the new timeline arrives.
   const [moving, setMoving] = useState<({ id: string } & Edge) | null>(null)
   const dragged = useRef(false)
@@ -157,12 +156,17 @@ function Tracks({ fps }: { fps: number }) {
     <div className="flex h-full min-h-0 flex-col">
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto" data-testid="timeline">
         <div className="relative" style={{ width: LABEL_WIDTH + lane + 12 }}>
-          <div className="sticky top-0 z-20 flex h-6 border-b border-line bg-panel">
-            <div className="sticky left-0 z-10 shrink-0 border-r border-line bg-panel" style={{ width: LABEL_WIDTH }} />
+          <div className="sticky top-0 z-20 flex h-7 border-b border-line bg-panel">
+            {/* The corner holds the how-to, instead of a line of small print under every edit. */}
+            <div className="sticky left-0 z-10 flex shrink-0 items-center bg-panel px-2.5" style={{ width: LABEL_WIDTH }}>
+              <Tip label={busy ? 'Timing is locked while the project is busy.' : 'Drag a clip to move it, drag its right edge to trim. Alt+←/→ nudges a frame; hold Alt while dragging to skip snapping. Shift-drag the ruler to select a range.'} side="top">
+                <button type="button" aria-label="How to edit timing" className="flex items-center gap-1 text-2xs text-fg-4 hover:text-fg-2">{busy ? <Lock size={12} /> : <CircleHelp size={12} />}{busy ? 'Locked' : 'Tips'}</button>
+              </Tip>
+            </div>
             <div className="relative h-full cursor-ew-resize" style={{ width: lane }} onPointerDown={scrub}
               role="slider" tabIndex={0} aria-label="Playhead" aria-valuemin={0} aria-valuemax={total} aria-valuenow={useWork.getState().time}>
               {ticks.map((t) => (
-                <span key={t} className="tnum pointer-events-none absolute top-0 h-full border-l border-line-strong pl-1 font-mono text-[10px] text-fg-3" style={{ left: x(t) }}>
+                <span key={t} className="tnum pointer-events-none absolute bottom-0 h-full border-l border-line pt-1 pl-1 font-mono text-[10px] text-fg-4" style={{ left: x(t) }}>
                   {interval < 1 ? t.toFixed(2) : timecode(t, false)}
                 </span>
               ))}
@@ -183,11 +187,13 @@ function Tracks({ fps }: { fps: number }) {
               const row = rows.find((r) => r[r.length - 1].end <= clip.start + 0.001)
               if (row) row.push(clip); else rows.push([clip])
             }
-            const tall = track.kind === 'audio' || track.kind === 'video' ? 34 : 24
+            const tall = track.kind === 'audio' || track.kind === 'video' ? 40 : 30
             return (
-              <div key={`${track.kind}${index}`} className="flex border-b border-line">
-                <div className="sticky left-0 z-10 flex shrink-0 items-start border-r border-line bg-panel px-2 pt-1 text-2xs text-fg-3 capitalize" style={{ width: LABEL_WIDTH }}>{track.kind}</div>
-                <div className="py-0.5" style={{ width: lane }}>
+              <div key={`${track.kind}${index}`} className="flex">
+                <div className="sticky left-0 z-10 flex shrink-0 items-start gap-2 bg-panel px-2.5 pt-2.5 text-xs text-fg-2 capitalize" style={{ width: LABEL_WIDTH }}>
+                  <span aria-hidden className="mt-1 size-2 shrink-0 rounded-full" style={{ background: COLOR[track.kind] ?? 'var(--track-other)' }} />{track.kind}
+                </div>
+                <div className="py-1" style={{ width: lane }}>
                   {rows.map((row, r) => (
                     <div key={r} className="relative my-px" style={{ height: tall }}>
                       {row.map((clip) => {
@@ -199,10 +205,10 @@ function Tracks({ fps }: { fps: number }) {
                             onClick={() => pick(clip)} onPointerDown={(e) => grab(e, clip)} onKeyDown={(e) => nudgeKey(e, clip)}
                             onDoubleClick={() => useWork.setState({ range: [clip.start, Math.min(clip.end, total)] })}
                             title={`${clip.label} · ${timecode(clip.start)} – ${timecode(clip.end)} · ${clip.file}${clip.editable ? ' · drag to move, drag the right edge to trim, Alt+←/→ to nudge' : ' · timing is set in code; ask the editor to change it'}${clip.warnings.length ? ` · ${clip.warnings.join(' ')}` : ''}`}
-                            className={cx('group absolute top-0 h-full touch-none overflow-hidden rounded-[3px] border px-1.5 text-left text-2xs text-fg',
+                            className={cx('group absolute top-0 h-full touch-none overflow-hidden rounded-[7px] border px-2 text-left text-xs font-medium text-fg shadow-[inset_0_1px_0_oklch(1_0_0/14%)] transition-[border-color,box-shadow] duration-100',
                               clip.editable && !busy && 'cursor-grab active:cursor-grabbing',
-                              live ? 'z-10 border-accent shadow-(--shadow)' : selected === clip.id ? 'border-accent' : 'border-transparent hover:border-line-strong')}
-                            style={{ left: x(start), width: Math.max(3, x(Math.min(end, total) - start) - 1), background: `color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 62%, var(--panel))` }}>
+                              live ? 'z-10 border-accent shadow-(--shadow)' : selected === clip.id ? 'border-accent shadow-[0_0_0_1px_var(--accent),inset_0_1px_0_oklch(1_0_0/14%)]' : 'border-[oklch(1_0_0/8%)] hover:border-[oklch(1_0_0/25%)]')}
+                            style={{ left: x(start), width: Math.max(3, x(Math.min(end, total) - start) - 2), background: `linear-gradient(180deg, color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 78%, var(--panel)), color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 58%, var(--panel)))` }}>
                             {clip.tag === 'audio' && <Wave clip={clip} />}
                             <span className="relative block truncate" style={{ lineHeight: `${tall - 2}px` }}>
                               {live ? <span className="tnum font-mono">{timecode(start)} · {(end - start).toFixed(2)}s</span> : clip.label}
@@ -223,14 +229,9 @@ function Tracks({ fps }: { fps: number }) {
             {range && <div data-testid="range" className="absolute top-0 bottom-0 border-x border-accent bg-accent-soft" style={{ left: x(range[0]), width: x(range[1] - range[0]) }} />}
           </div>
           <div className="pointer-events-none absolute top-0 bottom-0 z-[15] w-0" style={{ left: LABEL_WIDTH }}>
-            <div ref={head} data-testid="playhead" className="relative h-full w-px bg-accent"><span className="absolute -top-px -left-1 size-0 border-x-[4.5px] border-t-[7px] border-x-transparent border-t-accent" /></div>
+            <div ref={head} data-testid="playhead" className="relative h-full w-0.5 -translate-x-px bg-accent shadow-[0_0_10px_var(--accent)]"><span className="absolute top-0.5 -left-[5px] size-3 rounded-full bg-accent shadow-[0_0_0_2px_var(--panel)]" /></div>
           </div>
         </div>
-      </div>
-      <div className="flex h-7 shrink-0 items-center gap-2 border-t border-line px-3 text-2xs text-fg-3">
-        <span className="flex-1 truncate">{busy ? 'Timing is locked while the project is busy.' : 'Drag a clip to move it, drag its right edge to trim; Alt+←/→ nudges a frame. Hold Alt while dragging to skip snapping. Shift-drag the ruler to select a range.'}</span>
-        <IconButton label="Zoom out" icon={ZoomOut} disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.6))} />
-        <IconButton label="Zoom in" icon={ZoomIn} disabled={zoom >= 40} onClick={() => setZoom(Math.min(40, zoom * 1.6))} />
       </div>
     </div>
   )
@@ -274,31 +275,37 @@ export function Dock({ project }: { project: Project }) {
   const sc = useShortcuts()
   const { time, duration, playing, ready, rate, loop, range } = useWork()
   const [tab, setTab] = useState<DockTab>((localStorage.getItem('dock-tab') as DockTab) || 'timeline')
+  const [zoom, setZoom] = useState(1)
   useEffect(() => { const on = (e: Event) => setTab((e as CustomEvent<DockTab>).detail); window.addEventListener('studio:dock', on); return () => window.removeEventListener('studio:dock', on) }, [])
   useEffect(() => localStorage.setItem('dock-tab', tab), [tab])
   return (
-    <div className="flex h-full min-h-0 flex-col bg-panel">
-      <div className="@container flex h-10 shrink-0 items-center gap-2 border-b border-line px-2">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="@container flex h-12 shrink-0 items-center gap-2 border-b border-line px-2.5">
         <Segmented label="Bottom panel" value={tab} onChange={setTab} options={[{ value: 'timeline', label: 'Timeline' }, { value: 'storyboard', label: 'Storyboard' }, { value: 'qa', label: 'QA' }, { value: 'history', label: 'Revisions' }]} />
-        <div className="flex flex-1 items-center justify-center gap-1">
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-1">
           <IconButton label="Go to start" keys={keyLabel(sc.start)} icon={SkipBack} disabled={!ready} onClick={() => seek(0)} />
           <IconButton label="Previous frame" keys={keyLabel(sc.prevFrame)} icon={ChevronLeft} disabled={!ready} onClick={() => step(-1)} />
           <Tip label={playing ? 'Pause' : 'Play'} keys={keyLabel(sc.playPause)}>
-            <button type="button" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={toggle} className="inline-flex h-7 w-9 items-center justify-center rounded-sm bg-raised text-fg transition-transform duration-100 hover:bg-hover active:scale-[0.95] disabled:opacity-40">
-              {playing ? <Pause size={15} className="fill-current" /> : <Play size={15} className="fill-current" />}
+            <button type="button" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={toggle} className="mx-1 inline-flex size-9 items-center justify-center rounded-full bg-accent text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/25%),0_4px_16px_-4px_var(--accent)] transition-[transform,filter] duration-100 hover:brightness-110 active:scale-[0.94] disabled:opacity-40">
+              {playing ? <Pause size={15} className="fill-current" /> : <Play size={15} className="translate-x-px fill-current" />}
             </button>
           </Tip>
           <IconButton label="Next frame" keys={keyLabel(sc.nextFrame)} icon={ChevronRight} disabled={!ready} onClick={() => step(1)} />
           <IconButton label="Loop" icon={Repeat} active={loop} onClick={() => useWork.setState({ loop: !loop })} />
-          <span data-testid="timecode" className="tnum ml-2 font-mono text-xs whitespace-nowrap"><span className="text-fg">{timecode(time)}</span><span className="hidden text-fg-4 @2xl:inline"> / {timecode(duration)}</span></span>
-          <span className="tnum ml-1 hidden w-20 font-mono text-2xs whitespace-nowrap text-fg-4 @4xl:inline">frame {Math.round(time * project.fps)}</span>
+          <span data-testid="timecode" className="tnum ml-2 font-mono text-[13px] whitespace-nowrap"><span className="text-fg">{timecode(time)}</span><span className="hidden text-fg-4 @3xl:inline"> / {timecode(duration)}</span></span>
         </div>
+        <div className="flex shrink-0 items-center justify-end gap-1">
         {range && <span className="tnum flex items-center gap-1 rounded-sm bg-accent-soft py-0.5 pr-0.5 pl-2 font-mono text-2xs text-accent">{timecode(range[0])}–{timecode(range[1])}<IconButton label="Clear selection" keys="X" icon={X} className="size-5" onClick={() => useWork.setState({ range: null })} /></span>}
-        <Select label="Playback speed" className="w-18" value={String(rate)} onChange={(v) => setRate(Number(v))} options={[0.25, 0.5, 1, 1.5, 2].map((r) => ({ value: String(r), label: `${r}×` }))} />
+        <Select label="Playback speed" className="w-16 !h-6.5 !text-xs" value={String(rate)} onChange={(v) => setRate(Number(v))} options={[0.25, 0.5, 1, 1.5, 2].map((r) => ({ value: String(r), label: `${r}×` }))} />
         <IconButton label="Add marker" keys={keyLabel(sc.marker)} icon={BookmarkPlus} disabled={!ready} onClick={() => void addMarker()} />
-        <IconButton label="Revision history" icon={History} active={tab === 'history'} onClick={() => setTab(tab === 'history' ? 'timeline' : 'history')} />
+        {tab === 'timeline' && <>
+          <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
+          <IconButton label="Zoom out" icon={ZoomOut} disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.6))} />
+          <IconButton label="Zoom in" icon={ZoomIn} disabled={zoom >= 40} onClick={() => setZoom(Math.min(40, zoom * 1.6))} />
+        </>}
+        </div>
       </div>
-      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks fps={project.fps} /> : tab === 'storyboard' ? <Storyboard project={project} /> : tab === 'qa' ? <QaPanel project={project} /> : <Revisions />}</div>
+      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks fps={project.fps} zoom={zoom} /> : tab === 'storyboard' ? <Storyboard project={project} /> : tab === 'qa' ? <QaPanel project={project} /> : <Revisions />}</div>
     </div>
   )
 }

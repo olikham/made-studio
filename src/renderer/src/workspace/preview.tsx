@@ -90,7 +90,7 @@ export function Preview({ project }: { project: Project }) {
     return () => { observer.disconnect(); document.removeEventListener('fullscreenchange', fullscreen); window.removeEventListener('studio:fullscreen', request) }
   }, [])
 
-  const pad = full ? 0 : 32
+  const pad = full ? 0 : 56
   const fit = Math.max(0, Math.min((size.w - pad) / project.width, (size.h - pad) / project.height))
   const scale = zoom === 'actual' && !full ? 1 : fit
   const aspect = (() => { const g = (a: number, b: number): number => (b ? g(b, a % b) : a); const d = g(project.width, project.height); return `${project.width / d}:${project.height / d}` })()
@@ -107,29 +107,32 @@ export function Preview({ project }: { project: Project }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-stage">
-      <div className="@container flex h-9 shrink-0 items-center gap-2 border-b border-line bg-panel px-2">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="@container flex h-11 shrink-0 items-center gap-2 px-2.5">
         <Segmented label="Centre view" value={mode} onChange={(m) => { setMode(m); if (m === 'preview') void useWork.getState().refresh(); if (m === 'preview') useWork.setState((s) => ({ version: s.version + 1, ready: false })) }}
           options={[{ value: 'preview', label: 'Preview' }, { value: 'studio', label: 'HyperFrames Studio' }]} />
-        <span className="tnum hidden truncate text-2xs text-fg-3 @2xl:inline">{project.width}×{project.height} · {aspect} · {project.fps} fps</span>
+        <span className="tnum hidden truncate text-2xs text-fg-4 @2xl:inline">{aspect}</span>
         <span className="flex-1" />
         {mode === 'preview' && <>
           <Menu items={(Object.keys(GUIDES) as Guide[]).filter((g) => !(g in { tiktok: 1, reels: 1, shorts: 1 }) || project.height > project.width)
             .map((g) => ({ label: g === 'off' ? 'No guides' : g === 'safe' ? 'Title and action safe' : `${GUIDES[g]!.label} safe area`, icon: g === guide ? SquareDashed : undefined, onSelect: () => setGuide(g) }))}
             trigger={<button type="button" aria-label="Safe area guides" title="Safe area guides" className={cx('inline-flex size-6.5 items-center justify-center rounded-sm hover:bg-hover', guide === 'off' ? 'text-fg-3' : 'text-accent')}><Frame size={15} strokeWidth={1.75} /></button>} />
           <Segmented label="Preview size" value={zoom} onChange={setZoom} options={[{ value: 'fit', label: 'Fit' }, { value: 'actual', label: '100%' }]} />
-          <IconButton label="Attach this frame to the prompt" icon={Camera} disabled={!ready || capturing} onClick={() => capture(false)} />
-          <IconButton label="Annotate this frame" icon={PencilLine} disabled={!ready || capturing} onClick={() => capture(true)} />
+          <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
+          {/* Pointing at a frame is how notes reach the editor: show it, or draw on it. */}
+          <IconButton label="Show this frame to the editor" icon={Camera} disabled={!ready || capturing} onClick={() => capture(false)} />
+          <IconButton label="Draw on this frame for the editor" icon={PencilLine} disabled={!ready || capturing} onClick={() => capture(true)} />
+          <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
           <IconButton label="Fullscreen preview" keys={keyLabel(sc.fullscreen)} icon={Expand} disabled={!ready} onClick={() => window.dispatchEvent(new Event('studio:fullscreen'))} />
         </>}
         <IconButton label="Reload preview" icon={RotateCcw} onClick={() => (urls ? useWork.setState((s) => ({ version: s.version + 1, ready: false, previewError: null })) : void useWork.getState().startPreview())} />
       </div>
 
-      <div ref={stage} data-testid="stage" className={cx('relative flex min-h-0 flex-1 bg-stage', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : 'overflow-hidden')}>
+      <div ref={stage} data-testid="stage" className={cx('ws-stage relative mx-1.5 mb-1.5 flex min-h-0 flex-1 rounded-[10px]', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : 'overflow-hidden')}>
         {mode === 'studio' ? (
           urls ? <iframe title="HyperFrames Studio" src={urls.studioUrl} className="h-full w-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups" /> : <Spinner label="Starting HyperFrames" />
         ) : urls && !previewError ? (
-          <div className="relative m-auto shrink-0 outline outline-line" style={{ width: project.width * scale, height: project.height * scale }}>
+          <div className="relative m-auto shrink-0 overflow-hidden rounded-[3px] shadow-[0_0_0_1px_oklch(1_0_0/9%),0_30px_80px_-24px_oklch(0_0_0/90%)]" style={{ width: project.width * scale, height: project.height * scale }}>
             <Player key={`${urls.playerUrl}:${version}`} src={`${urls.playerUrl}?v=${version}`} project={project} />
             {!full && <Guides guide={guide} />}
           </div>

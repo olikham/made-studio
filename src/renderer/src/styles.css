@@ -290,6 +290,26 @@
 
 hyperframes-player { display: block; width: 100%; height: 100%; }
 
+/* The editor: four floating cards with small gaps between them; the resize handles live in the gaps. */
+.ws-card {
+  background: color-mix(in oklab, var(--panel) 95%, transparent); border: 1px solid var(--glass-edge); border-radius: 14px; overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--glass-top), 0 24px 60px -34px oklch(0 0 0 / 75%);
+}
+.ws [data-panel-resize-handle-id], .ws [data-panel-resize-handle-id][data-resize-handle-state] { background: transparent; }
+.ws [data-panel-group-direction='horizontal'] > [data-panel-resize-handle-id] { width: 8px; }
+.ws [data-panel-group-direction='vertical'] > [data-panel-resize-handle-id] { height: 8px; }
+.ws [data-panel-resize-handle-id]::before { content: ''; position: absolute; border-radius: 2px; background: var(--accent); opacity: 0; transition: opacity 150ms; }
+.ws [data-panel-group-direction='horizontal'] > [data-panel-resize-handle-id]::before { top: 35%; bottom: 35%; left: 3px; width: 2px; }
+.ws [data-panel-group-direction='vertical'] > [data-panel-resize-handle-id]::before { left: 40%; right: 40%; top: 3px; height: 2px; }
+.ws [data-resize-handle-state='hover']::before, .ws [data-resize-handle-state='drag']::before { opacity: 1; }
+/* The stage: neutral, so colour judgement stays honest, with a faint dot grid so the frame's edge reads. */
+.ws-stage {
+  background-color: var(--stage);
+  background-image: radial-gradient(ellipse 70% 60% at 50% 45%, oklch(1 0 0 / 3.5%), transparent 70%), radial-gradient(circle at 1px 1px, oklch(1 0 0 / 6%) 1px, transparent 0);
+  background-size: 100% 100%, 20px 20px;
+}
+[data-theme='light'] .ws-stage { background-image: radial-gradient(ellipse 70% 60% at 50% 45%, oklch(1 0 0 / 40%), transparent 70%), radial-gradient(circle at 1px 1px, oklch(0 0 0 / 9%) 1px, transparent 0); }
+
 /* Page changes: the new page opens in a circle from where you clicked (fx.tsx sets --vx, --vy, --vr). */
 ::view-transition-group(root) { animation-duration: 700ms; }
 ::view-transition-old(root) { animation: vt-old 700ms var(--ease-out-strong) both; }

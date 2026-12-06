@@ -13,23 +13,33 @@ function AssetList({ project }: { project: Project }) {
   const { assets, reload } = useAssets(project.id)
   const [over, setOver] = useState(false)
   return (
-    <div className={cx('flex h-full flex-col', over && 'bg-accent-soft')}
+    <div className={cx('flex h-full flex-col', over && assets?.length !== 0 && 'bg-accent-soft')}
       onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); void importPaths(project.id, droppedPaths(e.dataTransfer.files)) }}>
-      <div className="flex h-8 shrink-0 items-center justify-between px-2">
-        <span className="label">Project assets</span>
-        <Button size="sm" variant="ghost" icon={Upload} onClick={() => void importFootage(project.id)}>Import</Button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto px-1 pb-2">
-        {assets?.length === 0 && <Empty icon={Upload} title="No assets yet">Drop footage, images, audio or fonts here.</Empty>}
+      {assets?.length !== 0 && (
+        <div className="flex h-8 shrink-0 items-center justify-between px-3">
+          <span className="tnum text-2xs text-fg-3">{assets ? `${assets.length} ${assets.length === 1 ? 'file' : 'files'}` : ''}</span>
+          <Button size="sm" variant="ghost" icon={Upload} onClick={() => void importFootage(project.id)}>Import</Button>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto px-1.5 pb-2">
+        {assets?.length === 0 && (
+          <button type="button" onClick={() => void importFootage(project.id)}
+            className={cx('m-1 flex flex-1 flex-col items-center justify-center gap-3 rounded-[12px] border border-dashed p-6 text-center transition-colors duration-150',
+              over ? 'border-accent bg-accent-soft' : 'border-line-strong hover:border-fg-4 hover:bg-hover')}>
+            <span className="flex size-11 items-center justify-center rounded-[12px] border border-[var(--glass-edge)] bg-raised text-accent shadow-[inset_0_1px_0_var(--glass-top)]"><Upload size={18} /></span>
+            <span className="text-[13px] font-medium">Add your footage</span>
+            <span className="max-w-52 text-2xs leading-relaxed text-fg-3">Drop clips, images, music or fonts here, or click to choose. The editor uses them in the cut.</span>
+          </button>
+        )}
         {assets?.map((a) => {
           const Icon = KIND_ICON[a.kind]
           const path = `${project.dir}\\${a.relPath.replaceAll('/', '\\')}`
           const attach = () => useWork.getState().attach({ relPath: a.relPath, url: a.thumbUrl })
           return (
             <ContextMenu key={a.id} items={[{ label: 'Attach to prompt', icon: Paperclip, disabled: a.missing, onSelect: attach }, ...assetMenu(a, path, reload)]}>
-              <div data-asset={a.name} className="group flex h-10 items-center gap-2 rounded-sm px-1 hover:bg-hover">
-                <span className="flex h-8 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-stage">
+              <div data-asset={a.name} className="group flex h-12 items-center gap-2.5 rounded-[9px] px-1.5 hover:bg-hover">
+                <span className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-stage">
                   {a.thumbUrl ? <img src={a.thumbUrl} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon size={14} className="text-fg-3" />}
                 </span>
                 <span className="min-w-0 flex-1">
@@ -94,7 +104,7 @@ function Brief({ project }: { project: Project }) {
   }
   const styles = useRecords('styles').items ?? []
   return (
-    <div className="flex h-full flex-col gap-2.5 overflow-auto p-2.5">
+    <div className="flex h-full flex-col gap-3 overflow-auto px-3 pt-1 pb-3">
       <p role="status" className="text-2xs text-fg-3">{saved ? 'Saved' : 'Saves when you leave a field. Included in the agent context.'}</p>
       <Field label="Style" hint="The editor follows this style and studies its examples.">
         <Select label="Style" value={styles.some((s) => s.id === project.styleId) ? project.styleId : ''} onChange={(v) => void save('styleId', undefined, v)}
@@ -114,8 +124,8 @@ export function LeftPanel({ project }: { project: Project }) {
   const [tab, setTab] = useState<'assets' | 'scenes' | 'brief' | 'params'>('assets')
   const busy = useWork((s) => s.busy)
   return (
-    <div className="flex h-full min-h-0 flex-col bg-panel">
-      <div className="flex h-9 shrink-0 items-center border-b border-line px-2">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-11 shrink-0 items-center px-2.5 [&>div]:w-full [&>div>button]:flex-1 [&>div>button]:justify-center [&>div>button]:px-1">
         <Segmented label="Left panel" value={tab} onChange={setTab} options={[{ value: 'assets', label: 'Assets' }, { value: 'scenes', label: 'Scenes' }, { value: 'brief', label: 'Brief' }, { value: 'params', label: 'Parameters' }]} />
       </div>
       <div className="min-h-0 flex-1">

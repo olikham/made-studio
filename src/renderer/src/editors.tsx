@@ -57,7 +57,7 @@ export function EditorPicker({ value, onChange, disabled }: { value: string; onC
   return (
     <BaseMenu.Root>
       <BaseMenu.Trigger disabled={disabled} aria-label="Editor" data-testid="editor-picker"
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm border border-line-strong bg-chrome px-2 text-left transition-colors duration-100 hover:border-fg-4 disabled:opacity-45">
+        className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-[11px] border border-[var(--glass-edge)] bg-field px-2.5 text-left shadow-[inset_0_1px_0_var(--glass-top)] transition-colors duration-100 hover:border-line-strong disabled:opacity-45">
         {current ? <Monogram editor={current} /> : <UserRound size={15} className="text-fg-3" />}
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block truncate text-xs font-medium">{current ? current.name : 'Manual handoff'}</span>

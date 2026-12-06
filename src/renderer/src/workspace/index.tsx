@@ -132,26 +132,30 @@ export function Workspace({ projectId }: { projectId: string }) {
   if (open !== projectId) return <Spinner label="Opening project" />
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-panel px-2">
+    <div className="flex h-full min-h-0 flex-col pl-1.5">
+      {/* The header sits on the sky like every other page; the work sits in four cards below it. */}
+      <header className="flex h-12 shrink-0 items-center gap-2.5 pr-0.5 pl-0.5">
         <IconButton label="Back to projects" icon={ArrowLeft} onClick={() => useApp.getState().go('projects')} />
-        <h1 className="min-w-0 truncate text-sm font-semibold">{project.name}</h1>
-        <div className="flex items-center gap-1.5 pl-1">
-          <StatusDot status={project.status} />
-          <Select label="Project status" className="w-36 !border-transparent !bg-transparent" value={project.status} options={STATUS_OPTIONS}
+        <h1 className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em]">{project.name}</h1>
+        <div className="relative flex shrink-0 items-center">
+          <span className="pointer-events-none absolute left-2.5 z-10 flex"><StatusDot status={project.status} /></span>
+          <Select label="Project status" className="w-fit !h-6.5 !rounded-full !pr-2 !pl-6 !text-xs" value={project.status} options={STATUS_OPTIONS}
             onChange={async (status) => { await attempt(() => api('projects.update', { id: project.id, patch: { status } }), 'Status not changed'); await useApp.getState().loadProjects() }} />
         </div>
+        <span className="tnum hidden truncate text-2xs text-fg-3 xl:inline">{project.width}×{project.height} · {project.fps} fps · {project.duration}s</span>
         <span className="flex-1" />
-        {busy && <span role="status" data-testid="busy" className="text-xs text-accent">{busy === 'agent' ? 'Agent editing' : busy === 'render' ? `Rendering ${active ? `${active.progress}% · ${remainingLabel(renderRemaining(active.progress, active.startedAt)).toLowerCase()}` : ''}` : 'Saving'}</span>}
-        <IconButton label="Toggle assets panel" keys={keyLabel(sc.toggleLeft)} icon={PanelLeft} active={!collapsed.left} onClick={() => flip(left)} />
-        <IconButton label="Toggle timeline" keys={keyLabel(sc.toggleBottom)} icon={PanelBottom} active={!collapsed.bottom} onClick={() => flip(bottom)} />
-        <IconButton label="Toggle agent panel" keys={keyLabel(sc.toggleRight)} icon={PanelRight} active={!collapsed.right} onClick={() => flip(right)} />
-        <span className="mx-1 h-4 w-px bg-line-strong" />
-        <Button icon={ShieldCheck} busy={checking} disabled={busy === 'agent'} onClick={() => { setValidate(true); if (!validation) void useWork.getState().check() }}>
-          Check{validation ? (validation.ok ? ' · passed' : ` · ${validation.errorCount || '!'}`) : ''}
+        {busy && <span role="status" data-testid="busy" className="flex items-center gap-2 rounded-full border border-accent/30 bg-accent-soft px-2.5 py-1 text-xs whitespace-nowrap text-accent"><span aria-hidden className="size-1.5 animate-pulse rounded-full bg-accent" />{busy === 'agent' ? 'Editor at work' : busy === 'render' ? `Rendering ${active ? `${active.progress}% · ${remainingLabel(renderRemaining(active.progress, active.startedAt)).toLowerCase()}` : ''}` : 'Saving'}</span>}
+        <div className="flex items-center gap-0.5 rounded-full border border-[var(--glass-edge)] bg-[var(--glass)] p-0.5 backdrop-blur-md">
+          <IconButton label="Toggle assets panel" keys={keyLabel(sc.toggleLeft)} icon={PanelLeft} active={!collapsed.left} onClick={() => flip(left)} className="!rounded-full" />
+          <IconButton label="Toggle timeline" keys={keyLabel(sc.toggleBottom)} icon={PanelBottom} active={!collapsed.bottom} onClick={() => flip(bottom)} className="!rounded-full" />
+          <IconButton label="Toggle editor panel" keys={keyLabel(sc.toggleRight)} icon={PanelRight} active={!collapsed.right} onClick={() => flip(right)} className="!rounded-full" />
+        </div>
+        <Button icon={validation?.ok ? CircleCheck : ShieldCheck} busy={checking} disabled={busy === 'agent'} className={validation ? (validation.ok ? '!text-ok' : '!text-bad') : ''}
+          onClick={() => { setValidate(true); if (!validation) void useWork.getState().check() }}>
+          {validation ? (validation.ok ? 'Check passed' : `Check · ${validation.errorCount || 'some'} ${validation.errorCount === 1 ? 'problem' : 'problems'}`) : 'Check'}
         </Button>
         <Button variant="primary" icon={Film} onClick={() => setRender(true)} title="Ctrl+R">Render</Button>
-        <Menu trigger={<button type="button" aria-label="Project actions" className="inline-flex size-7 items-center justify-center rounded-sm text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>}
+        <Menu trigger={<button type="button" aria-label="Project actions" className="inline-flex size-7 items-center justify-center rounded-full text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>}
           items={[
             { label: 'Open storyboard', icon: Clapperboard, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'storyboard' })) },
             { label: 'Open QA', icon: ListChecks, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'qa' })) },
@@ -165,26 +169,26 @@ export function Workspace({ projectId }: { projectId: string }) {
           ]} />
       </header>
 
-      <PanelGroup direction="horizontal" autoSaveId="workspace-columns" className="min-h-0 flex-1">
+      <PanelGroup direction="horizontal" autoSaveId="workspace-columns" className="ws min-h-0 flex-1">
         <Panel ref={left} id="left" order={1} defaultSize={18} minSize={13} maxSize={32} collapsible collapsedSize={0}
           onCollapse={() => setCollapsed((c) => ({ ...c, left: true }))} onExpand={() => setCollapsed((c) => ({ ...c, left: false }))}>
-          {!collapsed.left && <LeftPanel project={project} />}
+          {!collapsed.left && <div className="ws-card h-full"><LeftPanel project={project} /></div>}
         </Panel>
         <PanelResizeHandle />
         <Panel id="centre" order={2} minSize={30}>
           <PanelGroup direction="vertical" autoSaveId="workspace-rows">
-            <Panel id="preview" order={1} minSize={30}><Preview project={project} /></Panel>
+            <Panel id="preview" order={1} minSize={30}><div className="ws-card h-full"><Preview project={project} /></div></Panel>
             <PanelResizeHandle />
             <Panel ref={bottom} id="dock" order={2} defaultSize={32} minSize={16} collapsible collapsedSize={6}
               onCollapse={() => setCollapsed((c) => ({ ...c, bottom: true }))} onExpand={() => setCollapsed((c) => ({ ...c, bottom: false }))}>
-              <Dock project={project} />
+              <div className="ws-card h-full"><Dock project={project} /></div>
             </Panel>
           </PanelGroup>
         </Panel>
         <PanelResizeHandle />
         <Panel ref={right} id="right" order={3} defaultSize={28} minSize={21} maxSize={45} collapsible collapsedSize={0}
           onCollapse={() => setCollapsed((c) => ({ ...c, right: true }))} onExpand={() => setCollapsed((c) => ({ ...c, right: false }))}>
-          <div className={cx('h-full', collapsed.right && 'hidden')}><AgentPanel project={project} /></div>
+          <div className={cx('ws-card h-full', collapsed.right && 'hidden')}><AgentPanel project={project} /></div>
         </Panel>
       </PanelGroup>
       <Validation open={validate} onClose={() => setValidate(false)} />
