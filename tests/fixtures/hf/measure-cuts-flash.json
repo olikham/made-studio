@@ -1,0 +1,15 @@
+{
+ "ok": true,
+ "video": "C:/Users/ostoc/AppData/Local/Temp/claude/s/992838125018/scratchpad/flash.mp4",
+ "start": 0,
+ "end": 4.033,
+ "fps": 30,
+ "cuts": [],
+ "not_cuts": [
+  { "t": 2, "kind": "flash" }
+ ],
+ "shots": [
+  { "start": 0, "end": 4.033, "seconds": 4.03 }
+ ],
+ "_meta": { "version": "0.9.106", "latestVersion": "0.10.15", "updateAvailable": true, "checkedAt": "2026-12-06T16:54:50.071Z", "skillsOutdated": 4, "skillsMissing": 2 }
+}

@@ -1,0 +1,147 @@
+{
+  "ok": true,
+  "outputDir": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review",
+  "frames": [
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\beat-01-at-0.3s.png",
+      "time": 0.3,
+      "role": "beat",
+      "label": "open"
+    },
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\beat-02-at-1.6s.png",
+      "time": 1.6,
+      "role": "beat",
+      "label": "open mid"
+    },
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\beat-03-at-3.5s.png",
+      "time": 3.5,
+      "role": "beat",
+      "label": "close"
+    },
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\beat-04-at-4.6s.png",
+      "time": 4.6,
+      "role": "beat",
+      "label": "close mid"
+    },
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-1-at-3s.png",
+      "time": 3,
+      "role": "seam",
+      "label": "cut -0.2"
+    },
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-2-at-3.1s.png",
+      "time": 3.1,
+      "role": "seam",
+      "label": "-0.1"
+    },
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-3-at-3.2s.png",
+      "time": 3.2,
+      "role": "seam",
+      "label": "cut open -> close"
+    },
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-4-at-3.3s.png",
+      "time": 3.3,
+      "role": "seam",
+      "label": "+0.1"
+    },
+    {
+      "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-5-at-3.4s.png",
+      "time": 3.4,
+      "role": "seam",
+      "label": "+0.2"
+    }
+  ],
+  "contactSheets": [
+    "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\review-beats.jpg",
+    "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\review-seam-01.jpg",
+    "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\review-phone.jpg"
+  ],
+  "review": {
+    "window": [
+      0,
+      6
+    ],
+    "scenes": [
+      {
+        "id": "open",
+        "start": 0,
+        "end": 3.2
+      },
+      {
+        "id": "close",
+        "start": 3.2,
+        "end": 6
+      }
+    ],
+    "beats": [
+      {
+        "time": 0.3,
+        "label": "open",
+        "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\beat-01-at-0.3s.png"
+      },
+      {
+        "time": 1.6,
+        "label": "open mid",
+        "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\beat-02-at-1.6s.png"
+      },
+      {
+        "time": 3.5,
+        "label": "close",
+        "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\beat-03-at-3.5s.png"
+      },
+      {
+        "time": 4.6,
+        "label": "close mid",
+        "path": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\beat-04-at-4.6s.png"
+      }
+    ],
+    "seams": [
+      {
+        "time": 3.2,
+        "from": "open",
+        "to": "close",
+        "times": [
+          3,
+          3.1,
+          3.2,
+          3.3,
+          3.4
+        ],
+        "paths": [
+          "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-1-at-3s.png",
+          "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-2-at-3.1s.png",
+          "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-3-at-3.2s.png",
+          "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-4-at-3.3s.png",
+          "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\seam-01-5-at-3.4s.png"
+        ],
+        "sheet": "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\review-seam-01.jpg"
+      }
+    ],
+    "sheets": {
+      "beats": [
+        "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\review-beats.jpg"
+      ],
+      "seams": [
+        "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\review-seam-01.jpg"
+      ],
+      "phone": [
+        "C:\\Users\\ostoc\\AppData\\Local\\Temp\\claude\\s\\992838125018\\scratchpad\\ident-review\\review-phone.jpg"
+      ]
+    },
+    "notes": []
+  },
+  "_meta": {
+    "version": "0.9.106",
+    "latestVersion": "0.10.15",
+    "updateAvailable": true,
+    "checkedAt": "2026-12-06T16:54:50.071Z",
+    "skillsOutdated": 4,
+    "skillsMissing": 2
+  }
+}
