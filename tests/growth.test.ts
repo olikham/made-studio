@@ -25,6 +25,30 @@ const lead = (patch: Record<string, unknown> = {}): B.Prospect => ({ ...B.prospe
 const out = (at = '2026-11-20') => ({ id: crypto.randomUUID(), at, channel: 'Email', summary: 'Hi', direction: 'out' as const })
 const reply = { id: 'r', at: '2026-11-22', channel: 'Email', summary: 'Sounds good, what would it cost?', direction: 'in' as const }
 
+describe('proposal to project', () => {
+  it('fills the price, a working-day deadline, the length and the brief from the chosen package', () => {
+    const p = { ...P.newProposal({ recipient: 'Brewbox', goal: 'Sell the January subscription', card: P.DEFAULT_RATE_CARD, today: '2026-12-07' }), chosen: 2, approach: 'Three hooks for Meta.' }
+    const f = P.projectFromProposal(p, '2026-12-07')
+    expect(f.price).toBe(1200)
+    expect(f.type).toBe('Campaign')
+    expect(f.deadline).toBe('2026-12-21')
+    expect(f.duration).toBe(30)
+    expect(f.brief).toContain('Their goal: Sell the January subscription')
+    expect(f.brief).toContain('- Five 15s cutdowns')
+    expect(f.brief).toContain('Revision rounds included: 3')
+    expect(P.projectFromProposal({ ...p, chosen: -1 }, '2026-12-07').price).toBe(450)
+  })
+  it('counts working days and reads lengths', () => {
+    expect(P.addWorkingDays('2026-12-11', 1)).toBe('2026-12-14')
+    expect(P.addWorkingDays('2026-12-07', 0)).toBe('2026-12-07')
+    expect(P.deliverableSeconds('One 15s vertical ad')).toBe(15)
+    expect(P.deliverableSeconds('Three 15–30s ads')).toBe(15)
+    expect(P.deliverableSeconds('a 20 second ad')).toBe(20)
+    expect(P.deliverableSeconds('Captions and music')).toBeNull()
+    expect(P.deliverableSeconds('5 cutdowns')).toBeNull()
+  })
+})
+
 describe('proposals', () => {
   const base = P.newProposal({ recipient: 'Acme', card: P.DEFAULT_RATE_CARD, today: '2026-12-06', prospectId: 'lead-1' })
 

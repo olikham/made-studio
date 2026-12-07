@@ -41,6 +41,8 @@ interface AppState {
   clientChoice: string | null
   /** Style preselected when the New video dialog opens. */
   styleChoice: string | null
+  /** An accepted proposal whose price, deadline and brief fill the New video dialog. */
+  proposalChoice: string | null
   /** A quick-add dialog for business records, with optional preset fields. */
   businessDialog: { kind: BusinessDialog; preset?: Record<string, unknown> } | null
   /** A record to select when its page opens. */
@@ -73,6 +75,7 @@ export const useApp = create<AppState>((set, get) => ({
   templateChoice: null,
   clientChoice: null,
   styleChoice: null,
+  proposalChoice: null,
   businessDialog: null,
   focus: null,
   navCollapsed: localStorage.getItem('nav-collapsed') === '1',

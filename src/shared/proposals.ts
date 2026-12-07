@@ -85,6 +85,43 @@ export function split(price: number, deposit: number): { deposit: number; balanc
   return { deposit: up, balance: Math.round((price - up) * 100) / 100 }
 }
 
+/** A date some working days (Monday to Friday) after another. */
+export function addWorkingDays(date: string, n: number): string {
+  let t = Date.parse(`${date}T00:00:00Z`)
+  for (let left = n; left > 0;) {
+    t += 86_400_000
+    const day = new Date(t).getUTCDay()
+    if (day !== 0 && day !== 6) left--
+  }
+  return new Date(t).toISOString().slice(0, 10)
+}
+
+/** The first length in seconds a deliverable names ("15s", "30–60s", "a 20 second ad"), or null. */
+export function deliverableSeconds(text: string): number | null {
+  const m = text.match(/(\d+(?:\.\d+)?)\s*(?:[–-]\s*\d+\s*)?(?:s\b|sec|second)/i)
+  return m ? Number(m[1]) : null
+}
+
+/** The fields of a New video form filled from an accepted proposal and the package they chose. */
+export interface ProjectFromProposal { name: string; client: string; clientId: string; type: string; price: number; deadline: string; duration: number | null; brief: string; description: string }
+
+export function projectFromProposal(p: Pick<ProposalInput, 'title' | 'recipient' | 'clientId' | 'goal' | 'approach' | 'packages' | 'chosen' | 'recommended' | 'currency'>, today: string): ProjectFromProposal {
+  const pkg = p.packages[p.chosen >= 0 ? p.chosen : p.recommended] ?? p.packages[0]
+  const brief = [
+    p.goal.trim() && `Their goal: ${p.goal.trim()}`,
+    p.approach.trim() && `How we agreed to make it: ${p.approach.trim()}`,
+    pkg && `Package: ${pkg.name} (${pkg.price} ${p.currency})${pkg.summary ? `. ${pkg.summary}` : ''}`,
+    pkg?.deliverables.length && `Deliverables:\n${pkg.deliverables.map((d) => `- ${d}`).join('\n')}`,
+    pkg && `Revision rounds included: ${pkg.revisions}. First cut due in ${pkg.turnaround} working days.`
+  ].filter(Boolean).join('\n\n')
+  return {
+    name: p.title.trim(), client: p.recipient.trim(), clientId: p.clientId, type: pkg?.name ?? '', price: pkg?.price ?? 0,
+    deadline: pkg ? addWorkingDays(today, pkg.turnaround) : '',
+    duration: pkg?.deliverables.map(deliverableSeconds).find((n) => n !== null) ?? null,
+    brief, description: pkg?.summary ?? ''
+  }
+}
+
 /** What an open proposal is worth if accepted: the recommended package. */
 export const proposalValue = (p: Pick<ProposalInput, 'packages' | 'recommended' | 'chosen'>) =>
   (p.packages[p.chosen >= 0 ? p.chosen : p.recommended] ?? p.packages[0])?.price ?? 0

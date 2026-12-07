@@ -55,3 +55,14 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
   read for its taste and not changed.
 - Checked: unit tests (routing, Adobe detection, bundled sync); new `tests/e2e/skills.mjs` 3/3 with a
   temporary home folder; `editing.mjs` 8/8 with the routing note; Settings screenshot.
+
+## U3. A yes becomes a briefed, priced, dated project
+- "Start the video" on an accepted proposal opens New video with the name, client, price, package type,
+  length (from the first deliverable, e.g. "30–60s" → 30), the brief (their goal, the agreed approach,
+  deliverables, revision rounds) and a deadline. Creating it links the project to the proposal, and the
+  proposal then shows "Open project".
+- **Decision:** the deadline is the package turnaround counted in working days (Monday to Friday),
+  because the rate card calls it "days to first cut".
+- **Decision:** the client's brand kit still comes from the client record (not the proposal).
+- Checked: unit tests; `proposals.mjs` 10/10, including a project created from the proposal with price
+  1200, the deadline and the link; screenshot of the prefilled form.

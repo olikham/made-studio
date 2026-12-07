@@ -9,11 +9,14 @@ import { useRecords } from './business-ui'
 import { brandKit } from './clients'
 import { ParamGroups } from '../params-ui'
 import { invalidValue } from '@shared/params'
+import { projectFromProposal } from '@shared/proposals'
 
 const STEPS = ['Format', 'Brief', 'Footage']
 
 export function NewProject() {
-  const { newProject: open, settings, templateChoice, clientChoice, styleChoice } = useApp()
+  const { newProject: open, settings, templateChoice, clientChoice, styleChoice, proposalChoice } = useApp()
+  const proposals = useRecords('proposals').items ?? []
+  const proposal = proposalChoice ? proposals.find((x) => x.id === proposalChoice) ?? null : null
   const clients = useRecords('clients').items ?? []
   const styles = useRecords('styles').items ?? []
   const [kit, setKit] = useState('')
@@ -44,6 +47,13 @@ export function NewProject() {
   }, [open])
   // A client chosen before opening (from its page) fills in once the form exists.
   useEffect(() => { if (open && form && clientChoice && !form.clientId && clients.length) chooseClient(clientChoice) }, [open, form?.name === '', clientChoice, clients.length])
+  // An accepted proposal fills the name, price, deadline, length and brief: what was agreed is not retyped.
+  useEffect(() => {
+    if (!open || !form || !proposal || form.name) return
+    const from = projectFromProposal(proposal, new Date().toISOString().slice(0, 10))
+    setForm({ ...form, name: from.name, client: form.client || from.client, type: from.type, price: from.price,
+      deadline: from.deadline, brief: from.brief, description: from.description, duration: from.duration ?? form.duration })
+  }, [open, !!form, proposal?.id])
 
   // A template fixes the canvas, so its size and length replace the form's.
   const template = templates.find((t) => t.id === templateId)
@@ -56,7 +66,7 @@ export function NewProject() {
   const badValue = askFor.some((p) => p.key in edits && invalidValue(p.type, edits[p.key]))
   if (!form) return null
   const set = (patch: Partial<ProjectInput>) => setForm({ ...form, ...patch })
-  const close = () => !busy && useApp.setState({ newProject: false, templateChoice: null, clientChoice: null, styleChoice: null })
+  const close = () => !busy && useApp.setState({ newProject: false, templateChoice: null, clientChoice: null, styleChoice: null, proposalChoice: null })
   /** A client record (optionally one of its brands) fills the client name and brand guidelines from its brand kit. */
   function chooseClient(value: string) {
     setKit(value)
@@ -77,6 +87,7 @@ export function NewProject() {
     const project = await attempt(() => api('projects.create', { ...form, ...(template ? { templateId: template.id, params: edits } : {}) }), 'Could not create the project')
     if (project) {
       if (editorId) localStorage.setItem(`editor:${project.id}`, editorId)
+      if (proposal) await attempt(() => api('records.save', { kind: 'proposals', id: proposal.id, data: { ...proposal, projectId: project.id } }), 'The proposal was not linked to the project')
       await importPaths(project.id, files)
       await useApp.getState().loadProjects()
       if (template || form.brief.trim()) {
@@ -85,7 +96,7 @@ export function NewProject() {
           : 'Build the first cut of this video from the client brief in PROJECT_CONTEXT.md, using the imported assets where they fit.')
       }
       localStorage.setItem('last-style', form.styleId)
-      useApp.setState({ newProject: false, templateChoice: null, clientChoice: null, styleChoice: null })
+      useApp.setState({ newProject: false, templateChoice: null, clientChoice: null, styleChoice: null, proposalChoice: null })
       useApp.getState().go('workspace', project.id)
     }
     setBusy(false)

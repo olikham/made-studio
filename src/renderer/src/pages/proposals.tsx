@@ -170,7 +170,9 @@ function ProposalDetail({ p, save, remove, ready, lead }: { p: Proposal; save: (
         {!closed && <Button variant="ghost" onClick={() => void declined()}>Declined</Button>}
         {draft.status !== 'accepted' && <Button variant="primary" icon={Check} onClick={() => { void flush(); setAccepting(true) }}>They said yes</Button>}
         {draft.status === 'accepted' && <>
-          <Button icon={Clapperboard} onClick={() => useApp.setState({ clientChoice: draft.clientId, newProject: true })}>Start the video</Button>
+          {draft.projectId && useApp.getState().projects.some((x) => x.id === draft.projectId)
+            ? <Button icon={Clapperboard} onClick={() => useApp.getState().go('workspace', draft.projectId)}>Open project</Button>
+            : <Button icon={Clapperboard} onClick={() => useApp.setState({ clientChoice: draft.clientId, proposalChoice: draft.id, newProject: true })}>Start the video</Button>}
           {draft.invoiceId && <Button variant="ghost" icon={ReceiptText} onClick={() => { useApp.setState({ focus: draft.invoiceId }); useApp.getState().go('finances') }}>Open invoice</Button>}
         </>}
       </div>
@@ -219,7 +221,7 @@ function ProposalDetail({ p, save, remove, ready, lead }: { p: Proposal; save: (
       <AcceptDialog p={draft} open={accepting} onClose={() => setAccepting(false)} onDone={(r) => {
         toast.success(`${draft.recipient || 'They'} accepted`, {
           description: r.invoiceId ? 'A draft deposit invoice is ready in Finances. Check it, then send it yourself.' : undefined,
-          action: { label: 'Start the video', onClick: () => useApp.setState({ clientChoice: r.clientId, newProject: true }) }
+          action: { label: 'Start the video', onClick: () => useApp.setState({ clientChoice: r.clientId, proposalChoice: draft.id, newProject: true }) }
         })
       }} />
     </div>
