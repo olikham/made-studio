@@ -138,3 +138,19 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 - AI buttons use a plain wand icon instead of sparkles (17 places). Inactive tab labels and input placeholders moved up a contrast tier (fg-4 → fg-3).
 - Decisions: the comet trail and click shockwave were kept (they were already off in the editor and the graph); the page-change light wave went with the old transition. The pointer-following glow and the sky on Home are the owner's look and were left alone.
 - Tested: new tests/e2e/motion.mjs 7/7 (click transition ends within 250 ms and is gone by 260 ms; Ctrl+1 runs none; titles read correctly on their first frame; flat editor backdrop with no sky canvas; no sparkle icons); editing.mjs 8/8; smoke.mjs clean; unit tests pass. Screenshots: Finances and Settings in both themes, editor in both themes.
+
+## U14 — The editor holds its layout at 1100×700
+
+**What changed**
+- The left panel's tabs switch to named icon buttons (with tooltips) when the panel is narrower than 300 px, so no tab is cut off.
+- The editor's name in the agent header keeps at least six characters; the model label hides first when the panel is very narrow.
+- The quick-edit chips fade at the edge instead of being cut off hard.
+- QA uses two equal columns (the third section goes full width underneath) until its area is 960 px wide, then switches to three columns.
+- In the editor, toasts appear top-centre, below the header, so they never cover the timeline. Other pages keep them bottom-centre.
+- Only the sidebar's page list scrolls on short windows; the New video button and Settings always stay visible.
+
+**Decisions**
+- I faded the chips at the edge instead of adding a "More…" menu. It's simpler, and every chip stays one click away by scrolling. A menu can come later if the list grows.
+- Icon tabs start below 300 px of panel width, which is where the four text labels stop fitting.
+
+**Tested:** typecheck, 203 unit tests, the new tests/e2e/layout.mjs (5/5, at 1100×700, 1280×800 and 1600×940, plus a real timeline drag for the toast), editing 8/8, phase2 12/12 and motion 7/7. I checked the screenshots l-1100-qa and l-toast.

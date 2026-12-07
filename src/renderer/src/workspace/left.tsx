@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Layers, LoaderCircle, Paperclip, ScrollText, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { FileText, Images, Layers, LoaderCircle, Paperclip, ScrollText, SlidersHorizontal, Upload } from 'lucide-react'
 import type { FootageLog } from '@shared/footage'
 import { FootageBadge, FootageDialog } from './footage'
 import type { Project, ProjectInput } from '@shared/types'
@@ -153,10 +153,20 @@ function Brief({ project }: { project: Project }) {
 export function LeftPanel({ project }: { project: Project }) {
   const [tab, setTab] = useState<'assets' | 'scenes' | 'brief' | 'params'>('assets')
   const busy = useWork((s) => s.busy)
+  // The four words need about 300px; a narrower panel shows the tabs as named icons instead of clipping them.
+  const header = useRef<HTMLDivElement>(null)
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const el = header.current
+    if (!el) return
+    const watch = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < 300))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center border-b border-line px-3.5">
-        <Segmented plain label="Left panel" value={tab} onChange={setTab} options={[{ value: 'assets', label: 'Assets' }, { value: 'scenes', label: 'Scenes' }, { value: 'brief', label: 'Brief' }, { value: 'params', label: 'Parameters' }]} />
+      <div ref={header} data-testid="left-tabs" className="flex h-11 shrink-0 items-center overflow-hidden border-b border-line px-3.5">
+        <Segmented plain iconsOnly={narrow} label="Left panel" value={tab} onChange={setTab} options={[{ value: 'assets', label: 'Assets', icon: Images }, { value: 'scenes', label: 'Scenes', icon: Layers }, { value: 'brief', label: 'Brief', icon: FileText }, { value: 'params', label: 'Parameters', icon: SlidersHorizontal }]} />
       </div>
       <div className="min-h-0 flex-1">
         {tab === 'assets' ? <AssetsTab project={project} /> : tab === 'scenes' ? <Scenes /> : tab === 'params' ? <ProjectParams projectId={project.id} busy={!!busy} /> : <Brief key={project.id} project={project} />}

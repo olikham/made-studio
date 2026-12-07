@@ -160,14 +160,22 @@ function App() {
 
 installTransitions()
 
+/**
+ * Bottom centre keeps toasts off the agent composer elsewhere; in the editor they would cover the timeline,
+ * so there they sit at the top, just under the project header.
+ */
+function Toasts() {
+  const editing = useApp((s) => s.page === 'workspace')
+  return <Toaster position={editing ? 'top-center' : 'bottom-center'} visibleToasts={3} offset={editing ? 96 : 16} />
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Tooltip.Provider delay={450} closeDelay={0}>
       <App />
       <Intro />
       <Fx />
-      {/* Bottom centre keeps toasts off the agent composer, which sits bottom right in the editor. */}
-      <Toaster position="bottom-center" visibleToasts={3} offset={16} />
+      <Toasts />
     </Tooltip.Provider>
   </StrictMode>
 )

@@ -250,7 +250,7 @@ function QuickEdits({ built, moment }: { built: boolean; moment: boolean }) {
   const edits = quickEdits({ moment, built, music, speech: !!footage?.logs.some((l) => l.speech), footage: !!footage?.logs.some((l) => l.kind === 'video') })
   if (!edits.length) return null
   return (
-    <div className="no-scrollbar -mx-0.5 mb-1.5 flex gap-1 overflow-x-auto px-0.5" data-testid="quick-edits" aria-label={moment ? 'Quick edits for this moment' : 'Quick edits'}>
+    <div className="no-scrollbar -mx-0.5 mb-1.5 flex gap-1 overflow-x-auto px-0.5 [mask-image:linear-gradient(to_right,transparent,black_6px,black_calc(100%-28px),transparent)]" data-testid="quick-edits" aria-label={moment ? 'Quick edits for this moment' : 'Quick edits'}>
       {edits.map((q) => (
         <Tip key={q.id} label={q.hint} side="top">
           <button type="button" data-quick={q.id} onClick={() => compose(q.text, { role: q.role })}
@@ -378,8 +378,8 @@ export function AgentPanel({ project }: { project: Project }) {
           {/* Model, effort and memory live behind one quiet control: set once, rarely touched. */}
           {agent !== 'manual' && <Menu trigger={
             <button type="button" data-testid="model-menu" aria-label="Model and effort" title="Model, reasoning effort and memory"
-              className="flex h-7 max-w-[50%] shrink-0 items-center gap-1 rounded-[8px] px-2 text-xs text-fg-3 transition-colors duration-100 hover:bg-hover hover:text-fg">
-              <span className="truncate">{(info?.models.find((m) => m.id === model)?.label ?? 'Model').replace(/\s*\(latest\)/i, '')}{efforts.includes(effort) ? ` · ${effort}` : ''}</span>
+              className="flex h-7 max-w-[50%] min-w-0 items-center gap-1 rounded-[8px] px-2 text-xs text-fg-3 transition-colors duration-100 hover:bg-hover hover:text-fg">
+              <span className="truncate @max-[340px]:hidden">{(info?.models.find((m) => m.id === model)?.label ?? 'Model').replace(/\s*\(latest\)/i, '')}{efforts.includes(effort) ? ` · ${effort}` : ''}</span>
               <ChevronDown size={12} className="shrink-0" />
             </button>}
             items={[

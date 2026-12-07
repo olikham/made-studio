@@ -58,7 +58,7 @@ export function EditorPicker({ value, onChange, disabled, compact }: { value: st
           compact ? 'mr-auto h-7 rounded-[8px] px-1.5 hover:bg-hover' : 'h-10 flex-1 rounded-[11px] border border-[var(--glass-edge)] bg-field px-2.5 shadow-[inset_0_1px_0_var(--glass-top)] hover:border-line-strong')}>
         {current ? <Monogram editor={current} size={compact ? 18 : 20} /> : <UserRound size={15} className="text-fg-3" />}
         <span className="min-w-0 flex-1 leading-tight">
-          <span className="block truncate text-xs font-medium">{current ? current.name : 'Manual handoff'}</span>
+          <span data-testid="editor-name" className="block min-w-[6ch] truncate text-xs font-medium">{current ? current.name : 'Manual handoff'}</span>
           {(!compact || (current && !current.signedIn)) && <span className={cx('block truncate text-2xs', current && !current.signedIn ? 'text-warn' : 'text-fg-3')}>
             {current ? (current.signedIn ? editorStatus(current) : `${PROVIDER_LABEL[current.provider]} · ${editorStatus(current)}`) : 'Copy a prepared prompt into any tool'}
           </span>}

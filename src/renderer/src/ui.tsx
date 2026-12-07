@@ -190,16 +190,20 @@ export function Switch({ checked, onChange, label, hint, clamp }: { checked: boo
   )
 }
 
-export function Segmented<T extends string>({ value, onChange, options, label, plain }: { value: T; onChange: (v: T) => void; label: string; options: { value: T; label: string; icon?: LucideIcon }[]; plain?: boolean }) {
-  // Plain tabs are just words: the chosen one reads brighter, nothing else changes.
+export function Segmented<T extends string>({ value, onChange, options, label, plain, iconsOnly }: { value: T; onChange: (v: T) => void; label: string; options: { value: T; label: string; icon?: LucideIcon }[]; plain?: boolean; iconsOnly?: boolean }) {
+  // Plain tabs are just words: the chosen one reads brighter, nothing else changes. Where space is short
+  // (iconsOnly) they become icons, each named by its tooltip.
   if (plain) return (
-    <div role="radiogroup" aria-label={label} className="flex shrink-0 items-center gap-3.5">
-      {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} aria-label={o.label}
-          className={cx('h-6 text-xs font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'text-fg' : 'text-fg-3 hover:text-fg-2')}>
-          {o.label}
-        </button>
-      ))}
+    <div role="radiogroup" aria-label={label} className={cx('flex shrink-0 items-center', iconsOnly ? 'gap-1' : 'gap-3.5')}>
+      {options.map((o) => {
+        const tab = (
+          <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} aria-label={o.label}
+            className={cx('h-6 text-xs font-medium whitespace-nowrap transition-colors duration-150', iconsOnly && o.icon && 'inline-flex w-7 items-center justify-center rounded-sm hover:bg-hover', value === o.value ? 'text-fg' : 'text-fg-3 hover:text-fg-2')}>
+            {iconsOnly && o.icon ? <o.icon size={15} strokeWidth={1.75} /> : o.label}
+          </button>
+        )
+        return iconsOnly && o.icon ? <Tip key={o.value} label={o.label}>{tab}</Tip> : tab
+      })}
     </div>
   )
   return (

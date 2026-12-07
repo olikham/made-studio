@@ -50,7 +50,8 @@ export function QaPanel({ project }: { project: Project }) {
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] divide-x divide-line" data-testid="qa-panel">
+    <div className="@container h-full min-h-0">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_minmax(0,1fr)] divide-line @[960px]:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] @[960px]:grid-rows-1 @[960px]:divide-x [&>section:nth-child(2)]:border-l [&>section:nth-child(2)]:border-line @[960px]:[&>section:nth-child(2)]:border-l-0 [&>section:nth-child(3)]:col-span-2 [&>section:nth-child(3)]:border-t [&>section:nth-child(3)]:border-line @[960px]:[&>section:nth-child(3)]:col-span-1 @[960px]:[&>section:nth-child(3)]:border-t-0" data-testid="qa-panel">
       <section aria-label="Automatic checks" className="flex min-h-0 flex-col overflow-auto p-2">
         <h3 className="label mb-1">Automatic</h3>
         <ul>
@@ -152,6 +153,7 @@ export function QaPanel({ project }: { project: Project }) {
           )}
         </div>
       </section>
+    </div>
     </div>
   )
 }

@@ -115,9 +115,9 @@ export function Sidebar() {
     : <li key={title} className="flex items-center gap-2 px-2.5 pt-5 pb-2 text-2xs font-medium tracking-[0.06em] text-fg-4 uppercase">{title}<span className="h-px flex-1 bg-gradient-to-r from-line to-transparent" /></li>
 
   return (
-    <nav aria-label="Main" className={cx('glass mb-2 ml-2 flex shrink-0 flex-col overflow-auto rounded-[20px] p-2.5', collapsed ? 'w-16' : 'w-60')}>
+    <nav aria-label="Main" className={cx('glass mb-2 ml-2 flex shrink-0 flex-col overflow-hidden rounded-[20px] p-2.5', collapsed ? 'w-16' : 'w-60')}>
       <button type="button" onClick={() => useApp.setState({ newProject: true })} aria-label="New video"
-        className={cx('halo group relative mb-4 flex h-10 items-center gap-2.5 rounded-xl bg-accent font-semibold text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_8px_28px_-8px_var(--accent)] transition-[transform,box-shadow] duration-200 ease-out-strong hover:shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_10px_36px_-6px_var(--accent)] active:scale-[0.98]',
+        className={cx('halo group relative mb-4 flex h-10 shrink-0 items-center gap-2.5 rounded-xl bg-accent font-semibold text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_8px_28px_-8px_var(--accent)] transition-[transform,box-shadow] duration-200 ease-out-strong hover:shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_10px_36px_-6px_var(--accent)] active:scale-[0.98]',
           collapsed ? 'justify-center' : 'px-3')}>
         {/* A slow sheen crosses the button on hover. */}
         <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
@@ -126,6 +126,8 @@ export function Sidebar() {
         <Plus size={17} strokeWidth={2.5} />
         {!collapsed && <><span className="flex-1 text-left">New video</span><kbd className="rounded-sm bg-on-accent/12 px-1 font-sans text-2xs font-medium">{keyLabel(sc.newProject)}</kbd></>}
       </button>
+      {/* Only the page list scrolls: New video and Settings stay in view in a short window. */}
+      <div className="no-scrollbar -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
       <ul className="flex flex-col gap-px">
         {GROUPS.map((g) => [g.title && heading(g.title), ...g.items.map((i) => row(i))])}
         {collapsed && <li aria-hidden className="mx-2 my-2 h-px bg-line" />}
@@ -141,8 +143,8 @@ export function Sidebar() {
         </li>
         {showBusiness && BUSINESS.map((i) => row(i))}
       </ul>
-      <div className="flex-1" />
-      <ul>{row({ page: 'settings', label: 'Settings', icon: Settings })}</ul>
+      </div>
+      <ul className="shrink-0 pt-1">{row({ page: 'settings', label: 'Settings', icon: Settings })}</ul>
       <div className={cx('mt-1 flex', collapsed ? 'justify-center' : 'justify-end', forced && 'hidden')}>
         <IconButton label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} keys={keyLabel(sc.toggleNav)} icon={PanelLeft} side="right" onClick={toggleSidebar} />
       </div>
