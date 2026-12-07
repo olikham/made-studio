@@ -21,11 +21,34 @@ export interface ContextInput {
   /** The footage log and the speech placed on the timeline. */
   footage?: FootageLog[]
   speech?: FilmLine[]
+  /** The final words of the latest finished edit: what was done and what is still open. */
+  lastReport?: { editor: string; at: string; text: string } | null
+  /** The latest check result. */
+  lastCheck?: { ok: boolean; errors: number; warnings: number } | null
+}
+
+export const REPORT_CAP = 1500
+const NL = '\n'
+
+/** The last report, trimmed to its cap on a line or sentence end where possible. */
+export function lastReportSection(report: ContextInput['lastReport'], check: ContextInput['lastCheck']): string {
+  const parts: string[] = []
+  if (report?.text.trim()) {
+    let text = report.text.trim()
+    if (text.length > REPORT_CAP) {
+      const cut = text.slice(0, REPORT_CAP)
+      const end = Math.max(cut.lastIndexOf(NL), cut.lastIndexOf('. '))
+      text = `${end > REPORT_CAP * 0.6 ? cut.slice(0, end + 1) : cut}…`
+    }
+    parts.push(`## Last edit report (${report.editor}, ${report.at.slice(0, 16).replace('T', ' ')})`, quoted(text))
+  }
+  if (check) parts.push(`${parts.length ? '' : `## Last check${NL}`}Last check: ${check.ok ? 'passed' : 'failed'}, ${check.errors} ${check.errors === 1 ? 'error' : 'errors'}, ${check.warnings} ${check.warnings === 1 ? 'warning' : 'warnings'}.`)
+  return parts.length ? `${parts.join(NL)}${NL}${NL}` : ''
 }
 
 const quoted = (text: string) => (text.trim() ? text.trim().split('\n').map((l) => `> ${l}`).join('\n') : '> (none provided)')
 
-export function buildContext({ project: p, timeline, assets, history, version, style, skills = [], references = [], beats = null, footage = [], speech = [] }: ContextInput, notes: string): string {
+export function buildContext({ project: p, timeline, assets, history, version, style, skills = [], references = [], beats = null, footage = [], speech = [], lastReport = null, lastCheck = null }: ContextInput, notes: string): string {
   const scenes = timeline
     ? timeline.tracks.flatMap((t) => t.clips.map((c) => `- ${c.start.toFixed(2)}–${c.end.toFixed(2)}s [${c.kind}] ${c.label} (${c.file}${c.ref ?? ''})`)).slice(0, 80)
     : ['- Timeline could not be read. Inspect index.html.']
@@ -76,7 +99,7 @@ ${scenes.join('\n')}
 ${beatsSection(beats)}${footageSection(footage, speech)}## Available assets
 ${assets.length ? assets.map((a) => `- ${a.relPath} (${a.kind}${a.duration ? `, ${a.duration.toFixed(1)}s` : ''}${a.width ? `, ${a.width}×${a.height}` : ''})${a.missing ? ' — MISSING' : ''}`).join('\n') : '- None imported yet.'}
 
-## Completed requests (newest last)
+${lastReportSection(lastReport, lastCheck)}## Completed requests (newest last)
 ${history.length ? history.map((h) => `- [${h.agent}/${h.role}] ${h.status}: ${h.prompt.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n') : '- None yet.'}
 
 ## Decisions, pending tasks and known issues

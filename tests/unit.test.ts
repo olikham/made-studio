@@ -174,6 +174,20 @@ ${body}`); writeFileSync(join(home, '.claude', 'skills', name, 'references', 're
     expect(text).toContain('## House style')
     expect(text).toContain('- mograph: mograph taste')
   })
+  it('carries the last edit report and check into the project context, capped', () => {
+    const project = projectInput.parse({ name: 'Ad', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: 'shorts', width: 1080, height: 1920, fps: 30, duration: 15, deadline: '', price: 0 })
+    const base = { project: { ...project, id: 'p', dir: 'x', status: 'brief' as const, createdAt: '', updatedAt: '' }, timeline: null, assets: [], history: [], version: null }
+    const text = buildContext({ ...base, lastReport: { editor: 'Claude', at: '2026-12-07T10:30:00Z', text: 'Tightened the hook.\nStill open: logo is low-res.' }, lastCheck: { ok: false, errors: 2, warnings: 1 } }, '')
+    expect(text).toContain('## Last edit report (Claude, 2026-12-07 10:30)')
+    expect(text).toContain('> Still open: logo is low-res.')
+    expect(text).toContain('Last check: failed, 2 errors, 1 warning.')
+    expect(text.indexOf('## Last edit report')).toBeLessThan(text.indexOf('## Completed requests'))
+    const long = buildContext({ ...base, lastReport: { editor: 'Claude', at: '2026-12-07T10:30:00Z', text: 'Did a thing. '.repeat(400) } }, '')
+    const section = long.slice(long.indexOf('## Last edit report'), long.indexOf('## Completed requests'))
+    expect(section.length).toBeLessThan(1700)
+    expect(section).toContain('…')
+    expect(buildContext(base, '')).not.toContain('## Last edit report')
+  })
 })
 
 describe('references', () => {

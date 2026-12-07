@@ -30,6 +30,8 @@ const addEvent = (data) => db.prepare('INSERT INTO events(sessionId, data) VALUE
 addEvent({ t: 'user', text: 'Make the headline larger', time: null, range: null, attachments: [], role: 'editor' })
 addEvent({ t: 'files', files: [{ path: 'index.html', change: 'modified' }], before: 'a', after: 'b' })
 addEvent({ t: 'review', round: 1, images, reviewedByEditor: false })
+addEvent({ t: 'text', id: 'r1', text: 'Made the headline 96px and held it 1.4s.\nStill open: the logo file is low resolution.' })
+addEvent({ t: 'validation', ok: false, errors: 1, warnings: 2 })
 addEvent({ t: 'end', status: 'completed', durationMs: 61_000 })
 // An older run whose frames were cleared to save space.
 const oldId = randomUUID()
@@ -130,6 +132,13 @@ try {
       const placeholder = report.findings.find((f) => f.code === 'house_placeholder')
       assert(placeholder?.severity === 'error' && !report.ok, `placeholder not caught: ${JSON.stringify(report.findings.filter((f) => f.category === 'house'))}`)
     } finally { writeFileSync(file, original) }
+  })
+
+  await check('the next editor starts from the last edit report and check', async () => {
+    await s.call('agent.handoff', { projectId: project.id, agent: 'manual', role: 'editor', text: 'Next change', model: '', effort: 'medium', attachments: [], time: null, range: null, resume: false })
+    const ctx = readFileSync(join(project.dir, 'PROJECT_CONTEXT.md'), 'utf8')
+    assert(ctx.includes('## Last edit report') && ctx.includes('Still open: the logo file is low resolution.'), 'no last edit report in PROJECT_CONTEXT.md')
+    assert(ctx.includes('Last check: failed, 1 error, 2 warnings.'), 'no last check line')
   })
 
   await check('the review round setting is on by default and stays changed', async () => {

@@ -33,3 +33,11 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 - QA › Automatic has a "House style" row.
 - Checked: 6 unit tests (the bundled example has no house errors); `quality.mjs` 6/6 including a planted
   "Lorem ipsum" caught as an error; QA screenshot.
+
+## U11. The next editor starts from the last report
+- `PROJECT_CONTEXT.md` gains "Last edit report": the final message of the latest completed edit (what was
+  done, what is still open), capped at 1,500 characters on a sentence end, plus the latest check result.
+- **Decision:** the check line comes from editor runs (their validation events), not from a manual Check
+  click, so it always matches the report above it.
+- Checked: unit test (content, order, cap); `quality.mjs` 7/7 including a manual-handoff refresh that
+  writes the section.

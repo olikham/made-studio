@@ -170,6 +170,27 @@ export class AgentRunner {
   /** Writes the project's saved style into its folder and returns the style's name. Set by the IPC layer. */
   prepareStyle: (project: Project) => string | null = () => null
 
+  /** The latest finished edit's own report and the latest check, for the next editor to start from. */
+  private lastOutcome(projectId: string): { lastReport: { editor: string; at: string; text: string } | null; lastCheck: { ok: boolean; errors: number; warnings: number } | null } {
+    let lastReport = null, lastCheck = null
+    try {
+      const row = this.db.get<{ data: string; editor: string; startedAt: string }>(
+        `SELECT e.data, COALESCE(ed.name, s.agent) AS editor, s.startedAt FROM events e JOIN sessions s ON s.id = e.sessionId LEFT JOIN editors ed ON ed.id = s.editorId
+         WHERE s.projectId = ? AND s.status = 'completed' AND e.data LIKE '{"t":"text"%' ORDER BY e.seq DESC LIMIT 1`, projectId)
+      if (row) {
+        const event = JSON.parse(row.data) as { text?: string }
+        if (event.text?.trim()) lastReport = { editor: row.editor, at: row.startedAt, text: event.text }
+      }
+      const check = this.db.get<{ data: string }>(
+        `SELECT e.data FROM events e JOIN sessions s ON s.id = e.sessionId WHERE s.projectId = ? AND e.data LIKE '{"t":"validation"%' ORDER BY e.seq DESC LIMIT 1`, projectId)
+      if (check) {
+        const v = JSON.parse(check.data) as { ok: boolean; errors: number; warnings: number }
+        lastCheck = { ok: !!v.ok, errors: Number(v.errors) || 0, warnings: Number(v.warnings) || 0 }
+      }
+    } catch (error) { log('error', 'read the last edit report', error) }
+    return { lastReport, lastCheck }
+  }
+
   private async refreshContext(projectId: string): Promise<Timeline | null> {
     const project = this.projects.require(projectId)
     const line = await timeline(project.dir).catch(() => null)
@@ -188,6 +209,7 @@ export class AgentRunner {
       beats: cachedBeatMap(project.dir, line),
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
         'SELECT COALESCE(e.name, s.agent) AS agent, s.role, s.prompt, s.status FROM sessions s LEFT JOIN editors e ON e.id = s.editorId WHERE s.projectId = ? ORDER BY s.startedAt DESC LIMIT 15', projectId).reverse(),
+      ...this.lastOutcome(projectId),
       version: await this.checkpoints.head(projectId, project.dir)
     })
     return line
