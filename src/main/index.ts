@@ -123,6 +123,7 @@ function createWindow(theme: 'dark' | 'light') {
     show: false,
     backgroundColor: theme === 'dark' ? '#101113' : '#f4f5f6',
     title: 'Made Studio',
+    icon: join(__dir, '../../resources/icon.ico'),
     titleBarStyle: 'hidden',
     titleBarOverlay: overlay(theme),
     webPreferences: {
