@@ -10,12 +10,12 @@ import { now, seek, useWork } from './store'
 
 const role = (r: string) => { localStorage.setItem('role', r); window.dispatchEvent(new CustomEvent('studio:role', { detail: r })) }
 
-function Row({ ok, warn, label, detail, action }: { ok: boolean | null; warn?: boolean; label: string; detail: string; action?: React.ReactNode }) {
+function Row({ ok, warn, label, detail, action, ...rest }: { ok: boolean | null; warn?: boolean; label: string; detail: string; action?: React.ReactNode; 'data-testid'?: string }) {
   const Icon = ok === null ? CircleDashed : ok ? (warn ? CircleAlert : CircleCheck) : CircleX
   return (
-    <li className="flex items-center gap-2 border-b border-line py-1.5">
+    <li className="flex items-center gap-2 border-b border-line py-1.5" {...rest}>
       <Icon size={14} aria-label={ok === null ? 'not run' : ok ? (warn ? 'warning' : 'passed') : 'failed'} className={cx('shrink-0', ok === null ? 'text-fg-4' : ok ? (warn ? 'text-warn' : 'text-ok') : 'text-bad')} />
-      <span className="min-w-0 flex-1"><span className="block text-xs">{label}</span><span className="block truncate text-2xs text-fg-3">{detail}</span></span>
+      <span className="min-w-0 flex-1"><span className="block text-xs">{label}</span><span className="block truncate text-2xs text-fg-3" title={detail}>{detail}</span></span>
       {action}
     </li>
   )
@@ -49,6 +49,12 @@ export function QaPanel({ project }: { project: Project }) {
           <Row ok={qa.validation ? qa.validation.ok : null} warn={!!qa.validation?.warnings} label="Composition check"
             detail={qa.validation ? `${qa.validation.errors} errors · ${qa.validation.warnings} warnings · ${ago(qa.validation.ranAt)}` : 'Not run yet'}
             action={<Button size="sm" icon={ShieldCheck} busy={checking} disabled={busy === 'agent'} onClick={() => void useWork.getState().check()}>Run</Button>} />
+          {validation && !validation.failure && (() => {
+            const house = validation.findings.filter((f) => f.category === 'house')
+            const errors = house.filter((f) => f.severity === 'error').length
+            return <Row ok={!errors} warn={house.length > errors} label="House style" data-testid="house-row"
+              detail={house.length ? house.slice(0, 3).map((f) => f.message).join(' · ') : 'Type size, words on screen, holds, ending and easing all meet the quality bar'} />
+          })()}
           <Row ok={qa.render ? qa.render.status === 'completed' && !qa.render.failed : null} warn={!!qa.render?.warned} label="Latest render verification"
             detail={qa.render ? `${qa.render.status === 'completed' ? `${qa.render.failed} failed · ${qa.render.warned} warnings` : 'Render failed'} · ${ago(qa.render.at)}` : 'No render yet'}
             action={<IconButton label="Render" icon={Film} onClick={() => window.dispatchEvent(new Event('studio:render'))} />} />

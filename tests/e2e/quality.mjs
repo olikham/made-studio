@@ -116,6 +116,22 @@ try {
     await s.shot('q-03-qa-render-findings')
   })
 
+  await check('the check adds the house quality bar, and QA shows it', async () => {
+    await page.getByRole('radio', { name: 'QA' }).click()
+    await page.getByTestId('qa-panel').getByRole('button', { name: 'Run', exact: true }).click()
+    const row = page.getByTestId('house-row')
+    await row.waitFor({ timeout: 120_000 })
+    await s.shot('q-04-qa-house-style')
+    const file = join(project.dir, 'index.html')
+    const original = readFileSync(file, 'utf8')
+    try {
+      writeFileSync(file, original.replace(/(<div[^>]*data-composition-id[^>]*>)/, '$1<p class="clip" data-start="0" data-duration="2" data-track-index="9">Lorem ipsum dolor</p>'))
+      const report = await s.call('validate.run', { projectId: project.id })
+      const placeholder = report.findings.find((f) => f.code === 'house_placeholder')
+      assert(placeholder?.severity === 'error' && !report.ok, `placeholder not caught: ${JSON.stringify(report.findings.filter((f) => f.category === 'house'))}`)
+    } finally { writeFileSync(file, original) }
+  })
+
   await check('the review round setting is on by default and stays changed', async () => {
     await nav('Settings')
     const toggle = page.getByRole('switch', { name: 'Send a fix round when an editor skips its review' })

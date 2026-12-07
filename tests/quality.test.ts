@@ -358,3 +358,53 @@ describe('deferred fixes', async () => {
     expect(() => pruneReviews(join(dir, 'missing'), 2, 'x')).not.toThrow()
   })
 })
+
+describe('house quality lint', async () => {
+  const { houseLint, clipsOf } = await import('../src/shared/house-lint')
+  const { readFileSync } = await import('node:fs')
+  const page = (body: string, css = '', script = '', duration = 6) => `<!doctype html><html><head><style>${css}</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="${duration}" data-width="1080" data-height="1920">${body}</div>
+<script>${script}</script></body></html>`
+  const codes = (html: string) => houseLint(html).map((f) => f.code)
+
+  it('passes the bundled example with no errors', () => {
+    const html = readFileSync('examples/made-by-ollie-ident/index.html', 'utf8')
+    const found = houseLint(html)
+    expect(found.filter((f) => f.severity === 'error')).toEqual([])
+    expect(found.every((f) => f.category === 'house')).toBe(true)
+    expect(clipsOf(html).map((c) => c.id)).toEqual(['open', 'close'])
+  })
+
+  it('flags small type, scaled for landscape', () => {
+    expect(codes(page('<p class="clip" data-start="0" data-duration="6">Hi there</p>', '.cap { font-size: 30px; }'))).toContain('house_small_text')
+    expect(codes(page('<p class="clip" data-start="0" data-duration="6">Hi there</p>', 'h1 { font-size: 64px; }'))).not.toContain('house_small_text')
+    const wide = page('<p class="clip" data-start="0" data-duration="6">Hi</p>', 'p { font-size: 36px }').replace('data-width="1080" data-height="1920"', 'data-width="1920" data-height="1080"')
+    expect(codes(wide)).toContain('house_small_text')
+    expect(codes(page('<p class="clip" data-start="0" data-duration="6" style="font-size: 20px">Hi</p>'))).toContain('house_small_text')
+  })
+
+  it('flags too many words and holds too short to read', () => {
+    expect(codes(page('<p class="clip" data-start="0" data-duration="6">One two three four five six seven eight nine ten</p>'))).toContain('house_too_many_words')
+    expect(codes(page('<p class="clip" data-start="0" data-duration="0.6">Short line here</p><p class="clip" data-start="0.6" data-duration="5.4">End card</p>'))).toContain('house_short_hold')
+    expect(codes(page('<p class="clip" data-start="0" data-duration="2">Six words held for long enough</p><p class="clip" data-start="2" data-duration="4">End</p>'))).not.toContain('house_short_hold')
+  })
+
+  it('judges a scene by its timed parts, not their sum', () => {
+    const scene = '<section class="clip" data-start="0" data-duration="6"><p class="clip" data-start="0" data-duration="3">Five words in this line</p><p class="clip" data-start="3" data-duration="3">And five more words here</p></section>'
+    expect(codes(page(scene))).not.toContain('house_too_many_words')
+  })
+
+  it('checks the ending is held and filled', () => {
+    expect(codes(page('<p class="clip" data-start="0" data-duration="4">Hello</p>'))).toContain('house_empty_ending')
+    expect(codes(page('<p class="clip" data-start="0" data-duration="5">Hello</p><p class="clip" data-start="5" data-duration="1">Buy now</p>'))).toContain('house_short_ending')
+    expect(codes(page('<p class="clip" data-start="0" data-duration="4">Hello</p><p class="clip" data-start="4" data-duration="2">Buy now</p>'))).not.toContain('house_short_ending')
+  })
+
+  it('flags linear eases on moves and placeholder copy as an error', () => {
+    const body = '<p id="t" class="clip" data-start="0" data-duration="6">Hello</p>'
+    expect(codes(page(body, '', 'tl.from("#t", { y: 40, duration: 0.5, ease: "none" }, 0);'))).toContain('house_linear_ease')
+    expect(codes(page(body, '', 'tl.from("#t", { y: 40, duration: 0.5, ease: "power3.out" }, 0);'))).not.toContain('house_linear_ease')
+    const lorem = houseLint(page('<p class="clip" data-start="0" data-duration="6">Lorem ipsum dolor</p>'))
+    expect(lorem.find((f) => f.code === 'house_placeholder')?.severity).toBe('error')
+  })
+})

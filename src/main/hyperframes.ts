@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +8,7 @@ import { checkArgs } from '@shared/platform-checks'
 import { hyperframesCli, log } from './env'
 import { childEnv, extractJson, killTree, nodeBin, run, type RunOptions } from './proc'
 import { readParams } from './parameters'
+import { houseLint } from '@shared/house-lint'
 import { parseReview } from '@shared/review'
 
 export function hf(args: string[], options: RunOptions = {}) {
@@ -104,13 +105,24 @@ export function parseCheck(data: Record<string, unknown>): ValidationReport {
   }
 }
 
+/** Adds the house quality bar (src/shared/house-lint.ts) to a check report. */
+export function withHouseLint(dir: string, report: ValidationReport): ValidationReport {
+  let html: string
+  try { html = readFileSync(join(dir, 'index.html'), 'utf8') } catch { return report }
+  const house = houseLint(html)
+  if (!house.length) return report
+  const findings = [...report.findings, ...house]
+  const errorCount = findings.filter((f) => f.severity === 'error').length
+  return { ...report, findings, errorCount, warningCount: findings.filter((f) => f.severity === 'warning').length, ok: report.ok && errorCount === 0 }
+}
+
 export async function validate(dir: string, platform: FormatId): Promise<ValidationReport> {
   const result = await hf(['check', dir, '--json', '--no-cache', ...checkArgs(platform)], { timeoutMs: 360_000 })
   const data = extractJson<Record<string, unknown>>(result.stdout)
   if (data && ('lint' in data || 'ok' in data)) {
     const report = parseCheck(data)
     if (!report.ok && !report.errorCount) report.failure = String(data.error ?? lastLines(result.stderr))
-    return report
+    return withHouseLint(dir, report)
   }
   return {
     ok: false, errorCount: 0, warningCount: 0, findings: [], ranAt: new Date().toISOString(),

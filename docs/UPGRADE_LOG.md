@@ -21,3 +21,15 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
   no longer waits for a second 9–17 s check.
 - Checked: unit tests for `decideRound`, `reviewPrompt`, `findingLines`; `quality.mjs` 5/5. A real edit
   needs a live run (not done: no AI usage in this upgrade).
+
+## U6. House quality bar checked from the source
+- New `src/shared/house-lint.ts` runs with every `hyperframes check`: type under 40 px at 1080 wide (short
+  side for landscape), more than eight words in one beat, holds shorter than 0.3 s a word (1 s minimum),
+  nothing on screen at the end or a final beat under 1.5 s, linear eases on moves, placeholder copy.
+- **Decision:** only placeholder copy (lorem ipsum, TODO, TBD, "[your logo]") is an error, so it sends the
+  review round; the rest are warnings, because a kicker at 38 px or a steady linear drift can be right.
+  Eight words, not seven, to allow for "about seven".
+- A scene that holds timed parts is judged through its parts.
+- QA › Automatic has a "House style" row.
+- Checked: 6 unit tests (the bundled example has no house errors); `quality.mjs` 6/6 including a planted
+  "Lorem ipsum" caught as an error; QA screenshot.
