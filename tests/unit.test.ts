@@ -26,7 +26,7 @@ const { Database, MIGRATIONS } = await import('../src/main/db')
 const { SettingsStore } = await import('../src/main/settings')
 const { Checkpoints } = await import('../src/main/checkpoints')
 const { buildContext } = await import('../src/main/context')
-const { listSkills, syncHouseSkills } = await import('../src/main/skills')
+const { listSkills, syncHouseSkills, usesAdobe } = await import('../src/main/skills')
 
 const temp = () => mkdtempSync(join(tmpdir(), 'ms-'))
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
@@ -160,13 +160,20 @@ ${body}`); writeFileSync(join(home, '.claude', 'skills', name, 'references', 're
   afterAll(() => { process.env.USERPROFILE = before.USERPROFILE; process.env.HOME = before.HOME })
 
   it('turns on skills written for HyperFrames until the user chooses', () => {
-    expect(listSkills().map((s) => [s.name, s.video])).toEqual([['mograph', true], ['podcast', false]])
+    expect(listSkills().map((s) => [s.name, s.video, s.adobe, s.bundled])).toEqual([['mograph', true, false, false], ['talking-head', true, false, true], ['podcast', false, true, false]])
     const dir = temp()
-    expect(syncHouseSkills(dir, null).map((s) => s.name)).toEqual(['mograph'])
+    expect(syncHouseSkills(dir, null).map((s) => s.name)).toEqual(['mograph', 'talking-head'])
+    expect(existsSync(join(dir, '.claude', 'skills', 'talking-head', 'SKILL.md'))).toBe(true)
     expect(readFileSync(join(dir, '.claude', 'skills', 'mograph', 'references', 'recipes.md'), 'utf8')).toBe('timings')
     expect(existsSync(join(dir, '.agents', 'skills', 'mograph', 'SKILL.md'))).toBe(true)
     expect(existsSync(join(dir, '.claude', 'skills', 'podcast'))).toBe(false)
-    expect(syncHouseSkills(dir, ['podcast']).map((s) => s.name)).toEqual(['podcast'])
+    expect(syncHouseSkills(dir, ['podcast']).map((s) => s.name)).toEqual(['talking-head', 'podcast'])
+    expect(syncHouseSkills(dir, ['podcast', '-talking-head']).map((s) => s.name)).toEqual(['podcast'])
+  })
+  it('tells skills that build in Adobe tools from ones that refuse them', () => {
+    expect(usesAdobe('Build the comp in After Effects with ExtendScript.')).toBe(true)
+    expect(usesAdobe('HyperFrames only: no After Effects or Premiere.')).toBe(false)
+    expect(usesAdobe('Kinetic type in HyperFrames.')).toBe(false)
   })
   it('names the house style in the project context', () => {
     const project = projectInput.parse({ name: 'Ad', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: 'shorts', width: 1080, height: 1920, fps: 30, duration: 15, deadline: '', price: 0 })
@@ -430,5 +437,20 @@ describe('outreach', () => {
     expect(again.clientId).toBe(first.clientId)
     expect(business.list('clients')).toHaveLength(1)
     expect(business.get('clients', first.clientId)).toMatchObject({ name: 'Fitly', website: 'https://fitly.app' })
+  })
+})
+
+describe('edit routing', async () => {
+  const { preferredEditorId } = await import('../src/shared/routing')
+  const claude = { id: 'c', provider: 'claude' as const, signedIn: true }
+  const gpt = { id: 'g', provider: 'codex' as const, signedIn: true }
+  it('sends video edits to Claude unless a choice was made', () => {
+    expect(preferredEditorId([gpt, claude], null, '', 'manual')).toBe('c')
+    expect(preferredEditorId([gpt, claude], 'g', '', 'manual')).toBe('g')
+    expect(preferredEditorId([gpt, claude], null, 'g', 'manual')).toBe('g')
+    expect(preferredEditorId([gpt, { ...claude, signedIn: false }], null, '', 'manual')).toBe('g')
+    expect(preferredEditorId([{ ...gpt, signedIn: false }, { ...claude, signedIn: false }], null, '', 'manual')).toBe('c')
+    expect(preferredEditorId([], null, '', 'manual')).toBe('manual')
+    expect(preferredEditorId([claude], 'manual', '', 'manual')).toBe('manual')
   })
 })

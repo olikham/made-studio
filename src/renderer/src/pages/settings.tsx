@@ -40,9 +40,12 @@ function HouseSkills() {
   const toggle = (name: string, on: boolean) => {
     const next = skills.map((s) => (s.name === name ? { ...s, on } : s))
     setSkills(next)
-    void useApp.getState().saveSettings({ houseSkills: next.filter((s) => s.on).map((s) => s.name) })
+    // Made Studio's own skills are on unless switched off, so an off one is remembered as "-name".
+    void useApp.getState().saveSettings({ houseSkills: [...next.filter((s) => s.on).map((s) => s.name), ...next.filter((s) => s.bundled && !s.on).map((s) => `-${s.name}`)] })
   }
-  const row = (s: HouseSkill) => <Switch key={s.name} clamp checked={s.on} onChange={(on) => toggle(s.name, on)} label={s.video ? `${s.name} · made for HyperFrames` : s.name} hint={s.description} />
+  const tag = (s: HouseSkill) => [s.bundled ? 'Made Studio' : null, s.video ? 'made for HyperFrames' : null, s.adobe ? 'needs Adobe' : null].filter(Boolean).join(' · ')
+  const row = (s: HouseSkill) => <Switch key={s.name} clamp checked={s.on} onChange={(on) => toggle(s.name, on)} label={tag(s) ? `${s.name} · ${tag(s)}` : s.name}
+    hint={s.adobe ? `Uses Adobe tools you don't have (After Effects or Premiere), so it is not switched on for you. ${s.description}` : s.description} />
   const video = skills.filter((s) => s.video)
   const other = skills.filter((s) => !s.video)
   const othersOn = other.filter((s) => s.on).length

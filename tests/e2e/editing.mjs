@@ -153,6 +153,13 @@ try {
     await s.shot('e-05-captions-chip')
   })
 
+  await check('a ChatGPT editor doing a video edit is pointed out (Claude edits here)', async () => {
+    const picker = await page.getByTestId('editor-picker').textContent()
+    const note = page.getByTestId('edit-routing-note')
+    if (/ChatGPT|Codex/.test(picker ?? '')) { await note.waitFor({ timeout: 5000 }); await s.shot('e-05b-routing-note') }
+    else assert(!(await note.count()), 'note shown for a Claude editor')
+  })
+
   await check('the light theme reads cleanly', async () => {
     await s.call('settings.set', { theme: 'light' })
     await page.waitForTimeout(600)

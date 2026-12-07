@@ -4,7 +4,7 @@ import {
   ArrowUp, Bookmark, Brain, Check, ChevronRight, CircleAlert, CircleX, Clock, Copy, FileDiff, FileText, LoaderCircle,
   Paperclip, Pencil, Eye, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen, ChevronDown
 } from 'lucide-react'
-import { ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId, type StudioProgress } from '@shared/types'
+import { EDIT_ROLES, ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId, type StudioProgress } from '@shared/types'
 import { pathSteps, quickEdits, type PathStep } from '@shared/quick-edits'
 import { ago, api, attempt, cx, duration, timecode, useApp } from '../lib'
 import { NEAR_LIMIT, peakUse, roomiestEditor, usageSummary } from '@shared/limits'
@@ -445,6 +445,7 @@ export function AgentPanel({ project }: { project: Project }) {
               : <Button variant="primary" icon={agent === 'manual' ? Copy : ArrowUp} busy={sending} disabled={!draft.trim() || !!busy || (agent !== 'manual' && (info?.available === false || !editor?.signedIn))} onClick={send} title={agent === 'claude' || agent === 'codex' ? `Ctrl+Enter · sent to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'} with the files it reads` : 'Ctrl+Enter'}>{agent === 'manual' ? 'Prepare handoff' : 'Send'}</Button>}
           </div>
         </div>
+        {agent === 'codex' && EDIT_ROLES.includes(role) && busy !== 'render' && <p className="mt-1.5 truncate px-1 text-2xs text-fg-3" data-testid="edit-routing-note" title="Claude does the video editing in this studio; ChatGPT is for research and drafts. Pick a Claude editor at the top of this panel.">Video edits are set to go to Claude. Using ChatGPT for this edit.</p>}
         {(busy === 'render' || agent === 'manual') && <p className="mt-1.5 truncate px-1 text-2xs text-fg-4">{busy === 'render' ? 'Editing is paused while this project renders.' : 'Nothing is sent. You paste the prompt where you choose.'}</p>}
       </div>
 

@@ -144,6 +144,8 @@ export const ROLES = {
   qa: { label: 'QA reviewer', brief: 'Review only. Run checks and snapshots, report problems by timestamp, and do not edit composition files.' },
   revision: { label: 'Revision specialist', brief: 'Apply exactly the requested client revision with the smallest correct change. Do not restyle anything else.' }
 } as const
+/** Roles that change the composition (video edits, which go to Claude). */
+export const EDIT_ROLES: RoleId[] = ['editor', 'motion', 'sound', 'revision']
 export type RoleId = keyof typeof ROLES
 
 export type AgentEvent =
@@ -431,7 +433,13 @@ export interface Settings {
 }
 
 /** One of the user's own skills, as offered to editors. */
-export interface HouseSkill { name: string; description: string; video: boolean; on: boolean }
+export interface HouseSkill {
+  name: string; description: string; video: boolean; on: boolean
+  /** Builds in After Effects or Premiere, which this studio does not have. */
+  adobe: boolean
+  /** Ships with Made Studio (resources/skills). */
+  bundled: boolean
+}
 
 /** An image or clip in studio/references that shows the look the user wants. */
 export interface Reference { name: string; kind: 'image' | 'video' | 'other'; url: string; addedAt: number }

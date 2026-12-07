@@ -41,3 +41,17 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
   click, so it always matches the report above it.
 - Checked: unit test (content, order, cap); `quality.mjs` 7/7 including a manual-handoff refresh that
   writes the section.
+
+## U7. Claude edits; Adobe skills flagged; a HyperFrames talking-head skill
+- With no saved choice and no default editor, a project picks a signed-in Claude editor first. A saved choice
+  or the Settings default still wins. **Decision:** ChatGPT is never blocked from editing; when it is
+  chosen for an edit role, one line under the composer says "Video edits are set to go to Claude".
+- Skills that build in After Effects or Premiere are marked "needs Adobe" and are not switched on by
+  default. A skill that only *refuses* Adobe ("no After Effects") is not flagged.
+- New bundled skill `resources/skills/talking-head`: the taste from your podcast skill (story, cutting on
+  silence, a camera change on every cut, split screens, reactions, passes), rebuilt for HyperFrames only.
+  **Decision:** bundled skills stay on unless switched off (saved as `-name`), so it reaches you even
+  though you already chose skills; your own skill of the same name wins. Your `podcast-edit` skill was
+  read for its taste and not changed.
+- Checked: unit tests (routing, Adobe detection, bundled sync); new `tests/e2e/skills.mjs` 3/3 with a
+  temporary home folder; `editing.mjs` 8/8 with the routing note; Settings screenshot.

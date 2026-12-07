@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import { z } from 'zod'
 import { QA_FORMAT, STORYBOARD_FORMAT } from '@shared/formats'
-import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSession, type Project, type RoleId, type StudioEvent, type Timeline, type ValidationReport } from '@shared/types'
+import { EDIT_ROLES, mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSession, type Project, type RoleId, type StudioEvent, type Timeline, type ValidationReport } from '@shared/types'
 import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
 import { writeContext } from '../context'
@@ -47,7 +47,7 @@ export const agentRequest = z.object({
 export const timecode = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(3).padStart(6, '0')}`
 
 /** Roles that change the composition, and so must check their work by eye before replying. */
-const EDITS: RoleId[] = ['editor', 'motion', 'sound', 'revision']
+const EDITS: RoleId[] = EDIT_ROLES
 
 /** Instructions a project still holds word for word from an older version are replaced; edited ones are left alone. */
 function upgradeInstructions(dir: string): void {

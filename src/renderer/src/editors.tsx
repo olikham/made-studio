@@ -1,4 +1,5 @@
 /** Editors: one per signed-in Claude or ChatGPT account. Pick one per edit, manage them in Settings. */
+import { preferredEditorId } from '@shared/routing'
 import { useEffect, useState } from 'react'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { toast } from 'sonner'
@@ -42,12 +43,8 @@ export function modelsFor(provider: Provider) {
   return useApp.getState().agents.find((a) => a.id === provider)?.models ?? []
 }
 
-/** The editor a project should use when it has no saved choice. */
-export function preferredEditor(editors: Editor[], saved: string | null, fallback: string): string {
-  if (saved === MANUAL) return MANUAL
-  const pick = [saved, fallback].map((id) => editors.find((e) => e.id === id)).find(Boolean)
-  return (pick ?? editors.find((e) => e.signedIn) ?? editors[0])?.id ?? MANUAL
-}
+/** The editor a project should use: see preferredEditorId. */
+export const preferredEditor = (editors: Editor[], saved: string | null, fallback: string): string => preferredEditorId(editors, saved, fallback, MANUAL)
 
 /** The editor chooser at the top of the agent panel. */
 export function EditorPicker({ value, onChange, disabled, compact }: { value: string; onChange: (id: string) => void; disabled?: boolean; compact?: boolean }) {
