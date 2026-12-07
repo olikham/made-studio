@@ -34,14 +34,24 @@ function Guides({ guide }: { guide: Guide }) {
   )
 }
 
-function Player({ src, project }: { src: string; project: Project }) {
+/**
+ * One HyperFrames player. Only the live player drives the playhead and play state; a stale one (the
+ * previous version, kept on screen while the new one loads) is paused and its events are ignored.
+ */
+function Player({ src, project, live = true }: { src: string; project: Project; live?: boolean }) {
   const ref = useRef<HyperframesPlayer>(null)
+  const isLive = useRef(live)
+  isLive.current = live
   const { range, loop } = useWork()
   useLayoutEffect(() => {
     const element = ref.current!
-    player.current = element
+    if (isLive.current) player.current = element
     const resume = useWork.getState().time
-    const on = (name: string, listener: (e: Event) => void) => { element.addEventListener(name, listener); return () => element.removeEventListener(name, listener) }
+    const on = (name: string, listener: (e: Event) => void) => {
+      const guarded = (e: Event) => { if (isLive.current) listener(e) }
+      element.addEventListener(name, guarded)
+      return () => element.removeEventListener(name, guarded)
+    }
     const off = [
       on('ready', (e) => {
         const duration = (e as CustomEvent<{ duration: number }>).detail.duration
@@ -58,6 +68,12 @@ function Player({ src, project }: { src: string; project: Project }) {
     ]
     return () => { off.forEach((f) => f()); if (player.current === element) player.current = null }
   }, [])
+  useEffect(() => {
+    if (live) return
+    const element = ref.current!
+    element.pause()
+    if (player.current === element) player.current = null
+  }, [live])
   useEffect(() => {
     const element = ref.current!
     element.rangeStart = range ? range[0] : null
@@ -79,6 +95,17 @@ export function Preview({ project }: { project: Project }) {
   const [annotatedAt, setAnnotatedAt] = useState<number | null>(null)
   const [full, setFull] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
+  // Keep the last version's frame on screen while a reload loads, instead of flashing to black.
+  const src = urls ? `${urls.playerUrl}?v=${version}` : null
+  // Worked out during render (not in an effect) so the old player's key never leaves the list and React
+  // keeps its instance, frame and all.
+  const [stale, setStale] = useState<string | null>(null)
+  const [shown, setShown] = useState(src)
+  if (src !== shown) {
+    setShown(src)
+    setStale(shown && src && shown.split('?')[0] === src.split('?')[0] ? shown : null)
+  }
+  useEffect(() => { if (ready || previewError) setStale(null) }, [ready, previewError])
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setSize({ w: entry.contentRect.width, h: entry.contentRect.height }))
@@ -112,7 +139,10 @@ export function Preview({ project }: { project: Project }) {
           urls ? <iframe title="HyperFrames Studio" src={urls.studioUrl} className="h-full w-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups" /> : <Spinner label="Starting HyperFrames" />
         ) : urls && !previewError ? (
           <div className="relative m-auto shrink-0 overflow-hidden rounded-[3px] shadow-[0_0_0_1px_oklch(1_0_0/9%),0_30px_80px_-24px_oklch(0_0_0/90%)]" style={{ width: project.width * scale, height: project.height * scale }}>
-            <Player key={`${urls.playerUrl}:${version}`} src={`${urls.playerUrl}?v=${version}`} project={project} />
+            {/* Keyed siblings, so the previous player keeps its instance (and its frame) when it turns stale. */}
+            {[stale, src].filter((u): u is string => !!u).map((u) => u === src
+              ? <div key={u} className={cx('absolute inset-0', stale && !ready && 'opacity-0')}><Player src={u} project={project} /></div>
+              : <div key={u} data-testid="stale-frame" aria-hidden className="pointer-events-none absolute inset-0"><Player src={u} project={project} live={false} /></div>)}
             {!full && <Guides guide={guide} />}
           </div>
         ) : null}

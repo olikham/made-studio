@@ -34,6 +34,9 @@ const overlaps = (a, b) => a && b && a.x < b.x + b.width && b.x < a.x + a.width 
 
 try {
   await page.evaluate((id) => localStorage.setItem('last-project', id), project.id)
+  // The copied fixture has new file times, so Git re-reads every file on the first checkpoint (about 15 s).
+  // Pay that once here, not inside the toast check.
+  await s.call('checkpoints.create', { projectId: project.id, label: 'Warm up history' })
   for (const [w, h] of [[1100, 700], [1280, 800], [1600, 940]]) {
     await check(`${w}×${h}: left tabs, header, QA and sidebar fit`, async () => {
       await s.size(w, h)
@@ -83,6 +86,38 @@ try {
     const line = await page.getByTestId('timeline').boundingBox()
     assert(!overlaps(toast, line), `toast ${JSON.stringify(toast)} covers timeline ${JSON.stringify(line)}`)
     await s.shot('l-toast')
+  })
+
+  await check('reloading the preview keeps the last frame on screen until the new one is ready (U15)', async () => {
+    await page.waitForFunction(() => !document.querySelector('[data-testid="stage"] [role="status"]'), null, { timeout: 30_000 })
+    await page.getByTestId('stage').hover()
+    await page.evaluate(() => {
+      const stage = document.querySelector('[data-testid="stage"]')
+      const before = stage.querySelector('hyperframes-player')
+      window.__staleSeen = null
+      const watch = new MutationObserver(() => {
+        const stale = stage.querySelector('[data-testid="stale-frame"]')
+        if (!stale || window.__staleSeen) return
+        window.__staleSeen = { stale: true, players: stage.querySelectorAll('hyperframes-player').length, sameElement: stale.querySelector('hyperframes-player') === before }
+        watch.disconnect()
+      })
+      watch.observe(stage, { childList: true, subtree: true })
+    })
+    await page.getByRole('button', { name: 'More preview options' }).click({ timeout: 5000 })
+    await page.getByRole('menuitem', { name: 'Reload preview' }).click({ timeout: 5000 })
+    // Straight after the reload the old player is still there, drawn underneath the loading one. The
+    // swap can be quick, so watch the DOM rather than poll for it.
+    const seen = await page.evaluate(() => window.__staleSeen)
+    assert(seen?.stale, 'the old frame was not kept during the reload')
+    assert(seen.players === 2 && seen.sameElement, `during the reload: ${JSON.stringify(seen)}`)
+    await page.getByTestId('stale-frame').waitFor({ state: 'detached', timeout: 30_000 })
+    assert(await page.locator('[data-testid="stage"] hyperframes-player').count() === 1, 'the old player was not removed')
+    // The live player drives the playhead: playing still works after the swap.
+    await page.getByRole('button', { name: 'Play', exact: true }).click({ timeout: 5000 })
+    await page.waitForTimeout(800)
+    await page.getByRole('button', { name: 'Pause', exact: true }).click({ timeout: 5000 })
+    const t = await page.evaluate(() => document.querySelector('[data-testid="stage"] hyperframes-player').currentTime)
+    assert(t > 0.2, `playback after the reload reached ${t}s`)
   })
 
   const bad = s.errors.filter((e) => !/favicon|ResizeObserver/.test(e))

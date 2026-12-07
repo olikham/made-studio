@@ -154,3 +154,15 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 - Icon tabs start below 300 px of panel width, which is where the four text labels stop fitting.
 
 **Tested:** typecheck, 203 unit tests, the new tests/e2e/layout.mjs (5/5, at 1100×700, 1280×800 and 1600×940, plus a real timeline drag for the toast), editing 8/8, phase2 12/12 and motion 7/7. I checked the screenshots l-1100-qa and l-toast.
+
+## U15 — The preview keeps its last frame while it reloads
+
+**What changed**
+- After every edit, undo, move or reload, the preview used to drop its player and go black until the new version loaded. Now the previous player stays on screen, paused, underneath the new one. The new one appears once it's ready, and the old one is removed then.
+- Only the live player moves the playhead, play state and duration. The stale one's events are ignored, and it never takes over the transport controls.
+- The stale player is worked out during render, not in an effect. That way React keeps the same element and its frame is never torn down. The e2e check confirms the element is the same one.
+
+**Found on the way**
+- The U14 toast check was flaky. The first checkpoint in a copied fixture takes about 15 s, because every file has a new modified time and Git re-reads all 470 files (mostly the bundled `.agents/skills` docs). Real projects keep their file times, so this is a test-fixture artifact. The test now saves one checkpoint up front.
+
+**Tested:** typecheck, 203 unit tests, layout 6/6 (new check: during a reload there are two players, the old one is the same element, and it is removed afterwards; Play still works), editing 8/8 (undo/redo reloads) and assembly 6/6.
