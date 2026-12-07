@@ -152,3 +152,14 @@ export function shortcutFor(e: KeyboardEvent, scope: 'global' | 'editor'): Short
   const map = resolveShortcuts(useApp.getState().settings?.shortcuts ?? {})
   return SHORTCUTS.find((s) => s.scope === scope && map[s.id] === combo)?.id ?? null
 }
+
+/** Builds the rough assembly from the footage log (no AI), with an Undo back to the checkpoint before it. */
+export async function roughAssembly(projectId: string): Promise<boolean> {
+  const done = await attempt(() => api('assembly.build', { projectId }), 'Rough assembly failed')
+  if (!done) return false
+  toast.success(`Rough assembly: ${done.clips} pieces, ${done.total.toFixed(1)}s`, {
+    description: `${done.cut.toFixed(1)}s of pauses, fillers and retakes cut${done.music ? ', music underneath' : ''}. Cuts are listed in studio/ASSEMBLY.md.`,
+    action: done.before ? { label: 'Undo', onClick: () => void attempt(() => api('checkpoints.restore', { projectId, sha: done.before! }), 'Undo failed') } : undefined
+  })
+  return true
+}

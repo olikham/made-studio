@@ -95,3 +95,14 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 - The round chip compares against the revision rounds in the accepted proposal ("Round 3 of 2: extra round, consider quoting", amber). With no proposal it just counts.
 - Decision: a paste is a round. Rounds are not editable yet; delete .studio/revisions.json to reset.
 - Tested: unit tests for the parser and rounds, phase2.mjs step (3 notes, times 1s/2s/none, round 1, status revisions), screenshots p2-06b/c.
+
+## U5: rough assembly from the footage log (no AI)
+- "Rough assembly" (editor path bar, shown while nothing is built and a talking clip is logged; also in the command menu) cuts the longest speech clip to its words: every pause of 0.3 s or more, the filler words and the earlier take of each retake out, 0.08 s handles, 10 ms audio fades. The longest voiceless audio clip goes underneath at -18 dB. Saved under a checkpoint with Undo in the toast; the cut list is in studio/ASSEMBLY.md.
+- Decisions:
+  - The earlier take of a retake is dropped (editors keep the last take).
+  - Footage goes on track 1, music on track 2; existing titles and graphics stay on top of it, with a soft text shadow so they stay legible over footage (the check's contrast rule failed without it).
+  - If the composition already has its own audio, no second music bed is added.
+  - Re-running replaces the previous assembly instead of stacking a second one.
+  - The First cut prompt now tells the editor to keep the assembly's cuts and build on them.
+- Fixed on the way: tests/e2e/quality.mjs never repointed its copied database, so every run added another `beat-track` audio to the shared smoke project (three copies by now, which fail the check as duplicate media ids). It now works on its own copy; the smoke fixture was cleaned.
+- Tested: 4 unit tests (segments, handles, idempotent HTML, existing music); new tests/e2e/assembly.mjs 6/6 (log, button, 5 pieces 31.4 s → 24.4 s, timeline, check 0 errors 0 warnings, draft render passes QA, Undo); quality.mjs 7/7; editing.mjs 8/8. Looked at a rendered frame: footage fills the frame under the title.

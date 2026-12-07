@@ -215,3 +215,48 @@ describe('client revision notes', async () => {
     expect(roundStatus(1, null).label).toBe('Client round 1')
   })
 })
+
+describe('rough assembly', async () => {
+  const { keptWords, keptSegments, layout, assemblyHtml, cutsOf } = await import('../src/shared/assembly')
+  const w = (text: string, start: number, end: number) => ({ text, start, end })
+  // "Hello there. [0.5s pause] Um so this is it. So this is the app."
+  const words = [w('Hello', 1, 1.3), w('there.', 1.35, 1.7), w('Um', 2.2, 2.4), w('so', 2.5, 2.6), w('this', 2.65, 2.8), w('is', 2.85, 2.9), w('it.', 2.95, 3.1), w('So', 3.8, 3.9), w('this', 3.95, 4.1), w('is', 4.15, 4.2), w('the', 4.25, 4.3), w('app.', 4.35, 4.7)]
+  const fillers = [{ word: 'Um', start: 2.2, end: 2.4 }]
+  const retakes = [{ a: { start: 2.5, end: 3.1, text: 'so this is it.' }, b: { start: 3.8, end: 4.7, text: 'So this is the app.' } }]
+
+  it('drops fillers and the earlier take, cuts pauses and keeps handles', () => {
+    const kept = keptWords(words, fillers, retakes)
+    expect(kept.map((x) => x.text).join(' ')).toBe('Hello there. So this is the app.')
+    const segments = keptSegments(kept, 10)
+    expect(segments).toEqual([{ from: 0.92, to: 1.78 }, { from: 3.72, to: 4.78 }])
+    const { clips, total } = layout(segments)
+    expect(clips).toEqual([{ start: 0, duration: 0.86, mediaStart: 0.92 }, { start: 0.86, duration: 1.06, mediaStart: 3.72 }])
+    expect(total).toBe(1.92)
+    const cuts = cutsOf(segments, clips, fillers, retakes)
+    expect(cuts.map((c) => c.reason)).toEqual(['lead-in', 'earlier take + filler'])
+  })
+
+  it('never lets handles overlap or leave the file', () => {
+    const tight = [w('a', 0.02, 0.2), w('b', 0.55, 0.7)]
+    const segments = keptSegments(tight, 0.72)
+    expect(segments[0].from).toBe(0)
+    expect(segments[0].to).toBeLessThanOrEqual(segments[1].from)
+    expect(segments[1].to).toBe(0.72)
+  })
+
+  it('writes clips into the root and can be rebuilt without piling up', () => {
+    const html = '<html><head><style>#root{}</style>\n</head><body>\n    <div id="root" data-composition-id="main" data-start="0" data-duration="6" data-width="1080" data-height="1920">\n      <h1 id="title" class="clip" data-start="0" data-duration="6">Hi</h1>\n    </div>\n</body></html>'
+    const input = { video: 'assets/video/talk.mp4', ...layout([{ from: 1, to: 2 }, { from: 3, to: 3.5 }]), music: { src: 'assets/audio/bed.wav', duration: 30 } }
+    const once = assemblyHtml(html, input)
+    const twice = assemblyHtml(once, input)
+    expect(twice).toBe(once)
+    expect(once.match(/<video /g)).toHaveLength(2)
+    expect(once).toContain('data-duration="1.5" data-width')
+    expect(once).toContain('data-media-start="3" data-track-index="1" data-has-audio="true" data-fade-in="0.01"')
+    expect(once).toMatch(/<audio id="assembly-music"[^>]*data-duration="1.5"[^>]*data-volume="0.126"/)
+    expect(once).toContain('<h1 id="title"')
+    expect(() => assemblyHtml(html, { ...input, clips: [] })).toThrow()
+    const scored = html.replace('<h1', '<audio id="score" src="assets/audio/own.wav" data-start="0"></audio><h1')
+    expect(assemblyHtml(scored, input)).not.toContain('assembly-music')
+  })
+})

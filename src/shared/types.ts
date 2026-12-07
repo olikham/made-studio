@@ -537,6 +537,7 @@ export interface Api {
   'markers.list': [{ projectId: string }, Marker[]]
   'beats.get': [{ projectId: string }, import('./beats').BeatMap | null]
   'footage.get': [{ projectId: string }, { logs: import('./footage').FootageLog[]; film: import('./footage').FilmLine[]; running: boolean; pending: number }]
+  'assembly.build': [{ projectId: string }, import('../main/assembly').AssemblyResult & { before: string | null }]
   'footage.log': [{ projectId: string }, { logs: import('./footage').FootageLog[]; film: import('./footage').FilmLine[] }]
   'studio.progress': [{ projectId: string }, StudioProgress]
   'markers.add': [{ projectId: string; time: number; label: string }, Marker]

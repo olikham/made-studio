@@ -23,6 +23,7 @@ import { Checkpoints } from './checkpoints'
 import type { Database } from './db'
 import { appRoot, dataDir, dirs, log } from './env'
 import { beatMap } from './beats'
+import { buildAssembly } from './assembly'
 import { cachedFootage, footageRunning, loggable } from './footage'
 import { health } from './health'
 import { PreviewServers, snapshot, timeline, validate } from './hyperframes'
@@ -254,6 +255,19 @@ export function createHandlers(
       return { logs, film, running: footageRunning(dir), pending: loggable(dir, list).length - logs.length }
     },
     'footage.log': ({ projectId }) => agents.logFootage(projectId),
+    'assembly.build': async ({ projectId }) => {
+      const dir = projects.require(id.parse(projectId)).dir
+      const release = locks.acquire(projectId, 'checkpoint')
+      try {
+        const before = await checkpoints.save(projectId, dir, 'Before rough assembly')
+        const result = buildAssembly(dir, assets.list(projectId))
+        await checkpoints.save(projectId, dir, `Rough assembly: ${result.clips} pieces, ${result.total.toFixed(1)}s`)
+        return { ...result, before }
+      } finally {
+        release()
+        send({ type: 'project-changed', projectId })
+      }
+    },
     'studio.progress': ({ projectId }) => {
       const dir = projects.require(projectId).dir
       const has = (name: string) => existsSync(join(dir, 'studio', name))

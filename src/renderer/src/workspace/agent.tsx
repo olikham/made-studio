@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { EDIT_ROLES, ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId, type StudioProgress } from '@shared/types'
 import { pathSteps, quickEdits, type PathStep } from '@shared/quick-edits'
-import { ago, api, attempt, cx, duration, timecode, useApp } from '../lib'
+import { ago, api, attempt, cx, duration, roughAssembly, timecode, useApp } from '../lib'
 import { NEAR_LIMIT, peakUse, roomiestEditor, usageSummary } from '@shared/limits'
 import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea, Tip } from '../ui'
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
@@ -26,7 +26,7 @@ const STARTERS: Starter[] = [
   { label: 'Draft a storyboard', short: 'Storyboard', note: 'Plans every scene to fill the length.', role: 'storyboard',
     text: 'Write studio/STORYBOARD.md from studio/DIRECTION.md and studio/ANALYSIS.md (if present), filling the target length exactly. The first scene must hook within one second. For every scene give the time range, the exact on-screen words, what is visible, how it moves, the sound, and how it becomes the next scene. Use several distinct visual ideas, not a run of text cards. Do not edit the composition.' },
   { label: 'Build the first cut', short: 'First cut', note: 'Builds it, then checks every frame by eye.', role: 'motion',
-    text: 'Build the video to studio/STORYBOARD.md and studio/DIRECTION.md (if present), or from the brief if they are not, using the imported assets where they fit. Read studio/FOOTAGE.md first: cut every pause, filler word and weaker retake it lists from talking footage (on silent frames, with 10ms audio fades), and use its overview sheets to choose shots. Fill the target length. Put each scene\'s beat times together at the top of its code so retiming is easy. Then follow "After you edit" in full and fix everything the snapshots show.' },
+    text: 'Build the video to studio/STORYBOARD.md and studio/DIRECTION.md (if present), or from the brief if they are not, using the imported assets where they fit. If studio/ASSEMBLY.md exists, the talking footage is already cut to its words on the timeline (ids assembly-1 onwards): keep those cuts and build on them. Otherwise read studio/FOOTAGE.md first: cut every pause, filler word and weaker retake it lists from talking footage (on silent frames, with 10ms audio fades), and use its overview sheets to choose shots. Fill the target length. Put each scene\'s beat times together at the top of its code so retiming is easy. Then follow "After you edit" in full and fix everything the snapshots show.' },
   { label: 'Quality review', short: 'Review', note: 'Watches it back and lists anything to fix.', role: 'qa',
     text: 'Review the current video as a demanding client and a senior motion designer would. Run hyperframes check and hyperframes snapshot --review, then study every review image against the quality bar in CLAUDE.md, the brief, studio/DIRECTION.md and the house style if one fits. Record each problem in studio/QA.md with its timestamp, worst first, including weak moments that are not strictly errors. Do not edit composition files.' }
 ]
@@ -200,6 +200,8 @@ function Path({ project, built, onFix }: { project: Project; built: boolean; onF
   const version = useWork((s) => s.version)
   const logging = useWork((s) => s.footage?.running ?? false)
   const [progress, setProgress] = useState<StudioProgress | null>(null)
+  const speech = useWork((s) => !!s.footage?.logs.some((l) => l.speech && l.wordsFile))
+  const [assembling, setAssembling] = useState(false)
   const last = sessions?.at(-1)?.status
   useEffect(() => { void api('studio.progress', { projectId: project.id }).then(setProgress, () => {}) }, [project.id, sessions?.length, version, last])
   if (!progress) return null
@@ -229,6 +231,13 @@ function Path({ project, built, onFix }: { project: Project; built: boolean; onF
         {logging ? <span className="inline-flex items-center gap-1"><LoaderCircle size={11} className="spin" />Logging the footage</span>
           : next ? <>Next: <span className="text-fg-2">{next.id === 'fix' ? `fix ${progress.openIssues} review ${progress.openIssues === 1 ? 'note' : 'notes'}` : STEP_STARTER[next.id].label.toLowerCase()}</span></> : 'Ready for client review'}
       </span>
+      {speech && !built && !logging && (
+        <Tip label="Cuts the talking footage to its words without AI: pauses, fillers and retakes out, music under. Then the editor builds on it.">
+          <Button size="sm" variant="secondary" busy={assembling} disabled={busy} data-testid="rough-assembly" onClick={async () => {
+            setAssembling(true); await roughAssembly(project.id); setAssembling(false)
+          }}>Rough assembly</Button>
+        </Tip>
+      )}
       {next && <Button size="sm" variant={sessions?.length ? 'secondary' : 'primary'} disabled={busy} data-testid="path-next" onClick={() => load(next)}>{next.id === 'fix' ? 'Fix notes' : next.label}</Button>}
     </div>
   )

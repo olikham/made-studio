@@ -3,10 +3,10 @@ import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
 import {
   Bot, Briefcase, ChevronRight, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, Network, Palette,
-  PanelLeft, Clock, FileText, Plus, PoundSterling, Radar, Receipt, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
+  PanelLeft, Clock, FileText, Plus, PoundSterling, Radar, Receipt, Scissors, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
 import { keyLabel } from '@shared/shortcuts'
-import { api, attempt, cx, useApp, useShortcuts, type Page } from './lib'
+import { api, attempt, cx, roughAssembly, useApp, useShortcuts, type Page } from './lib'
 import { IconButton, Kbd, Tip } from './ui'
 import { importFootage } from './pages/actions'
 import { openDialog } from './pages/money'
@@ -181,6 +181,7 @@ export function CommandMenu() {
                 {current && entry(`Continue ${current.name}`, Clapperboard, () => app().go('workspace', current.id), 'Ctrl 3')}
                 {current && entry(`Render ${current.name}`, Film, () => { app().go('workspace', current.id); setTimeout(() => window.dispatchEvent(new Event('studio:render')), 50) }, undefined, 'render start export')}
                 {current && entry(`Import footage into ${current.name}`, Upload, () => importFootage(current.id))}
+                {current && entry(`Rough assembly of ${current.name}`, Scissors, () => roughAssembly(current.id), undefined, 'rough assembly cut silences pauses fillers talking head first cut')}
                 {entry('Import an existing HyperFrames project', FolderOpen, async () => {
                   const dir = await api('dialog.folder', { title: 'Choose a HyperFrames project folder' })
                   if (!dir) return

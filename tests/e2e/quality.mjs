@@ -17,6 +17,13 @@ cpSync(join(work, 'smoke'), join(work, name), { recursive: true })
 // Seed: one finished editor session whose review round was sent, with three real images.
 const db = new DatabaseSync(join(work, name, 'data', 'made-studio.db'))
 const project = db.prepare('SELECT id, dir FROM projects LIMIT 1').get()
+// The copied database still points at the smoke project: point it at this copy, so the seeding below
+// never piles up in the smoke project other tests start from.
+const smokeRoot = join(work, 'smoke', 'projects')
+if (project.dir.toLowerCase().startsWith(smokeRoot.toLowerCase())) {
+  project.dir = join(work, name, 'projects', project.dir.slice(smokeRoot.length + 1))
+  db.prepare('UPDATE projects SET dir = ? WHERE id = ?').run(project.dir, project.id)
+}
 const sessionId = randomUUID()
 const reviewDir = join(project.dir, '.studio', 'review', sessionId, '1')
 mkdirSync(reviewDir, { recursive: true })
