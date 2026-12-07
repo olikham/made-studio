@@ -14,7 +14,7 @@ export const skillsHome = () => join(homedir(), '.claude', 'skills')
 export const bundledHome = () => join(import.meta.dirname, '..', '..', 'resources', 'skills')
 
 const frontmatter = (text: string, key: string) =>
-  new RegExp(`^${key}:\s*(.+)$`, 'm').exec(/^---\n([\s\S]*?)\n---/.exec(text.replace(/\r\n/g, '\n'))?.[1] ?? '')?.[1]?.trim().replace(/^["']|["']$/g, '') ?? ''
+  new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(/^---\n([\s\S]*?)\n---/.exec(text.replace(/\r\n/g, '\n'))?.[1] ?? '')?.[1]?.trim().replace(/^["']|["']$/g, '') ?? ''
 
 /**
  * A skill that builds in Adobe tools (After Effects, Premiere), which this studio does not have. A skill
