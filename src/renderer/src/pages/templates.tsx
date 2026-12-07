@@ -61,7 +61,8 @@ function TemplateGrid({ query }: { query: string }) {
                 </button>
                 <div className="flex flex-1 flex-col gap-1.5 px-2.5 py-2">
                   <div className="flex items-start gap-1">
-                    <span className="min-w-0 flex-1"><span className="block truncate font-medium">{t.name}</span>
+                    <span className="min-w-0 flex-1"><span className="flex items-center gap-1.5"><span className="truncate font-medium">{t.name}</span>
+                      {t.bundled && <span data-testid="starter-badge" title="A starter template that comes with Made Studio" className="shrink-0 rounded-sm bg-hover px-1 py-px text-2xs text-fg-3">Starter</span>}</span>
                       <span className="tnum block truncate text-2xs text-fg-3">{t.width}×{t.height} · {t.fps} fps · {t.duration}s · {bytes(t.size)}</span>
                       <span className="tnum block truncate text-2xs text-fg-4">{[t.category, `v${t.version}`, `${t.params.filter((p) => p.enabled).length} parameters`, t.lastUsedAt ? `used ${new Date(t.lastUsedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : 'never used'].filter(Boolean).join(' · ')}</span></span>
                     <Menu trigger={<button type="button" aria-label={`${t.name} actions`} className="inline-flex size-6 items-center justify-center rounded-sm text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={14} /></button>}

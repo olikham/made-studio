@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <style>
+      /* Brand: set these from the client's colours and display face. */
+      :root {
+        --ground: #f4f3ef;
+        --ink: #111111;
+        --night: #0b0b0c;
+        --night-ink: #f4f3ef;
+        --accent: #2f6fdb;
+        --font-display: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: 100%; height: 100%; font-family: var(--font-display); color: var(--ink); }
+      /* Content sits in the area every 9:16 platform keeps clear (TikTok, Reels and Shorts buttons and captions):
+         x 120 to 888, y 260 to 860. */
+      .beat { position: absolute; inset: 0; display: grid; place-items: center; padding: 260px 192px 1060px 120px; }
+      .beat.dark { background: var(--night); color: var(--night-ink); }
+      .cam { display: grid; place-items: center; gap: 22px; will-change: transform; text-align: center; }
+      .quote { font-size: 84px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.08; }
+      .w { display: inline-block; will-change: transform, filter, opacity; }
+      .accent { color: var(--accent); }
+      .stat { font-size: 260px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; color: var(--accent); }
+      .stat-label { font-size: 56px; font-weight: 500; letter-spacing: -0.02em; }
+      .person { font-size: 84px; font-weight: 700; letter-spacing: -0.03em; }
+      .role { font-size: 48px; font-weight: 500; opacity: 0.75; }
+      .wordmark { font-size: 120px; font-weight: 700; letter-spacing: -0.04em; }
+      .tagline { font-size: 56px; font-weight: 500; letter-spacing: -0.02em; }
+      .studio { font-size: 64px; font-weight: 600; letter-spacing: -0.02em; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="20" data-width="1080" data-height="1920" data-fps="30">
+      <!-- One beat per clip. Text is plain so it can be set as a parameter; words are split at load. -->
+      <section id="beat-open" class="clip beat" data-start="0" data-duration="2.8" data-track-index="0">
+        <div class="cam"><h1 id="quote-open" class="quote" data-param-label="Quote opening" data-words>“We stopped guessing.”</h1></div>
+      </section>
+      <section id="beat-quote" class="clip beat" data-start="2.8" data-duration="3.6" data-track-index="0">
+        <div class="cam"><h2 id="quote-line" class="quote" data-param-label="Quote line" data-words data-accent="sooner.">Our launches went out a week sooner.</h2></div>
+      </section>
+      <section id="beat-stat" class="clip beat" data-start="6.4" data-duration="3.2" data-track-index="0">
+        <div class="cam">
+          <div id="stat" class="stat" data-param-label="Result">3×</div>
+          <p id="stat-label" class="stat-label" data-param-label="Result label" data-words>more launches a quarter</p>
+        </div>
+      </section>
+      <section id="beat-pain" class="clip beat dark" data-start="9.6" data-duration="2.6" data-track-index="0">
+        <div class="cam"><h2 id="pain" class="quote" data-param-label="Before line" data-words>No more Friday-night fixes.</h2></div>
+      </section>
+      <section id="beat-person" class="clip beat" data-start="12.2" data-duration="3.2" data-track-index="0">
+        <div class="cam">
+          <p id="person" class="person" data-param-label="Customer name">Maya Chen</p>
+          <p id="person-role" class="role" data-param-label="Customer role">Head of Growth, Fieldnote</p>
+        </div>
+      </section>
+      <section id="beat-lockup" class="clip beat" data-start="15.4" data-duration="2.4" data-track-index="0">
+        <div class="cam">
+          <div id="brand" class="wordmark" data-param-label="Brand name">Northlane</div>
+          <p id="tagline" class="tagline" data-param-label="Tagline" data-words data-accent="calm.">Launch days, made calm.</p>
+        </div>
+      </section>
+      <section id="beat-studio" class="clip beat dark" data-start="17.8" data-duration="2.2" data-track-index="0">
+        <div class="cam"><p id="studio" class="studio" data-param-label="Studio sign-off">Made by Ollie</p></div>
+      </section>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const clean = (s) => s.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+      // Words into spans (the text stays plain in the file, so it can be a parameter).
+      function words(line) {
+        const accent = clean(line.dataset.accent || "");
+        const parts = line.textContent.trim().split(/\s+/);
+        line.textContent = "";
+        return parts.map((word, i) => {
+          const span = document.createElement("span");
+          span.className = "w" + (accent && clean(word) === accent ? " accent" : "");
+          span.textContent = word;
+          line.append(span);
+          if (i < parts.length - 1) line.append(" ");
+          return span;
+        });
+      }
+      // A beat: constant push-in, words arrive from blur, the beat blurs out before the next one.
+      function beat(id, push, opts = {}) {
+        const el = document.getElementById(id);
+        const start = Number(el.dataset.start);
+        const len = Number(el.dataset.duration);
+        const cam = el.querySelector(".cam");
+        tl.fromTo(cam, { scale: 1 }, { scale: push, duration: len, ease: "sine.inOut" }, start);
+        el.querySelectorAll(":scope .cam > :not([data-words])").forEach((item, n) => {
+          tl.fromTo(item, { opacity: 0, filter: "blur(12px)", scale: 0.94 }, { opacity: 1, filter: "blur(0px)", scale: 1, duration: 0.5, ease: "power3.out" }, start + 0.05 + n * 0.25);
+        });
+        el.querySelectorAll("[data-words]").forEach((line, n) => {
+          const list = words(line);
+          // The opening line is already faintly there on frame 0: that frame is the thumbnail on social players.
+          const first = start === 0 && n === 0;
+          tl.fromTo(list, { opacity: first ? 0.35 : 0, filter: first ? "blur(5px)" : "blur(10px)", y: 14, x: 6, scale: 0.92 },
+            { opacity: 1, filter: "blur(0px)", y: 0, x: 0, scale: 1, duration: 0.45, ease: "power3.out", stagger: list.length <= 3 ? 0.14 : 0.1 },
+            first ? 0 : start + 0.3 + n * 0.35);
+        });
+        if (opts.exit !== false) {
+          tl.to(cam.children, { opacity: 0, filter: "blur(14px)", scale: 1.04, duration: 0.28, ease: "power2.in", immediateRender: false }, start + len - 0.28);
+        }
+      }
+      beat("beat-open", 1.15);
+      beat("beat-quote", 1.12);
+      beat("beat-stat", 1.12);
+      beat("beat-pain", 1.15, { exit: false });
+      beat("beat-person", 1.08);
+      beat("beat-lockup", 1.08);
+      beat("beat-studio", 1.06, { exit: false });
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

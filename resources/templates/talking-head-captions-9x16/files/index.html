@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <style>
+      /* Brand: set these from the client's colours and display face. */
+      :root {
+        --ground: #101012;
+        --ink: #ffffff;
+        --accent: #ffd23f;
+        --card: #ffffff;
+        --card-ink: #111111;
+        --font-display: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: 100%; height: 100%; font-family: var(--font-display); color: var(--ink); }
+      /* Overlays for a talking-head clip. Use Rough assembly to put the cut footage underneath. */
+      .overlay { position: absolute; left: 0; right: 0; display: grid; place-items: center; text-align: center; padding: 0 90px; }
+      .top-third { top: 300px; padding: 0 160px; }
+      .bottom-third { bottom: 760px; }
+      .hook { font-size: 84px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.08; text-shadow: 0 0 3px rgb(0 0 0 / 70%), 0 4px 24px rgb(0 0 0 / 55%); }
+      .w { display: inline-block; will-change: transform, filter, opacity; }
+      .accent { color: var(--accent); }
+      .name-card { display: inline-grid; justify-items: start; gap: 6px; padding: 22px 34px; border-radius: 18px; background: var(--card); color: var(--card-ink); text-align: left; }
+      .name { font-size: 56px; font-weight: 700; letter-spacing: -0.02em; }
+      .role { font-size: 42px; font-weight: 500; opacity: 0.72; }
+      /*
+        Captions: one .caption clip per phrase of 2 to 5 words, timed to the words in studio/FOOTAGE.md,
+        inside #captions. The phrase's key word gets class "accent". They sit in the lower third, clear of
+        platform buttons.
+      */
+      .caption { position: absolute; left: 110px; right: 160px; bottom: 600px; text-align: center; font-size: 72px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1;
+        text-shadow: 0 0 3px rgb(0 0 0 / 80%), 0 4px 18px rgb(0 0 0 / 60%); }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="6" data-width="1080" data-height="1920" data-fps="30">
+      <section id="beat-hook" class="clip overlay top-third" data-start="0" data-duration="2.6" data-track-index="3">
+        <h1 id="hook" class="hook" data-param-label="Hook" data-words data-accent="mornings.">The one habit that changed my mornings.</h1>
+      </section>
+      <section id="beat-name" class="clip overlay bottom-third" data-start="2.6" data-duration="3.4" data-track-index="4">
+        <div class="name-card">
+          <p id="speaker" class="name" data-param-label="Speaker name">Sam Rivera</p>
+          <p id="speaker-role" class="role" data-param-label="Speaker role">Founder, Fieldnote</p>
+        </div>
+      </section>
+      <div id="captions"></div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const clean = (s) => s.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+      function words(line) {
+        const accent = clean(line.dataset.accent || "");
+        const parts = line.textContent.trim().split(/\s+/);
+        line.textContent = "";
+        return parts.map((word, i) => {
+          const span = document.createElement("span");
+          span.className = "w" + (accent && clean(word) === accent ? " accent" : "");
+          span.textContent = word;
+          line.append(span);
+          if (i < parts.length - 1) line.append(" ");
+          return span;
+        });
+      }
+      // Hook: words arrive from blur; already faintly there on frame 0, which is the social thumbnail.
+      const hook = words(document.getElementById("hook"));
+      tl.fromTo(hook, { opacity: 0.35, filter: "blur(5px)", y: 14, scale: 0.94 }, { opacity: 1, filter: "blur(0px)", y: 0, scale: 1, duration: 0.42, ease: "power3.out", stagger: 0.08 }, 0);
+      tl.to("#hook", { opacity: 0, filter: "blur(12px)", scale: 1.04, duration: 0.28, ease: "power2.in", immediateRender: false }, 2.32);
+      // Name card: rises in, holds, leaves.
+      tl.fromTo(".name-card", { opacity: 0, y: 40, filter: "blur(8px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.45, ease: "power3.out" }, 2.65);
+      tl.to(".name-card", { opacity: 0, y: 20, filter: "blur(8px)", duration: 0.3, ease: "power2.in", immediateRender: false }, 5.7);
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

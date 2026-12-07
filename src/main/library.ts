@@ -1,6 +1,6 @@
 /** Reusable work: project templates, saved components and the official HyperFrames registry. */
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { shell } from 'electron'
@@ -62,6 +62,11 @@ function walk(root: string, rel = ''): string[] {
 
 const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T } catch { return null } }
 
+/** Made Studio's own starter templates, one folder each: template.json, thumb.png and files/. */
+export const bundledTemplates = () => join(import.meta.dirname, '..', '..', 'resources', 'templates')
+/** Seeded templates sort after your own (the list is newest first). */
+const SEEDED_AT = '2000-01-01T00:00:00.000Z'
+
 export class Library {
   private catalog: RegistryItem[] | null = null
 
@@ -77,6 +82,44 @@ export class Library {
       // Templates saved before Phase 4 have no category, version or parameters.
       return [{ category: '', version: 1, lastUsedAt: null, requiredAssets: [], params: [], ...data, thumbUrl: existsSync(thumb) ? mediaUrl(thumb) : null } as Template]
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+
+  /**
+   * Copies the starter templates into the library once. A template already seeded is never copied
+   * again, so one you removed stays removed and one you edited keeps your changes.
+   */
+  seedBundled(from = bundledTemplates()): string[] {
+    if (!existsSync(from)) return []
+    mkdirSync(dirs.templates, { recursive: true })
+    const marker = join(dirs.templates, '.bundled.json')
+    const seeded = new Set(readJson<string[]>(marker) ?? [])
+    const added: string[] = []
+    for (const slug of readdirSync(from)) {
+      const meta = readJson<Pick<Template, 'id' | 'name' | 'description' | 'tags' | 'category' | 'platform' | 'width' | 'height' | 'fps' | 'duration' | 'source'>>(join(from, slug, 'template.json'))
+      if (!meta?.id || !z.string().uuid().safeParse(meta.id).success || seeded.has(meta.id)) continue
+      const dir = join(dirs.templates, meta.id)
+      if (!existsSync(dir)) {
+        const files = join(dir, 'files')
+        try {
+          cpSync(join(from, slug, 'files'), files, { recursive: true })
+          if (existsSync(join(from, slug, 'thumb.png'))) copyFileSync(join(from, slug, 'thumb.png'), join(dir, 'thumb.png'))
+          const list = walk(files)
+          const template: Omit<Template, 'thumbUrl'> = {
+            ...meta, files: list.length, size: list.reduce((s, f) => s + statSync(join(files, f)).size, 0), createdAt: SEEDED_AT,
+            version: 1, lastUsedAt: null, requiredAssets: [], bundled: true,
+            params: readParams(files).map((p) => ({ ...p, enabled: p.group !== 'Timing' }))
+          }
+          writeFileSync(join(dir, 'template.json'), JSON.stringify(template, null, 2))
+        } catch (error) {
+          rmSync(dir, { recursive: true, force: true })
+          throw error
+        }
+      }
+      seeded.add(meta.id)
+      added.push(meta.id)
+    }
+    writeFileSync(marker, JSON.stringify([...seeded]))
+    return added
   }
 
   getTemplate(id: string): Template {

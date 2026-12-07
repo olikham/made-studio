@@ -174,3 +174,36 @@ describe('the asset library on disk', () => {
     expect((await library.migrateProjects()).added).toBe(0)
   })
 })
+
+describe('starter templates', async () => {
+  const { Library, bundledTemplates } = await import('../src/main/library')
+  const { dirs } = await import('../src/main/env')
+  const { houseLint } = await import('../src/shared/house-lint')
+  const { readFileSync, readdirSync } = await import('node:fs')
+
+  it('are seeded once, with parameters, and a removed one stays removed', () => {
+    const library = new Library()
+    const first = library.seedBundled()
+    expect(first).toHaveLength(3)
+    const list = library.listTemplates().filter((t) => t.bundled)
+    expect(list.map((t) => t.name).sort()).toEqual(['SaaS launch, 15s', 'Talking head, captioned', 'Testimonial, 20s'])
+    const saas = list.find((t) => t.name === 'SaaS launch, 15s')!
+    const enabled = saas.params.filter((p) => p.enabled).map((p) => p.label)
+    expect(enabled).toEqual(expect.arrayContaining(['Hook', 'Brand name', 'Tagline', 'Accent', 'Font display']))
+    expect(saas.params.find((p) => p.group === 'Timing')?.enabled).toBe(false)
+    expect(saas.thumbUrl).toBeTruthy()
+    expect(library.seedBundled()).toEqual([])
+    rmSync(join(dirs.templates, saas.id), { recursive: true, force: true })
+    expect(library.seedBundled()).toEqual([])
+    expect(library.listTemplates().some((t) => t.id === saas.id)).toBe(false)
+  })
+
+  it('pass the house quality bar with no errors and no placeholder copy', () => {
+    for (const slug of readdirSync(bundledTemplates())) {
+      const html = readFileSync(join(bundledTemplates(), slug, 'files', 'index.html'), 'utf8')
+      const findings = houseLint(html)
+      expect(findings.filter((f) => f.severity === 'error'), slug).toEqual([])
+      expect(findings.map((f) => f.code), slug).not.toContain('house_short_hold')
+    }
+  })
+})

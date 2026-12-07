@@ -109,8 +109,9 @@ export function assemblyHtml(html: string, a: AssemblyInput): string {
   const music = a.music && musicLength > 0.5 && !ownAudio
     ? [`${inner}<audio id="assembly-music" ${ATTR} src="${esc(a.music.src)}" data-start="0" data-duration="${musicLength}" data-media-start="0" data-track-index="2" data-volume="${r3(10 ** (MUSIC_DB / 20))}" data-fade-in="0.5" data-fade-out="${musicLength > 4 ? 1.5 : 0.3}"></audio>`]
     : []
-  // Footage fills the frame behind whatever the composition already shows (titles, graphics).
-  const style = `<style ${ATTR}>#root{position:relative}.assembly-footage{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}#root>:not(.assembly-footage):not(audio){position:relative;z-index:1;text-shadow:0 0 3px rgb(0 0 0/70%),0 2px 18px rgb(0 0 0/60%)}</style>`
+  // Footage fills the frame behind whatever the composition already shows (titles, graphics): the root
+  // becomes a stacking context and the footage sits at its back, so overlays keep their own positioning.
+  const style = `<style ${ATTR}>#root{position:relative;isolation:isolate}.assembly-footage{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}#root>:not(.assembly-footage):not(audio){text-shadow:0 0 3px rgb(0 0 0/70%),0 2px 18px rgb(0 0 0/60%)}</style>`
   let rootTag = root[0]
   rootTag = /\bdata-duration="[^"]*"/.test(rootTag) ? rootTag.replace(/\bdata-duration="[^"]*"/, `data-duration="${a.total}"`) : rootTag.replace(/>$/, ` data-duration="${a.total}">`)
   out = out.slice(0, root.index) + rootTag + `\n${[...footage, ...music].join('\n')}` + out.slice(root.index + root[0].length)

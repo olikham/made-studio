@@ -1,0 +1,18 @@
+{
+  "id": "efeb3ab9-036e-4fba-8772-c2c3ba63f29c",
+  "name": "Talking head, captioned",
+  "category": "Talking head",
+  "platform": "tiktok",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "duration": 6,
+  "tags": [
+    "talking head",
+    "captions",
+    "9:16",
+    "overlay"
+  ],
+  "description": "Overlays for a talking-head clip: an opening hook, a name card and a ready caption style, all inside the platform safe areas. Import the clip, run Rough assembly, then ask the editor for captions.",
+  "source": "Made Studio"
+}

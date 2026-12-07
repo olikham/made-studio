@@ -63,6 +63,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   }, 8_000).unref?.()
   const previews = new PreviewServers()
   const library = new Library()
+  try { library.seedBundled() } catch (error) { log('error', 'seeding starter templates', error) }
   const studio = new Studio(db, projects, assets, checkpoints, renders)
   const business = new Business(db, projects, settings, library)
   agents.prepareStyle = (project) => business.prepareStyle(project)

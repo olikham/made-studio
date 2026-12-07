@@ -106,3 +106,17 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
   - The First cut prompt now tells the editor to keep the assembly's cuts and build on them.
 - Fixed on the way: tests/e2e/quality.mjs never repointed its copied database, so every run added another `beat-track` audio to the shared smoke project (three copies by now, which fail the check as duplicate media ids). It now works on its own copy; the smoke fixture was cleaned.
 - Tested: 4 unit tests (segments, handles, idempotent HTML, existing music); new tests/e2e/assembly.mjs 6/6 (log, button, 5 pieces 31.4 s → 24.4 s, timeline, check 0 errors 0 warnings, draft render passes QA, Undo); quality.mjs 7/7; editing.mjs 8/8. Looked at a rendered frame: footage fills the frame under the title.
+
+## U8: starter templates
+- Three starter templates come with the app (resources/templates) and are copied into Library › Templates once, marked "Starter":
+  - SaaS launch, 15s (1920×1080): hook, dark problem beat, reveal with an accent word, three benefits, logo and tagline, studio card. Clean-saas timings from the mograph skill (blur-in word builds, constant push-in, 0.28 s blur exits).
+  - Talking head, captioned (1080×1920): an opening hook, a name card and a ready `.caption` style, made to sit on top of Rough assembly's footage.
+  - Testimonial, 20s (1080×1920): quote built line by line, a result stat, a before line, who said it, brand and studio card.
+- Text is plain in the file so every line is a parameter (Hook, Brand name, Tagline, colours, font); words are split into spans when the composition loads, so the word-by-word build still works.
+- Decisions:
+  - Seeded once and remembered in templates/.bundled.json: a starter you delete stays deleted, one you edit keeps your edits.
+  - Sample copy is a made-up brand ("Northlane") and people, never "[your brand]", so the house lint's placeholder rule stays meaningful.
+  - The 9:16 templates keep text inside the area TikTok, Reels and Shorts all leave clear (x 120–888, y 260–860), using HyperFrames' own safe-area numbers.
+  - Each template starts with its first line already faintly visible, because frame 0 is the thumbnail on social players.
+  - Rough assembly now layers footage with `isolation: isolate` on the root and `z-index: -1` on the footage, so overlays keep their own positioning (the first version forced `position: relative` on them, which would have broken these templates).
+- Tested: `hyperframes check` on each template: 0 errors, no layout or contrast warnings. House lint: no findings. Unit tests: seeding is idempotent, removed stays removed, parameters found. phase4.mjs new step: New video from "SaaS launch, 15s" with a new hook and brand, check 0 errors, draft render passes QA (11/11). assembly.mjs 6/6 again, no warnings. Screenshots: the library with the starters, the template values form.

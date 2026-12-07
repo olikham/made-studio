@@ -292,6 +292,8 @@ export interface Template {
   requiredAssets: string[]
   /** Values a new video can set when it starts from this template. */
   params: TemplateParam[]
+  /** One of Made Studio's own starter templates (seeded once; removing it does not bring it back). */
+  bundled?: boolean
 }
 export type TemplateParam = Param & { enabled: boolean }
 

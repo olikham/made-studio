@@ -192,6 +192,38 @@ try {
     await dialog().getByRole('button', { name: 'Cancel' }).click()
   })
 
+  await check('a starter template makes a video that passes the check and renders', async () => {
+    await page.evaluate(() => localStorage.setItem('library-tab', 'templates'))
+    await nav('Library')
+    await page.locator('[data-template="SaaS launch, 15s"]').waitFor({ timeout: 15_000 })
+    assert(await page.getByTestId('starter-badge').count() === 3, 'expected three starter templates')
+    await page.waitForTimeout(1200)
+    await s.shot('p4-03b-starter-templates')
+    await page.getByRole('button', { name: 'New video from SaaS launch, 15s' }).click()
+    await dialog().getByLabel('Project name').fill('Lumen launch')
+    await dialog().getByRole('button', { name: 'Continue' }).click()
+    await page.getByTestId('template-values').waitFor()
+    await dialog().getByLabel('Hook', { exact: true }).fill('Every launch starts in a spreadsheet.')
+    await dialog().getByLabel('Brand name', { exact: true }).fill('Lumen')
+    await s.shot('p4-03c-starter-values')
+    await dialog().getByRole('button', { name: 'Create project' }).click()
+    await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
+    const made = (await call('projects.list')).find((p) => p.name === 'Lumen launch')
+    assert(made.width === 1920 && made.height === 1080 && made.duration === 15, `size ${made.width}x${made.height} ${made.duration}s`)
+    const html = readFileSync(join(made.dir, 'index.html'), 'utf8')
+    assert(html.includes('Every launch starts in a spreadsheet.') && html.includes('>Lumen<'), 'values not written')
+    const report = await call('validate.run', { projectId: made.id })
+    assert(!report.failure && report.errorCount === 0, `check: ${JSON.stringify(report.findings.filter((f) => f.severity === 'error')).slice(0, 400)}`)
+    let job = await call('render.enqueue', { projectId: made.id, settings: { preset: 'youtube', format: 'mp4', quality: 'draft', fps: 30, resolution: 'native', gpu: false } })
+    for (let i = 0; i < 300 && !['completed', 'failed'].includes(job.status); i++) {
+      await page.waitForTimeout(1000)
+      job = (await call('render.list')).find((j) => j.id === job.id)
+    }
+    assert(job.status === 'completed', `render ${job.status}: ${job.error ?? ''}`)
+    const failed = job.qa.filter((q) => q.status === 'fail')
+    assert(!failed.length, `render QA: ${JSON.stringify(failed)}`)
+  })
+
   await check('pages that load on demand open without errors', async () => {
     for (const name of ['Render queue', 'Library', 'Opportunities', 'Outreach', 'Portfolio', 'Finances', 'Settings']) {
       await nav(name)
