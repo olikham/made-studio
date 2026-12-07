@@ -27,6 +27,7 @@ export const SHORTCUTS = [
   { id: 'clearRange', label: 'Clear selection', scope: 'editor', keys: 'X' },
   { id: 'marker', label: 'Add marker', scope: 'editor', keys: 'M' },
   { id: 'fullscreen', label: 'Fullscreen preview', scope: 'editor', keys: 'F' },
+  { id: 'zoomSelection', label: 'Zoom the timeline to the selection', scope: 'editor', keys: 'Shift+Z' },
   { id: 'render', label: 'Render', scope: 'editor', keys: 'Ctrl+R' },
   { id: 'toggleLeft', label: 'Toggle assets panel', scope: 'editor', keys: 'Ctrl+Alt+[' },
   { id: 'toggleRight', label: 'Toggle agent panel', scope: 'editor', keys: 'Ctrl+Alt+]' },

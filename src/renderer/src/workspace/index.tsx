@@ -11,7 +11,7 @@ import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialog
 import { AgentPanel } from './agent'
 import { LeftPanel } from './left'
 import { Preview } from './preview'
-import { Dock } from './timeline'
+import { Dock, zoomToSelection } from './timeline'
 import { addMarker, mark, player, seek, setRate, step, stepHistory, toggle, useWork } from './store'
 
 function Validation({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -126,6 +126,7 @@ export function Workspace({ projectId }: { projectId: string }) {
         back10: () => step(-10), prevFrame: () => step(-1), nextFrame: () => step(1), back1s: () => step(-project!.fps), fwd1s: () => step(project!.fps),
         start: () => seek(0), end: () => seek(useWork.getState().duration), markIn: () => mark('in'), markOut: () => mark('out'),
         clearRange: () => useWork.setState({ range: null }), marker: () => void addMarker(), fullscreen: () => window.dispatchEvent(new Event('studio:fullscreen')),
+        zoomSelection: zoomToSelection,
         render: () => setRender(true), toggleLeft: () => flip(left), toggleRight: () => flip(right), toggleBottom: () => flip(bottom)
       }
       e.preventDefault()

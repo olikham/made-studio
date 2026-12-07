@@ -166,3 +166,16 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 - The U14 toast check was flaky. The first checkpoint in a copied fixture takes about 15 s, because every file has a new modified time and Git re-reads all 470 files (mostly the bundled `.agents/skills` docs). Real projects keep their file times, so this is a test-fixture artifact. The test now saves one checkpoint up front.
 
 **Tested:** typecheck, 203 unit tests, layout 6/6 (new check: during a reload there are two players, the old one is the same element, and it is removed afterwards; Play still works), editing 8/8 (undo/redo reloads) and assembly 6/6.
+
+## U21 — The timeline reads clearly with many tracks
+
+**What changed**
+- Each HyperFrames track index gets its own lane with its own header, such as "Graphics 1" to "Graphics 6", instead of everything sitting under one "Graphics" label. Lanes are separated by a hairline. Overlapping clips on the same index still stack into sub-rows. A kind with only one index keeps its plain name.
+- The label column is 108 px (was 96), and the lane number never truncates.
+- Clips narrower than 28 px show no text. They keep their hover title, and screen readers get "name, start to end".
+- **Zoom to selection** (Shift+Z, new in the shortcut list) fits the selected range, or else the selected clip, to the timeline with 8% room either side, and scrolls to it. With nothing selected, it says what to do. It's also in the playback menu (with its key) and the command menu.
+- The lane grouping is a pure function (`lanesOf` in `src/shared/timeline-edit.ts`) with unit tests.
+
+**Tested:** typecheck, unit tests (3 new), new tests/e2e/timeline.mjs 6/6 (six named lanes, none clipped, a 0.05 s clip with no text but a name, a Shift+Z hint when nothing is selected, Shift+Z zooming a clip to fill the view, the menu item with its key, and the preview loading this composition), layout 6/6 and editing 8/8. I checked the screenshots t-lanes and t-zoomed.
+
+**Not done:** the plan's fps check on the 454-clip audit project. The audit data (`.e2e/audit-many`) is gone, and zoom is a single re-layout with no animation, so there is no frame loop to measure.

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { AudioLines, Bookmark, BookmarkPlus, Check, Ellipsis, ChevronLeft, ChevronRight, CircleHelp, Lock, MessageSquare, Pause, Play, Repeat, Scissors, SkipBack, RotateCcw, TextSelect, Trash2, Wand2, X, ZoomIn, ZoomOut, Zap } from 'lucide-react'
+import { AudioLines, Bookmark, BookmarkPlus, Check, Ellipsis, ChevronLeft, ChevronRight, CircleHelp, Lock, MessageSquare, Pause, Play, Repeat, Scissors, SkipBack, RotateCcw, Scan, TextSelect, Trash2, Wand2, X, ZoomIn, ZoomOut, Zap } from 'lucide-react'
 import { quickEdits } from '@shared/quick-edits'
 import type { Project, TimelineClip } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
-import { dragResult, snapTargets, timingChange } from '@shared/timeline-edit'
+import { dragResult, lanesOf, snapTargets, timingChange } from '@shared/timeline-edit'
 import { ago, api, attempt, cx, timecode, useShortcuts } from '../lib'
 import { Button, ContextMenu, Dialog, Empty, IconButton, Menu, Segmented, Select, Spinner, Tip } from '../ui'
 import { Storyboard } from './storyboard'
@@ -12,7 +12,7 @@ import { QaPanel } from './qa'
 import { addMarker, compose, player, seek, setRate, step, toggle, useWork } from './store'
 
 const COLOR: Record<string, string> = { graphics: 'var(--track-graphics)', video: 'var(--track-video)', audio: 'var(--track-audio)', captions: 'var(--track-captions)' }
-const LABEL_WIDTH = 96
+const LABEL_WIDTH = 108
 
 function Wave({ clip }: { clip: TimelineClip }) {
   const projectId = useWork((s) => s.projectId)
@@ -30,7 +30,16 @@ function Wave({ clip }: { clip: TimelineClip }) {
 
 type Edge = { start: number; end: number }
 
-function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
+/** Show the timeline and fit the selected range (or clip) to its width. Shift+Z, the playback menu and the command menu. */
+export function zoomToSelection() {
+  window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'timeline' }))
+  setTimeout(() => window.dispatchEvent(new Event('studio:zoom-selection')), 0)
+}
+
+/** Clips narrower than this show no label; their tooltip names them. */
+const MIN_LABEL_WIDTH = 28
+
+function Tracks({ fps, zoom, setZoom }: { fps: number; zoom: number; setZoom: (zoom: number) => void }) {
   const { timeline, timelineError, markers, beats, range, duration, projectId, busy } = useWork()
   // A clip being dragged or nudged shows where it will land until the new timeline arrives.
   const [moving, setMoving] = useState<({ id: string } & Edge) | null>(null)
@@ -50,6 +59,27 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
     if (scroller.current) observer.observe(scroller.current)
     return () => observer.disconnect()
   }, [!!timeline])
+
+  // Zoom to selection: fit the range, or else the selected clip, with a little room either side.
+  const pendingScroll = useRef<number | null>(null)
+  useEffect(() => {
+    const on = () => {
+      const clip = timeline?.tracks.flatMap((t) => t.clips).find((c) => c.id === selected)
+      const span = range ?? (clip ? [clip.start, Math.min(clip.end, total)] as const : null)
+      if (!span || span[1] - span[0] <= 0) { toast('Select a clip or a range first', { description: 'Click a clip, or Shift-drag the ruler, then zoom.' }); return }
+      const room = (span[1] - span[0]) * 0.08
+      const next = Math.min(40, Math.max(1, total / (span[1] - span[0] + room * 2)))
+      pendingScroll.current = Math.max(0, span[0] - room)
+      setZoom(next)
+    }
+    window.addEventListener('studio:zoom-selection', on)
+    return () => window.removeEventListener('studio:zoom-selection', on)
+  })
+  useLayoutEffect(() => {
+    if (pendingScroll.current === null || !scroller.current) return
+    scroller.current.scrollLeft = x(pendingScroll.current)
+    pendingScroll.current = null
+  }, [zoom])
 
   // The playhead moves outside React so playback never re-renders the timeline.
   useEffect(() => {
@@ -208,18 +238,13 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
             </div>
           </div>
 
-          {timeline.tracks.map((track, index) => {
-            // Overlapping nested clips are stacked into sub-rows so nothing hides.
-            const rows: TimelineClip[][] = []
-            for (const clip of [...track.clips].sort((a, b) => a.start - b.start)) {
-              const row = rows.find((r) => r[r.length - 1].end <= clip.start + 0.001)
-              if (row) row.push(clip); else rows.push([clip])
-            }
+          {timeline.tracks.flatMap((track, index) => lanesOf(track).map((laneInfo, n) => ({ track, index, laneInfo, first: n === 0 }))).map(({ track, index, laneInfo, first }) => {
+            const { rows } = laneInfo
             const tall = track.kind === 'audio' || track.kind === 'video' ? 40 : 30
             return (
-              <div key={`${track.kind}${index}`} className="flex">
+              <div key={`${track.kind}${index}:${laneInfo.index}`} data-testid="lane" data-lane={laneInfo.label} className={cx('flex', !first && 'border-t border-line/60')}>
                 <div className="sticky left-0 z-10 flex shrink-0 items-start gap-2 bg-panel px-2.5 pt-2.5 text-xs text-fg-2 capitalize" style={{ width: LABEL_WIDTH }}>
-                  <span aria-hidden className="mt-1 size-2 shrink-0 rounded-full" style={{ background: COLOR[track.kind] ?? 'var(--track-other)' }} />{track.kind}
+                  <span aria-hidden className="mt-1 size-2 shrink-0 rounded-full" style={{ background: COLOR[track.kind] ?? 'var(--track-other)' }} /><span title={laneInfo.label} className="flex min-w-0 gap-1"><span className="truncate">{track.kind}</span>{laneInfo.number && <span className="tnum shrink-0 text-fg-3">{laneInfo.number}</span>}</span>
                 </div>
                 <div className="py-1" style={{ width: lane }}>
                   {rows.map((row, r) => (
@@ -228,20 +253,22 @@ function Tracks({ fps, zoom }: { fps: number; zoom: number }) {
                         const live = moving?.id === clip.id ? moving : null
                         const start = live?.start ?? clip.start
                         const end = live?.end ?? clip.end
+                        const width = Math.max(3, x(Math.min(end, total) - start) - 2)
+                        const narrow = width < MIN_LABEL_WIDTH && !live
                         return (
                           <ContextMenu key={clip.id} className="contents" items={clipMenu(clip)}>
-                          <button type="button" data-clip={clip.label} data-editable={clip.editable || undefined}
+                          <button type="button" data-clip={clip.label} data-editable={clip.editable || undefined} data-narrow={narrow || undefined} aria-label={narrow ? `${clip.label}, ${timecode(clip.start)} to ${timecode(clip.end)}` : undefined}
                             onClick={() => pick(clip)} onPointerDown={(e) => grab(e, clip)} onKeyDown={(e) => nudgeKey(e, clip)}
                             onDoubleClick={() => useWork.setState({ range: [clip.start, Math.min(clip.end, total)] })}
                             title={`${clip.label} · ${timecode(clip.start)} – ${timecode(clip.end)} · ${clip.file}${clip.editable ? ' · drag to move, drag the right edge to trim, Alt+←/→ to nudge' : ' · timing is set in code; ask the editor to change it'}${clip.warnings.length ? ` · ${clip.warnings.join(' ')}` : ''}`}
                             className={cx('group absolute top-0 h-full touch-none overflow-hidden rounded-[7px] border px-2 text-left text-xs font-medium text-fg shadow-[inset_0_1px_0_oklch(1_0_0/14%)] transition-[border-color,box-shadow] duration-100',
                               clip.editable && !busy && 'cursor-grab active:cursor-grabbing',
                               live ? 'z-10 border-accent shadow-(--shadow)' : selected === clip.id ? 'border-accent shadow-[0_0_0_1px_var(--accent),inset_0_1px_0_oklch(1_0_0/14%)]' : 'border-[oklch(1_0_0/8%)] hover:border-[oklch(1_0_0/25%)]')}
-                            style={{ left: x(start), width: Math.max(3, x(Math.min(end, total) - start) - 2), background: `linear-gradient(180deg, color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 78%, var(--panel)), color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 58%, var(--panel)))` }}>
+                            style={{ left: x(start), width, background: `linear-gradient(180deg, color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 78%, var(--panel)), color-mix(in oklab, ${COLOR[clip.kind] ?? 'var(--track-other)'} 58%, var(--panel)))` }}>
                             {clip.tag === 'audio' && <Wave clip={clip} />}
-                            <span className="relative block truncate" style={{ lineHeight: `${tall - 2}px` }}>
+                            {!narrow && <span className="relative block truncate" style={{ lineHeight: `${tall - 2}px` }}>
                               {live ? <span className="tnum font-mono">{timecode(start)} · {(end - start).toFixed(2)}s</span> : clip.label}
-                            </span>
+                            </span>}
                             {clip.editable && !busy && <span aria-hidden className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize bg-fg/0 transition-colors duration-100 group-hover:bg-fg/35" />}
                           </button>
                           </ContextMenu>
@@ -332,6 +359,7 @@ export function Dock({ project }: { project: Project }) {
             { label: 'Go to start', icon: SkipBack, keys: keyLabel(sc.start), disabled: !ready, onSelect: () => seek(0) },
             { label: 'Add marker', icon: BookmarkPlus, keys: keyLabel(sc.marker), disabled: !ready, onSelect: () => void addMarker() },
             { label: loop ? 'Stop looping' : 'Loop playback', icon: Repeat, onSelect: () => useWork.setState({ loop: !loop }) },
+            { label: 'Zoom to selection', icon: Scan, keys: keyLabel(sc.zoomSelection), onSelect: zoomToSelection },
             'separator',
             ...[0.25, 0.5, 1, 1.5, 2].map((r) => ({ label: `Speed ${r}×`, icon: r === rate ? Check : undefined, onSelect: () => setRate(r) }))
           ]} />
@@ -341,7 +369,7 @@ export function Dock({ project }: { project: Project }) {
         </>}
         </div>
       </div>
-      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks fps={project.fps} zoom={zoom} /> : tab === 'storyboard' ? <Storyboard project={project} /> : tab === 'qa' ? <QaPanel project={project} /> : <Revisions />}</div>
+      <div className="min-h-0 flex-1">{tab === 'timeline' ? <Tracks fps={project.fps} zoom={zoom} setZoom={setZoom} /> : tab === 'storyboard' ? <Storyboard project={project} /> : tab === 'qa' ? <QaPanel project={project} /> : <Revisions />}</div>
     </div>
   )
 }

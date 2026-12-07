@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: () => {} }, shell: { trashItem: async () => {} } }))
 
-const { dragResult, nearest, timingChange } = await import('../src/shared/timeline-edit')
+const { dragResult, lanesOf, nearest, timingChange } = await import('../src/shared/timeline-edit')
 const { peakUse, roomiestEditor, usageSummary, usedNow } = await import('../src/shared/limits')
 const { invoiceFileName, invoiceHtml, money } = await import('../src/shared/invoice')
 const { markEditable } = await import('../src/main/hyperframes')
@@ -102,5 +102,24 @@ describe('invoice PDF page', () => {
 
   it('makes a safe file name', () => {
     expect(invoiceFileName({ invoice: { ...invoice, number: 'A/B:7' }, client })).toBe('Invoice A-B-7 - Acme & Co.pdf')
+  })
+})
+
+describe('timeline lanes (U21)', () => {
+  const clip = (id: string, trackIndex: number, start: number, end: number) => ({
+    id, label: id, tag: 'div', kind: 'graphics', start, end, file: 'index.html', trackIndex, src: null, ref: null,
+    nested: false, warnings: [], elementId: id, localStart: start, editable: true
+  })
+  it('gives each track index its own numbered lane, in order', () => {
+    const lanes = lanesOf({ kind: 'graphics', clips: [clip('a', 2, 0, 1), clip('b', 0, 0, 1), clip('c', 1, 0, 1), clip('d', 0, 1, 2)] })
+    expect(lanes.map((l) => l.label)).toEqual(['graphics 1', 'graphics 2', 'graphics 3'])
+    expect(lanes[0].rows).toEqual([[expect.objectContaining({ id: 'b' }), expect.objectContaining({ id: 'd' })]])
+  })
+  it('keeps the plain kind name when there is one lane', () => {
+    expect(lanesOf({ kind: 'audio', clips: [clip('m', 3, 0, 5)] }).map((l) => l.label)).toEqual(['audio'])
+  })
+  it('stacks overlapping clips on the same index into sub-rows', () => {
+    const [lane] = lanesOf({ kind: 'graphics', clips: [clip('a', 0, 0, 2), clip('b', 0, 1, 3), clip('c', 0, 2, 4)] })
+    expect(lane.rows.map((r) => r.map((c) => c.id))).toEqual([['a', 'c'], ['b']])
   })
 })
