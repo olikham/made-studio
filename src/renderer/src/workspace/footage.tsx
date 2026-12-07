@@ -6,6 +6,9 @@ import { cx } from '../lib'
 import { Button, Dialog } from '../ui'
 import { compose, useWork } from './store'
 
+const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+const fillersIn = (log: FootageLog, l: { start: number; end: number }) => (log.fillers ?? []).filter((f) => f.start >= l.start - 0.01 && f.end <= l.end + 0.01)
+
 const t = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 
 /** The editor's log of one clip: overview, shots and transcript. Lines can be picked for a paper edit. */
@@ -37,7 +40,7 @@ export function FootageDialog({ log, dir, onClose }: { log: FootageLog | null; d
         {log.notes.length > 0 && <p className="text-2xs text-warn">{log.notes.join(' ')}</p>}
         {log.speech ? (
           <section aria-label="Transcript">
-            <h3 className="mb-1 text-2xs font-medium tracking-[0.03em] text-fg-3 uppercase">Transcript · {log.lines.length} lines · {log.pauses.length} pauses</h3>
+            <h3 className="mb-1 text-2xs font-medium tracking-[0.03em] text-fg-3 uppercase">Transcript · {n(log.lines.length, 'line')} · {n(log.pauses.length, 'cuttable pause')} · {n(log.fillers?.length ?? 0, 'filler')} · {n(log.retakes?.length ?? 0, 'retake')}</h3>
             <ul className="selectable">
               {log.lines.map((l, i) => (
                 <li key={i}>
@@ -45,6 +48,8 @@ export function FootageDialog({ log, dir, onClose }: { log: FootageLog | null; d
                     className={cx('flex w-full gap-3 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-hover', picked.includes(i) && 'bg-accent-soft text-fg')}>
                     <span className="tnum w-24 shrink-0 font-mono text-2xs text-fg-3">{t(l.start)}–{t(l.end)}</span>
                     <span className="min-w-0 flex-1">{l.text}</span>
+                    {fillersIn(log, l).length > 0 && <span className="shrink-0 rounded-sm bg-warn-soft px-1 text-2xs text-warn" data-testid="filler-badge" title={`Filler words to trim: ${fillersIn(log, l).map((f) => f.word).join(', ')}`}>{fillersIn(log, l).map((f) => f.word).join(', ')}</span>}
+                    {log.retakes?.some((r) => r.a.start === l.start) && <span className="shrink-0 rounded-sm bg-hover px-1 text-2xs text-fg-2" title="The next line starts the same way: a likely retake">retake</span>}
                     {picked.includes(i) && <span className="tnum shrink-0 font-mono text-2xs text-accent">{picked.indexOf(i) + 1}</span>}
                   </button>
                 </li>

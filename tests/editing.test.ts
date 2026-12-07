@@ -39,6 +39,28 @@ describe('footage log', () => {
     expect(footage.hasSpeech(words('oh yeah baby now'), 180)).toBe(false)
   })
 
+  it('counts every pause of 0.3s or more as cuttable, the house rule', () => {
+    const w = [{ text: 'So', start: 0, end: 0.2 }, { text: 'here', start: 0.5, end: 0.7 }, { text: 'we', start: 0.9, end: 1 }, { text: 'go.', start: 2, end: 2.2 }]
+    expect(footage.findPauses(w)).toEqual([[0.2, 0.5], [1, 2]])
+    expect(footage.findPauses(w, 0.7)).toEqual([[1, 2]])
+  })
+
+  it('finds filler words but leaves meant words alone', () => {
+    const w = words('Um, so I mean, this is kind of great. Uh you know, I like it. Like, really.')
+    expect(footage.findFillers(w).map((f) => f.word)).toEqual(['Um', 'I mean', 'Uh', 'you know', 'Like'])
+    expect(footage.findFillers(words('I kind of like this a lot'))).toEqual([])
+    expect(footage.findFillers(words('Hmm erm ahh'))).toHaveLength(3)
+  })
+
+  it('flags a line that starts again the same way as a likely retake', () => {
+    const lines = [{ start: 0, end: 2, text: 'The best way to start your day' }, { start: 2.5, end: 5, text: 'Um, the best way to start your morning is coffee.' }, { start: 6, end: 8, text: 'Then go outside.' }]
+    const retakes = footage.findRetakes(lines)
+    expect(retakes).toHaveLength(1)
+    expect(retakes[0].a.start).toBe(0)
+    expect(footage.findRetakes([{ start: 0, end: 1, text: 'Success looks sudden from the outside.' }, { start: 1, end: 2, text: 'Success looks sudden, but it took years.' }])).toHaveLength(1)
+    expect(footage.findRetakes([{ start: 0, end: 1, text: 'Hello there' }, { start: 1, end: 2, text: 'Hello there' }])).toEqual([])
+  })
+
   it('reads the CLI output and ignores junk', () => {
     expect(footage.parseWords([{ text: 'Hi', start: 0, end: 0.2 }, { text: '', start: 1, end: 2 }, { nope: 1 }])).toEqual([{ text: 'Hi', start: 0, end: 0.2 }])
     expect(footage.parseShots({ shots: [{ start: 0, end: 4.5 }, { start: 'x' }] })).toEqual([{ start: 0, end: 4.5 }])
@@ -64,6 +86,11 @@ describe('footage log', () => {
     const md = footage.footageMarkdown([log], [])
     expect(md).toContain('### Transcript')
     expect(md).toContain('1.40–2.20')
+    const rich = { ...log, fillers: [{ word: 'um', start: 0.1, end: 0.3 }], retakes: [], wordsFile: '.studio/footage/a/words.json' }
+    expect(footage.footageSection([rich], [])).toContain('1 cuttable pauses (0.3s or more), 1 fillers, 0 likely retakes')
+    const richMd = footage.footageMarkdown([rich], [])
+    expect(richMd).toContain('0.10–0.30 "um"')
+    expect(richMd).toContain('.studio/footage/a/words.json')
     expect(footage.footageSection([], [])).toBe('')
   })
 })

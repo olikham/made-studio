@@ -100,7 +100,7 @@
 :root[data-accent='steel'] { --hue: 255; --chroma: 0.025; }
 :root[data-theme='dark'] { --accent: oklch(0.79 var(--chroma) var(--hue)); --on-accent: oklch(0.18 0.02 var(--hue)); }
 :root[data-theme='light'] { --accent: oklch(0.52 var(--chroma) var(--hue)); --on-accent: oklch(0.99 0 0); }
-:root { --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent); --accent-ring: color-mix(in oklab, var(--accent) 22%, transparent); }
+:root { --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent); --accent-ring: color-mix(in oklab, var(--accent) 22%, transparent); } :root { --warn-soft: color-mix(in oklab, var(--warn) 14%, transparent); }
 
 @theme inline {
   --color-*: initial;
@@ -125,6 +125,7 @@
   --color-on-accent: var(--on-accent);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
   --color-bad: var(--bad);
   --color-info: var(--info);
   --font-sans: 'Inter Variable', 'Segoe UI Variable', 'Segoe UI', sans-serif;

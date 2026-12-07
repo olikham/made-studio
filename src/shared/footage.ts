@@ -17,8 +17,14 @@ export interface FootageLog {
   key: string
   /** Spoken lines, or empty when there is no speech. */
   lines: Line[]
-  /** Pauses of at least PAUSE seconds inside the speech: the dead air an editor cuts. */
+  /** Pauses of at least CUT_PAUSE seconds inside the speech: the dead air an editor cuts. */
   pauses: [number, number][]
+  /** Filler words (um, uh, you know…) with their times in the file. Missing in logs made before fillers were found. */
+  fillers?: Filler[]
+  /** Lines that start the same way as the line before: a likely retake, keep the better one. */
+  retakes?: Retake[]
+  /** Every word with its time, project-relative JSON (for tight cuts). */
+  wordsFile?: string
   /** True when the clip has a voice worth listening to (not music or silence). */
   speech: boolean
   shots: Shot[]
@@ -32,7 +38,13 @@ export interface FootageLog {
 /** A spoken line placed on the film's timeline. */
 export interface FilmLine extends Line { file: string }
 
+export interface Filler { word: string; start: number; end: number }
+export interface Retake { a: Line; b: Line }
+
+/** A gap this long ends a line in the transcript. */
 export const PAUSE = 0.7
+/** The house rule: every pause of 0.3s or more inside speech is cut. */
+export const CUT_PAUSE = 0.3
 const MAX_WORDS = 14
 const round = (t: number) => Math.round(t * 100) / 100
 
@@ -64,10 +76,50 @@ export function groupLines(words: Word[]): Line[] {
   return lines
 }
 
-/** Gaps of at least PAUSE seconds between words. */
-export function findPauses(words: Word[]): [number, number][] {
+/** Gaps of at least CUT_PAUSE seconds between words: the dead air to cut. */
+export function findPauses(words: Word[], min = CUT_PAUSE): [number, number][] {
   const out: [number, number][] = []
-  for (let i = 1; i < words.length; i++) if (words[i].start - words[i - 1].end >= PAUSE) out.push([round(words[i - 1].end), round(words[i].start)])
+  // A hair under the threshold, so 0.3s measured as 0.29999 still counts.
+  for (let i = 1; i < words.length; i++) if (words[i].start - words[i - 1].end >= min - 1e-6) out.push([round(words[i - 1].end), round(words[i].start)])
+  return out
+}
+
+const clean = (w: string) => w.toLowerCase().replace(/[^a-z' ]/g, '').trim()
+const SINGLE = /^(u+m+|u+h+|e+r+m*|a+h+|h+m+|mm+)$/
+const PAIRS = new Set(['you know', 'i mean', 'sort of', 'kind of'])
+
+/**
+ * Filler words to trim: um, uh, erm, ah, hmm, and the two-word fillers "you know", "I mean", "sort of",
+ * "kind of" when they stand apart (a comma or pause around them). "Like" is too often meant, so it is
+ * only counted when it is set off by commas.
+ */
+export function findFillers(words: Word[]): Filler[] {
+  const out: Filler[] = []
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]
+    const c = clean(w.text)
+    if (SINGLE.test(c)) { out.push({ word: w.text.replace(/[,.]$/, ''), start: round(w.start), end: round(w.end) }); continue }
+    if (c === 'like' && /,$/.test(w.text) && (i === 0 || /[,.!?]$/.test(words[i - 1].text))) { out.push({ word: w.text.replace(/[,.]$/, ''), start: round(w.start), end: round(w.end) }); continue }
+    const next = words[i + 1]
+    if (next && PAIRS.has(`${c} ${clean(next.text)}`)) {
+      const setOff = /,$/.test(next.text) || (i > 0 && /,$/.test(words[i - 1].text)) || i === 0
+      if (setOff) { out.push({ word: `${w.text} ${next.text}`.replace(/[,.]$/, ''), start: round(w.start), end: round(next.end) }); i++ }
+    }
+  }
+  return out
+}
+
+const opening = (text: string, n = 5) => text.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter((w) => w && !SINGLE.test(w)).slice(0, n).join(' ')
+
+/** Consecutive lines whose first three or more words are the same: a speaker starting again. */
+export function findRetakes(lines: Line[]): Retake[] {
+  const out: Retake[] = []
+  for (let i = 1; i < lines.length; i++) {
+    const a = opening(lines[i - 1].text).split(' '), b = opening(lines[i].text).split(' ')
+    let same = 0
+    while (same < a.length && same < b.length && a[same] && a[same] === b[same]) same++
+    if (same >= 3) out.push({ a: lines[i - 1], b: lines[i] })
+  }
   return out
 }
 
@@ -119,7 +171,7 @@ export function footageSection(logs: FootageLog[], film: FilmLine[]): string {
   for (const log of logs) {
     const facts = [log.kind, log.duration ? `${log.duration.toFixed(1)}s` : null,
       log.kind === 'video' ? `${log.shots.length} ${log.shots.length === 1 ? 'shot' : 'shots'}` : null,
-      log.speech ? `${log.lines.length} spoken lines, ${log.pauses.length} pauses of ${PAUSE}s or more` : 'no speech'].filter(Boolean).join(', ')
+      log.speech ? `${log.lines.length} spoken lines, ${log.pauses.length} cuttable pauses (${CUT_PAUSE}s or more), ${log.fillers?.length ?? 0} fillers, ${log.retakes?.length ?? 0} likely retakes` : 'no speech'].filter(Boolean).join(', ')
     parts.push(`- ${log.relPath}: ${facts}${log.sheets.length ? `. Overview: ${log.sheets.join(', ')}` : ''}${log.notes.length ? `. Note: ${log.notes.join(' ')}` : ''}`)
   }
   if (film.length) {
@@ -140,7 +192,10 @@ export function footageMarkdown(logs: FootageLog[], film: FilmLine[]): string {
     if (log.kind === 'video') out.push('', '### Shots', ...(log.shots.length ? log.shots.map((s, i) => `${i + 1}. ${t(s.start)}–${t(s.end)}s (${(s.end - s.start).toFixed(1)}s)`) : ['- Not measured.']))
     if (log.speech) {
       out.push('', '### Transcript', ...log.lines.map((l) => `- ${t(l.start)}–${t(l.end)}: ${l.text}`))
-      if (log.pauses.length) out.push('', '### Pauses (dead air to tighten)', log.pauses.map(([a, b]) => `${t(a)}–${t(b)}`).join(', '))
+      if (log.pauses.length) out.push('', `### Pauses of ${CUT_PAUSE}s or more (dead air to cut)`, log.pauses.map(([a, b]) => `${t(a)}–${t(b)}`).join(', '))
+      if (log.fillers?.length) out.push('', '### Filler words (trim on silent frames)', log.fillers.map((f) => `${t(f.start)}–${t(f.end)} "${f.word}"`).join(', '))
+      if (log.retakes?.length) out.push('', '### Likely retakes (keep the better take, usually the last)', ...log.retakes.map((r) => `- ${t(r.a.start)}–${t(r.a.end)} "${r.a.text}" then ${t(r.b.start)}–${t(r.b.end)} "${r.b.text}"`))
+      if (log.wordsFile) out.push('', `Word-level timings: ${log.wordsFile}`)
     } else out.push('', 'No speech found.')
     out.push('')
   }

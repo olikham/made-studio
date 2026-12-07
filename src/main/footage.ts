@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join, resolve } from 'node:path'
 import { readPlacement } from '@shared/beats'
 import {
-  findPauses, footageMarkdown, groupLines, hasSpeech, overviewEvery, parseSheets, parseShots, parseWords, placeLines,
+  findFillers, findPauses, findRetakes, footageMarkdown, groupLines, hasSpeech, overviewEvery, parseSheets, parseShots, parseWords, placeLines,
   type FilmLine, type FootageLog
 } from '@shared/footage'
 import type { Asset, Timeline } from '@shared/types'
@@ -47,7 +47,7 @@ export function cachedFootage(dir: string, assets: Asset[]): { logs: FootageLog[
   const index = readIndex(dir)
   const logs = loggable(dir, assets).flatMap((a) => {
     const entry = index.logs[a.relPath]
-    try { return entry && entry.key === keyOf(a.relPath, join(dir, a.relPath)) ? [entry] : [] } catch { return [] }
+    try { return entry && entry.key === keyOf(a.relPath, join(dir, a.relPath)) ? [upgrade(dir, entry)] : [] } catch { return [] }
   })
   return { logs, film: index.film }
 }
@@ -92,9 +92,31 @@ async function logOne(dir: string, asset: Asset): Promise<FootageLog> {
   const speech = hasSpeech(words, asset.duration)
   return {
     relPath: asset.relPath, kind, duration: asset.duration, key: keyOf(asset.relPath, file),
-    lines: speech ? groupLines(words) : [], pauses: speech ? findPauses(words) : [], speech,
+    ...speechFacts(dir, folder, words, speech),
     shots, sheets, notes, loggedAt: new Date().toISOString()
   }
+}
+
+/** Lines, cuttable pauses, fillers, retakes and the word file, from the words of one clip. */
+function speechFacts(dir: string, folder: string, words: ReturnType<typeof parseWords>, speech: boolean) {
+  if (!speech) return { lines: [], pauses: [], fillers: [], retakes: [], speech }
+  const lines = groupLines(words)
+  const wordsPath = join(folder, 'words.json')
+  writeFileSync(wordsPath, JSON.stringify(words))
+  return { lines, pauses: findPauses(words), fillers: findFillers(words), retakes: findRetakes(lines), speech, wordsFile: rel(dir, wordsPath) }
+}
+
+/**
+ * Logs made before fillers and 0.3s pauses were found are brought up to date from the transcript they
+ * already saved, without transcribing again.
+ */
+function upgrade(dir: string, entry: FootageLog): FootageLog {
+  if (entry.fillers || !entry.speech) return entry
+  const transcript = join(root(dir), slug(entry.relPath), 'transcript.json')
+  try {
+    const words = parseWords(JSON.parse(readFileSync(transcript, 'utf8')))
+    return { ...entry, ...speechFacts(dir, join(root(dir), slug(entry.relPath)), words, true) }
+  } catch { return entry }
 }
 
 /** Speech of every logged clip placed on the timeline, in film time. */
@@ -139,7 +161,7 @@ export function logFootage(dir: string, assets: Asset[], t: Timeline | null): Pr
           // Saved after each clip, so a long batch is not lost if the app closes.
           mkdirSync(root(dir), { recursive: true })
           writeFileSync(indexPath(dir), JSON.stringify(index))
-        }
+        } else if (!entry.fillers && entry.speech) index.logs[asset.relPath] = entry = upgrade(dir, entry)
         logs.push(entry)
       } catch (error) { writeLog('error', `Could not log ${asset.relPath}`, error) }
     }

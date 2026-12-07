@@ -7,9 +7,11 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writ
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { launch, work } from './harness.mjs'
+import { makeTalk } from './make-talk.mjs'
 
 const name = 'editing'
-const sample = process.env.SAMPLE_CLIP ?? 'E:/cryothum/real video 6.mp4'
+// A real clip can be given with SAMPLE_CLIP; otherwise one is made on this machine (Windows speech).
+const sample = process.env.SAMPLE_CLIP ?? makeTalk(join(work, 'media', 'talk.mp4'))
 rmSync(join(work, name), { recursive: true, force: true })
 cpSync(join(work, 'smoke'), join(work, name), { recursive: true })
 // The copied database still points at the smoke project's folder: point it at this copy, so nothing here
@@ -123,19 +125,28 @@ try {
     const log = footage.logs[0]
     assert(log && log.sheets.length, `not logged: ${JSON.stringify(footage).slice(0, 300)}`)
     assert(log.speech && log.lines.length > 5, `no transcript: ${log.notes.join(' ')}`)
-    assert(readFileSync(join(project.dir, 'studio', 'FOOTAGE.md'), 'utf8').includes('Everyone wants the moment'), 'FOOTAGE.md missing the transcript')
+    const md = readFileSync(join(project.dir, 'studio', 'FOOTAGE.md'), 'utf8')
+    assert(/everyone wants the moment/i.test(md), 'FOOTAGE.md missing the transcript')
+    if (!process.env.SAMPLE_CLIP) {
+      assert(log.pauses.length >= 3, `expected 0.3s pauses, got ${log.pauses.length}`)
+      assert((log.fillers ?? []).length >= 1, `expected fillers, got ${JSON.stringify(log.fillers)}`)
+      assert((log.retakes ?? []).length >= 1, 'expected the repeated "Success looks sudden" line as a retake')
+      assert(md.includes('Filler words') && md.includes('words.json'), 'FOOTAGE.md missing fillers or word timings')
+      console.log(`     ${log.lines.length} lines, ${log.pauses.length} pauses, ${log.fillers.length} fillers (${log.fillers.map((f) => f.word).join(', ')}), ${log.retakes?.length ?? 0} retakes`)
+    }
     const badge = page.getByTestId('footage-badge').first()
     await badge.waitFor({ timeout: 20_000 })
     await badge.click()
     const dialog = page.getByTestId('footage-log')
     await dialog.waitFor({ timeout: 5000 })
     await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="footage-log"] img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 10_000 })
-    await dialog.getByRole('button', { name: /Everyone wants the moment/ }).click()
-    await dialog.getByRole('button', { name: /Success looks sudden/ }).click()
+    await dialog.getByRole('button', { name: /everyone wants the moment/i }).first().click()
+    await dialog.getByRole('button', { name: /Success looks sudden/i }).first().click()
+    if (!process.env.SAMPLE_CLIP) assert(await dialog.getByTestId('filler-badge').count() >= 1, 'no filler badge in the log')
     await s.shot('e-04-footage-log')
     await page.getByTestId('paper-edit').click()
     const text = await composer().inputValue()
-    assert(text.startsWith('Paper edit') && text.includes('Everyone wants the moment') && text.includes('Success looks sudden'), 'paper edit text wrong')
+    assert(text.startsWith('Paper edit') && /everyone wants the moment/i.test(text) && /Success looks sudden/i.test(text), 'paper edit text wrong')
     assert(await page.locator('[data-quick="captions"]').count() === 0, 'chips should hide while drafting')
     await composer().fill('')
     await page.locator('[data-quick="captions"]').waitFor({ timeout: 5000 })
