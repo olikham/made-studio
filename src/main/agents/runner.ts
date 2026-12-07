@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import { z } from 'zod'
 import { QA_FORMAT, STORYBOARD_FORMAT } from '@shared/formats'
-import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSession, type Project, type RoleId, type StudioEvent, type Timeline } from '@shared/types'
+import { mergeEvent, ROLES, type AgentEvent, type AgentRequest, type AgentSession, type Project, type RoleId, type StudioEvent, type Timeline, type ValidationReport } from '@shared/types'
 import type { Assets } from '../assets'
 import type { Checkpoints } from '../checkpoints'
 import { writeContext } from '../context'
@@ -331,17 +331,27 @@ export class AgentRunner {
       this.projects.update(req.projectId, { status: 'editing' })
     }
 
-    // Review: Made Studio takes the frames itself, and sends them back once if the editor did not look.
+    // Review: Made Studio checks the edit and takes the frames itself, and sends them back once if the
+    // editor did not look or the check found errors.
+    const platform = this.projects.get(req.projectId).platform
+    let report: ValidationReport | null = null
+    let roundSent = false
     if (edited && EDITS.includes(req.role) && !entry.cancelled) {
+      if (settings.automation.checkAfterEdit) {
+        emit({ t: 'status', text: 'Checking the edit with hyperframes check' })
+        report = await validate(dir, platform).catch(() => null)
+      }
+      const checkErrors = report && !report.failure ? report.findings.filter((f) => f.severity === 'error').length : 0
       emit({ t: 'status', text: 'Taking the review frames' })
       const shot = await reviewSnapshot(dir, entry.sessionId, 1).catch((error: Error) => ({ images: [] as string[], error: error.message }))
       const reviewed = agent === 'claude' && reviewedByEditor(seen)
-      const sent = decideRound({ agent, reviewed, enabled: settings.automation.reviewRound, images: shot.images, cancelled: entry.cancelled, requested: req.review })
-      emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, sent, ...(shot.error ? { error: shot.error } : {}) })
+      const sent = decideRound({ agent, reviewed, enabled: settings.automation.reviewRound, images: shot.images, cancelled: entry.cancelled, requested: req.review, checkErrors })
+      roundSent = sent
+      emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, sent, ...(checkErrors ? { checkErrors } : {}), ...(shot.error ? { error: shot.error } : {}) })
       if (sent) {
         emit({ t: 'status', text: `Sending a review round to ${editor.name}` })
         // Without the editor's conversation id the round starts a new conversation: tell it what was asked.
-        const round = await invoke(reviewPrompt(shot.images, agent, first.nativeId ? undefined : req.text), first.nativeId, insideOnly(dir, shot.images))
+        const round = await invoke(reviewPrompt(shot.images, agent, first.nativeId ? undefined : req.text, checkErrors ? report!.findings : []), first.nativeId, insideOnly(dir, shot.images))
         if (round.outcome !== 'completed') status = round.outcome
         await saveAfter(after, `${editor.name} review round${round.outcome === 'completed' ? '' : ` (${round.outcome})`}: ${req.text}`)
         if (round.outcome === 'completed') {
@@ -356,8 +366,11 @@ export class AgentRunner {
     status = finalStatus(status, entry.cancelled)
     let checked: boolean | null = null
     if (edited && status === 'completed' && settings.automation.checkAfterEdit) {
-      emit({ t: 'status', text: 'Validating the composition with hyperframes check' })
-      const report = await validate(dir, this.projects.get(req.projectId).platform)
+      // The check before the round still describes the files when no round changed them.
+      if (!report || roundSent) {
+        emit({ t: 'status', text: 'Validating the composition with hyperframes check' })
+        report = await validate(dir, platform)
+      }
       checked = report.ok
       emit({ t: 'validation', ok: report.ok, errors: report.failure ? Math.max(1, report.errorCount) : report.errorCount, warnings: report.warningCount })
     }

@@ -1,5 +1,5 @@
 /** The review loop: what Made Studio does with the frames it takes after an edit. Pure. */
-import type { AgentEvent } from './types'
+import type { AgentEvent, Finding } from './types'
 
 const relativeTo = (base: string, path: string): string => {
   const norm = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '')
@@ -24,18 +24,34 @@ export function reviewedByEditor(events: AgentEvent[]): boolean {
     && e.summary.includes('hyperframes snapshot') && e.summary.includes('--review'))
 }
 
-/** One automatic round, only when the editor did not look at its own frames. */
-export function decideRound(o: { agent: 'claude' | 'codex'; reviewed: boolean; enabled: boolean; images: string[]; cancelled: boolean; requested?: boolean }): boolean {
-  return o.enabled && !o.cancelled && !o.requested && o.images.length > 0 && (o.agent === 'codex' || !o.reviewed)
+/**
+ * One automatic round, when the editor did not look at its own frames or when `hyperframes check` found
+ * errors in the edit (those are sent back to be fixed before the owner ever sees them).
+ */
+export function decideRound(o: { agent: 'claude' | 'codex'; reviewed: boolean; enabled: boolean; images: string[]; cancelled: boolean; requested?: boolean; checkErrors?: number }): boolean {
+  if (!o.enabled || o.cancelled || o.requested) return false
+  return (o.checkErrors ?? 0) > 0 || (o.images.length > 0 && (o.agent === 'codex' || !o.reviewed))
+}
+
+const MAX_FINDINGS = 12
+const clock = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(3).padStart(6, '0')}`
+
+/** The check's errors as lines an editor can act on, most useful first; warnings only when there is room. */
+export function findingLines(findings: Finding[]): string[] {
+  const ordered = [...findings.filter((f) => f.severity === 'error'), ...findings.filter((f) => f.severity === 'warning')]
+  return ordered.slice(0, MAX_FINDINGS).map((f) => `- [${f.severity === 'error' ? '' : 'warning, '}${f.category}] ${f.message.replace(/\s+/g, ' ').trim()}${f.time != null ? ` at ${clock(f.time)}` : ''}${f.selector ? ` (${f.selector})` : ''}${f.fix ? ` Fix: ${f.fix}` : ''}`)
 }
 
 /** `request` is given when the round starts a new conversation, which has not seen what was asked. */
-export function reviewPrompt(images: string[], agent: 'claude' | 'codex', request?: string): string {
+export function reviewPrompt(images: string[], agent: 'claude' | 'codex', request?: string, findings: Finding[] = []): string {
   const head = 'Made Studio took the review frames of your edit. Open each image below and study it against the quality bar in CLAUDE.md / AGENTS.md, PROJECT_CONTEXT.md and studio/DIRECTION.md: hook, hierarchy, readability and hold time, safe areas, clipping and overlap, contrast, motion, the ending. Fix what fails with the smallest change that fully solves it. If nothing fails, change nothing and say so. Start your reply with one line per image saying what it shows and what, if anything, fails; then say what you changed.'
   const asked = request?.trim() ? `\n\nYour edit answered this request:\n${request.trim().split('\n').map((l) => `> ${l}`).join('\n')}` : ''
+  const errors = findings.filter((f) => f.severity === 'error').length
+  const checked = errors ? `\n\nhyperframes check found ${errors} ${errors === 1 ? 'error' : 'errors'} in your edit. Fix every error (warnings only if they are real problems), then run the check again:\n${findingLines(findings).join('\n')}` : ''
+  if (!images.length) return `Made Studio ran hyperframes check on your edit and it failed. Fix the errors with the smallest change that fully solves each one, keep everything that works, then say what you changed.${asked}${checked}`
   return agent === 'codex'
-    ? `${head.replace('Open each image below', 'Look at each image')}${asked}\nThe review images are attached.`
-    : `${head}${asked}\nReview images (project-relative):\n${images.map((p) => `  - ${p}`).join('\n')}`
+    ? `${head.replace('Open each image below', 'Look at each image')}${asked}${checked}\nThe review images are attached.`
+    : `${head}${asked}${checked}\nReview images (project-relative):\n${images.map((p) => `  - ${p}`).join('\n')}`
 }
 
 /** A project file as a URL the app's own media protocol serves; an absolute path is used as it is. */
@@ -56,6 +72,7 @@ export const isImage = (path: string): boolean => /\.(png|jpe?g|webp)$/i.test(pa
 export function reviewLabel(e: Extract<AgentEvent, { t: 'review' }>): string {
   if (e.error) return `Review frames could not be taken: ${e.error}`
   if (e.round > 1) return 'Frames after the review round'
+  if (e.sent && e.checkErrors) return `Review round sent: the check found ${e.checkErrors} ${e.checkErrors === 1 ? 'error' : 'errors'} to fix`
   if (e.reviewedByEditor) return 'Editor reviewed its frames'
   return e.sent === false ? 'The editor did not look at its frames; no round was sent' : 'Review round sent: the editor had not looked at its frames'
 }

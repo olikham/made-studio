@@ -10,7 +10,7 @@ const sandbox = vi.hoisted(() => {
 })
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: () => {} }, shell: { trashItem: async () => {} } }))
 
-const { parseReview, reviewedByEditor, decideRound, reviewPrompt } = await import('../src/shared/review')
+const { parseReview, reviewedByEditor, decideRound, reviewPrompt, findingLines } = await import('../src/shared/review')
 
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
 
@@ -54,6 +54,29 @@ describe('review loop', () => {
     expect(decideRound({ ...base, reviewed: false, enabled: false })).toBe(false)
     expect(decideRound({ ...base, reviewed: false, images: [] })).toBe(false)
     expect(decideRound({ ...base, reviewed: false, cancelled: true })).toBe(false)
+  })
+
+  it('sends one round when the check found errors, even after the editor reviewed', () => {
+    const base = { agent: 'claude' as const, reviewed: true, enabled: true, images: ['a.jpg'], cancelled: false }
+    expect(decideRound({ ...base, checkErrors: 2 })).toBe(true)
+    expect(decideRound({ ...base, checkErrors: 0 })).toBe(false)
+    expect(decideRound({ ...base, images: [], checkErrors: 1 })).toBe(true)
+    expect(decideRound({ ...base, checkErrors: 3, requested: true })).toBe(false)
+    expect(decideRound({ ...base, checkErrors: 3, enabled: false })).toBe(false)
+  })
+
+  it('lists the check findings in the review prompt, errors first', () => {
+    const f = (severity: 'error' | 'warning', message: string, time: number | null = null) => ({ severity, category: 'layout', code: 'x', message, time, selector: time != null ? '#title' : null, file: null, fix: null })
+    const findings = [f('warning', 'Low contrast'), f('error', 'Text clipped', 3.2), f('error', 'Overlap')]
+    const text = reviewPrompt(['a/b.jpg'], 'claude', undefined, findings)
+    expect(text).toContain('hyperframes check found 2 errors')
+    expect(text.indexOf('Text clipped')).toBeLessThan(text.indexOf('Low contrast'))
+    expect(text).toContain('- [layout] Text clipped at 00:03.200 (#title)')
+    expect(text).toContain('- [warning, layout] Low contrast')
+    expect(reviewPrompt(['a/b.jpg'], 'claude')).not.toContain('hyperframes check found')
+    expect(reviewPrompt([], 'claude', 'Make it pop', findings)).toContain('ran hyperframes check on your edit and it failed')
+    const many = Array.from({ length: 20 }, (_, i) => f('error', `E${i}`))
+    expect(findingLines(many)).toHaveLength(12)
   })
 
   it('lists the images for Claude and says they are attached for ChatGPT', () => {
