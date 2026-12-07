@@ -330,6 +330,18 @@ describe('outreach', () => {
     expect(O.fitScore(lead({ segment: 'local' })).reasons.some((r) => /No way to reach/.test(r.text))).toBe(true)
   })
 
+  it('labels a lead in conversation by the conversation, and flags listings that need Adobe', () => {
+    const replied = O.fitScore(lead({ segment: 'saas', size: 'large', signals: ['in-house'], email: 'a@b.c', status: 'replied' }))
+    expect(replied.label).toBe('Warm: replied')
+    expect(replied.tone).toBe('ok')
+    expect(replied.score).toBe(0)
+    expect(O.fitScore(lead({ segment: 'saas', email: 'a@b.c', status: 'proposal' })).label).toBe('Warm: proposal out')
+    expect(B.needsAdobe({ title: 'Reels editor', skills: ['After Effects', 'Captions'] })).toBe(true)
+    expect(B.needsAdobe({ title: 'Premiere Pro editor wanted', skills: [] })).toBe(true)
+    expect(B.needsAdobe({ title: 'Podcast clips', skills: ['AE'] })).toBe(true)
+    expect(B.needsAdobe({ title: 'PR video for launch', skills: ['Motion graphics'] })).toBe(false)
+  })
+
   it('suggests the play most likely to get a reply', () => {
     expect(O.suggestPlay(lead({ clientId: 'c1' }))).toBe('repeat')
     expect(O.suggestPlay(lead({ warmth: 'referral' }))).toBe('warm')

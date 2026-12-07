@@ -203,6 +203,19 @@ try {
     await page.getByRole('radio', { name: 'Listings' }).click()
   })
 
+  await check('outreach goal shows profit and unpaid money apart, matching Finances', async () => {
+    const seeded = await call('records.save', { kind: 'prospects', id: null, data: { company: 'Goalcheck Ltd', name: 'Pat', email: 'pat@goalcheck.test', status: 'ready' } })
+    await nav('Home')
+    await nav('Outreach')
+    await page.getByRole('radio', { name: 'Today' }).click()
+    const secured = page.getByTestId('goal-secured')
+    await secured.waitFor({ timeout: 10_000 })
+    const text = await secured.innerText()
+    assert(text.startsWith('£142 profit') && text.includes('£290 invoiced or agreed, not yet paid'), text)
+    await s.shot('p3-05c-goal-strip')
+    await call('records.remove', { kind: 'prospects', id: seeded.id })
+  })
+
   await check('portfolio piece from the project raises coverage', async () => {
     await nav('Portfolio')
     await page.getByRole('button', { name: 'Add piece' }).first().click()

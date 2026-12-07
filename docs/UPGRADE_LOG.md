@@ -76,3 +76,15 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
   delivery folder is made.
 - Checked: unit tests (balance rules, deposit counted, once only); `phase3.mjs` 10/10 including a real
   draft render, delivery and the £550 draft; Deliver dialog screenshot.
+
+## U12. Honest goal figures, warm leads, listings that need Adobe
+- The Outreach goal strip shows profit and unpaid money apart ("£142 profit + £290 invoiced or agreed, not
+  yet paid · goal £2,000"), so it no longer disagrees with Finances. For the outreach maths, unpaid money
+  counts at the share of received money that has been profit so far, kept between 50% and 100% (100% with
+  no history).
+- A lead that replied, booked a call or has a proposal out is labelled "Warm: …" instead of "Long shot";
+  the score still sorts cold leads.
+- Listings whose skills or title ask for After Effects, Premiere or Adobe show "Needs Adobe" in the list
+  and the detail. **Decision:** a flag, not a filter: some of those clients will take a HyperFrames edit.
+- STATUS.md now says research runs on ChatGPT.
+- Checked: unit tests; `phase3.mjs` 11/11 (new goal-strip step), `proposals.mjs` 10/10; screenshot.

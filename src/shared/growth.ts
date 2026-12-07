@@ -55,9 +55,11 @@ export interface GoalPlan {
  * the conversations those need at your win rate and the messages at your reply rate, spread over what
  * is left of the month. Outreach started now mostly pays next month: the plan says so.
  */
-export function goalPlan(o: { goal: number; profit: number; booked: number; dealSize: number; today: string; prospects: Prospect[] }): GoalPlan {
+export function goalPlan(o: { goal: number; profit: number; booked: number; dealSize: number; today: string; prospects: Prospect[]; marginRate?: number }): GoalPlan {
   const r = rates(o.prospects)
-  const secured = Math.round((o.profit + o.booked) * 100) / 100
+  // Booked and invoiced money is revenue, not profit: count it at the share that has been profit so far.
+  const margin = Math.min(1, Math.max(0, o.marginRate ?? 1))
+  const secured = Math.round((o.profit + o.booked * margin) * 100) / 100
   const remaining = Math.max(0, Math.round((o.goal - secured) * 100) / 100)
   const dealSize = Math.max(50, o.dealSize)
   const deals = remaining ? Math.ceil(remaining / dealSize) : 0
@@ -68,6 +70,17 @@ export function goalPlan(o: { goal: number; profit: number; booked: number; deal
   const daysLeft = Math.max(1, daysBetween(o.today, end) + 1)
   const perWeek = Math.ceil(messages / Math.max(1, daysLeft / 7))
   return { goal: o.goal, secured, remaining, dealSize, deals, conversations, messages, perWeek, daysLeft, rates: r, stretch: perWeek > 60 }
+}
+
+/**
+ * The share of money received that ended as profit, from the months on record, kept between half and
+ * all of it. With no history every pound counts (1).
+ */
+export function marginRate(months: { received: number; profit: number }[]): number {
+  const received = months.reduce((n, m) => n + m.received, 0)
+  if (received <= 0) return 1
+  const profit = months.reduce((n, m) => n + m.profit, 0)
+  return Math.min(1, Math.max(0.5, profit / received))
 }
 
 /** The usual project size: the average of won proposals and paid project prices, or the first project's price. */

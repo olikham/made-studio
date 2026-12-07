@@ -54,8 +54,11 @@ const SIGNAL_POINTS: Record<Signal, number> = {
   'in-house': -20, agency: -12, 'no-budget': -15
 }
 
-export interface Fit { score: number; label: 'Strong fit' | 'Good fit' | 'Long shot' | 'Poor fit'; tone: 'ok' | 'accent' | 'warn' | 'bad'; reasons: { text: string; points: number }[] }
-type FitInput = Pick<Prospect, 'segment' | 'size' | 'warmth' | 'signals' | 'email' | 'phone' | 'website' | 'channel' | 'clientId'>
+export interface Fit { score: number; label: 'Strong fit' | 'Good fit' | 'Long shot' | 'Poor fit' | 'Warm: replied' | 'Warm: call booked' | 'Warm: proposal out'; tone: 'ok' | 'accent' | 'warn' | 'bad'; reasons: { text: string; points: number }[] }
+type FitInput = Pick<Prospect, 'segment' | 'size' | 'warmth' | 'signals' | 'email' | 'phone' | 'website' | 'channel' | 'clientId'> & { status?: Prospect['status'] }
+
+/** A lead in conversation is judged by the conversation, not the profile: these label it warm. */
+const WARM: Partial<Record<Prospect['status'], Fit['label']>> = { replied: 'Warm: replied', call: 'Warm: call booked', proposal: 'Warm: proposal out' }
 
 /** 0–100. Rewards realistic buyers (small teams, active marketers, warm paths) and marks big, served or unreachable ones down. */
 export function fitScore(p: FitInput): Fit {
@@ -68,7 +71,9 @@ export function fitScore(p: FitInput): Fit {
   if (p.clientId) add(25, 'Already a client')
   if (!p.email.trim() && !p.phone.trim() && !p.channel.trim()) add(-10, 'No way to reach them yet')
   const score = Math.max(0, Math.min(100, reasons.reduce((n, r) => n + r.points, 0)))
-  const [label, tone]: [Fit['label'], Fit['tone']] = score >= 65 ? ['Strong fit', 'ok'] : score >= 45 ? ['Good fit', 'accent'] : score >= 25 ? ['Long shot', 'warn'] : ['Poor fit', 'bad']
+  const warm = p.status ? WARM[p.status] : undefined
+  // The score still sorts cold leads; a warm one is labelled by where the conversation is.
+  const [label, tone]: [Fit['label'], Fit['tone']] = warm ? [warm, 'ok'] : score >= 65 ? ['Strong fit', 'ok'] : score >= 45 ? ['Good fit', 'accent'] : score >= 25 ? ['Long shot', 'warn'] : ['Poor fit', 'bad']
   return { score, label, tone, reasons: reasons.sort((a, b) => b.points - a.points) }
 }
 

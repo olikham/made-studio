@@ -38,7 +38,7 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 - **Analysis**: styles, niches, skills and references (confirmed and AI counts kept apart), average
   and median budgets in GBP using your recorded exchange rates, budgets by niche, recurring clients,
   portfolio coverage and gaps, and matching templates.
-- **Outreach**: a prospect CRM with research (optionally with web search, Claude only) and message
+- **Outreach**: a prospect CRM with research (by ChatGPT, which does every non-editing task) and message
   drafts. Nothing is sent: "I sent it" records that you did. CSV import adds new prospects only and
   never overwrites existing ones; CSV export is spreadsheet-safe. Google Sheets is not connected; use
   CSV for now.

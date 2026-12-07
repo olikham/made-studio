@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, ArrowRight, Copy, Info, Plus, X } from 'lucide-react'
 import type { FinanceSummary, Prospect } from '@shared/business'
-import { checkIns, checkInMessage, goalPlan, typicalDeal, whatsWorking, type MessageNote, type WorkingRow } from '@shared/growth'
+import { checkIns, checkInMessage, goalPlan, marginRate, typicalDeal, whatsWorking, type MessageNote, type WorkingRow } from '@shared/growth'
 import { DEFAULT_RATE_CARD, proposalValue, type Package, type Proposal, type RateCard } from '@shared/proposals'
 import { api, attempt, cx, money, useApp } from '../lib'
 import { Button, Field, IconButton, Textarea, Tip } from '../ui'
@@ -25,7 +25,8 @@ export function GoalStrip({ prospects, proposals, onSetGoal }: { prospects: Pros
   )
   const won = [...proposals.filter((p) => p.status === 'accepted').map(proposalValue), ...summary.projects.map((p) => p.price)]
   const dealSize = typicalDeal({ won, firstPrice: settings?.outreach.price ?? 0 })
-  const plan = goalPlan({ goal, profit: summary.profit, booked: summary.booked + summary.outstanding, dealSize, today: today(), prospects })
+  const unpaid = summary.booked + summary.outstanding
+  const plan = goalPlan({ goal, profit: summary.profit, booked: unpaid, dealSize, today: today(), prospects, marginRate: marginRate(summary.months) })
   const pct = Math.min(100, Math.round((plan.secured / goal) * 100))
   const waiting = proposals.filter((p) => p.status === 'sent').reduce((n, p) => n + proposalValue(p), 0)
   const own = plan.rates.own.reply ? 'your reply rate' : 'a typical reply rate'
@@ -33,7 +34,9 @@ export function GoalStrip({ prospects, proposals, onSetGoal }: { prospects: Pros
     <section className="border-b border-line px-6 py-4" data-testid="goal-plan" aria-label="Plan to reach the goal">
       <div className="flex items-baseline gap-3">
         <h3 className="text-sm font-semibold">This month</h3>
-        <span className="tnum text-xs text-fg-2">{money(plan.secured)} of {money(goal)} profit secured</span>
+        <span className="tnum text-xs text-fg-2" data-testid="goal-secured" title={unpaid > 0 ? `Unpaid money counts at ${Math.round(marginRate(summary.months) * 100)}%, the share that has been profit so far.` : undefined}>
+          {money(summary.profit)} profit{unpaid > 0 ? ` + ${money(unpaid)} invoiced or agreed, not yet paid` : ''} · goal {money(goal)}
+        </span>
         {waiting > 0 && <span className="tnum text-2xs text-fg-3">· {money(waiting)} in proposals waiting</span>}
         <span className="flex-1" />
         <span className="tnum text-2xs text-fg-3">{plan.daysLeft} {plan.daysLeft === 1 ? 'day' : 'days'} left</span>

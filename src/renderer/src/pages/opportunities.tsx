@@ -4,7 +4,8 @@ import { toast } from 'sonner'
 import { BookOpen, Briefcase, Check, Copy, Plus, Radar, Search, Sparkles, Trash2 } from 'lucide-react'
 import {
   OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, canPublish,
-  type Analysis, type InferableField, type Opportunity, type OpportunityStatus, type Tally
+  type Analysis, type InferableField, type Opportunity, type OpportunityStatus, type Tally,
+  needsAdobe
 } from '@shared/business'
 import { api, attempt, cx, money, useApp } from '../lib'
 import { Button, Empty, Field, IconButton, Input, Page, Segmented, Select, Spinner, Textarea, Tip } from '../ui'
@@ -54,6 +55,7 @@ function Detail({ o, save, remove, ready }: { o: Opportunity; save: (id: string,
         <Input aria-label="Listing title" className="!h-8 min-w-0 flex-1 !border-transparent !bg-transparent !px-0 text-base font-semibold hover:!border-line-strong focus:!border-accent focus:!px-2"
           value={draft.title} onChange={(e) => confirmed('title', { title: e.target.value })} />
         <Inferred show={is('title')} />
+        {needsAdobe(draft) && <span className="shrink-0 rounded-sm bg-warn-soft px-1.5 py-0.5 text-2xs text-warn" data-testid="needs-adobe" title="It asks for After Effects or Premiere. You edit in HyperFrames: say so in the reply, or skip it.">Needs Adobe</span>}
         <SaveState state={state} />
         <Select label="Status" className="w-40" value={draft.status} onChange={(status) => change({ status })} options={OPPORTUNITY_STATUSES.map((s) => ({ value: s, label: OPPORTUNITY_LABELS[s] }))} />
         <IconButton label="Delete listing" icon={Trash2} onClick={remove} />
@@ -167,7 +169,7 @@ function Listings({ ready }: { ready: boolean }) {
         <div className="min-h-0 flex-1 overflow-auto">
           {shown.map((o) => (
             <ListRow key={o.id} testId="opportunity-row" selected={o.id === selected} onClick={() => setSelected(o.id)} title={o.title}
-              meta={[o.source, o.niche, o.style].filter(Boolean).join(' · ') || 'Not read yet'}
+              meta={[needsAdobe(o) && 'Needs Adobe', o.source, o.niche, o.style].filter(Boolean).join(' · ') || 'Not read yet'}
               aside={<><span className="tnum block text-fg-2">{budgetText(o)}</span><span>{OPPORTUNITY_LABELS[o.status]}{o.postedAt ? ` · ${shortDate(o.postedAt)}` : ''}</span></>} />
           ))}
           {!shown.length && <p className="p-4 text-xs text-fg-3">No listings match.</p>}

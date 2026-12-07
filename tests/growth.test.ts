@@ -142,6 +142,12 @@ describe('goal plan', () => {
     expect(plan.perWeek).toBe(Math.ceil(100 / (26 / 7)))
     expect(plan.stretch).toBe(false)
     expect(G.goalPlan({ goal: 2000, profit: 2500, booked: 0, dealSize: 400, today: '2026-12-31', prospects: [] })).toMatchObject({ remaining: 0, deals: 0, messages: 0, daysLeft: 1 })
+    // Unpaid money is revenue, not profit: it counts at the share that has been profit so far.
+    expect(G.goalPlan({ goal: 2000, profit: 142, booked: 290, dealSize: 400, today: '2026-12-06', prospects: [] }).secured).toBe(432)
+    expect(G.goalPlan({ goal: 2000, profit: 142, booked: 290, dealSize: 400, today: '2026-12-06', prospects: [], marginRate: 0.5 }).secured).toBe(287)
+    expect(G.marginRate([])).toBe(1)
+    expect(G.marginRate([{ received: 160, profit: 142 }])).toBeCloseTo(0.8875)
+    expect(G.marginRate([{ received: 100, profit: -50 }])).toBe(0.5)
   })
 
   it('uses your own rates once there is enough history', () => {

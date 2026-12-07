@@ -676,3 +676,12 @@ export function reminders(input: {
   ]
   return out.sort((a, b) => (a.date || '9').localeCompare(b.date || '9'))
 }
+
+/**
+ * A listing that asks for Adobe tools (After Effects, Premiere), which this studio does not use: worth
+ * knowing before spending time on a reply. Judged on the listed skills and the title only.
+ */
+export function needsAdobe(o: Pick<Opportunity, 'skills' | 'title'>): boolean {
+  const adobe = /after ?effects|premiere|adobe/i
+  return o.skills.some((x) => adobe.test(x) || ['ae', 'pr', 'aep'].includes(x.trim().toLowerCase())) || adobe.test(o.title)
+}

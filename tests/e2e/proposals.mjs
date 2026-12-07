@@ -36,7 +36,7 @@ try {
     const plan = page.getByTestId('goal-plan')
     await plan.waitFor()
     const text = await plan.innerText()
-    assert(/of £[\d,]+ profit secured/.test(text), text)
+    assert(/£[\d,.]+ profit.*· goal £[\d,]+/.test(text), text)
     assert(/new leads to message/.test(text) && /a week/.test(text), text)
     await s.shot('p-01-goal-plan')
   })
