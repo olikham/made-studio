@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowRight, Check, Clapperboard, Copy, FileDown, FileText, Plus, ReceiptText, RotateCcw, Send, Sparkles, Star, Trash2, X } from 'lucide-react'
+import { ArrowRight, Check, Clapperboard, Copy, FileDown, FileText, Plus, ReceiptText, RotateCcw, Send, Wand, Star, Trash2, X } from 'lucide-react'
 import type { Prospect } from '@shared/business'
 import {
   DEFAULT_RATE_CARD, PROPOSAL_LABELS, PROPOSAL_STATUSES, expired, newProposal, proposalProblems, proposalText, proposalValue, split,
@@ -162,7 +162,7 @@ function ProposalDetail({ p, save, remove, ready, lead }: { p: Proposal; save: (
       </header>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-6 py-3">
-        <Button icon={Sparkles} busy={busy === 'draft'} disabled={!ready || closed} onClick={() => void ai()}>{draft.approach ? 'Redraft words' : 'Draft with ChatGPT'}</Button>
+        <Button icon={Wand} busy={busy === 'draft'} disabled={!ready || closed} onClick={() => void ai()}>{draft.approach ? 'Redraft words' : 'Draft with ChatGPT'}</Button>
         <Button icon={FileDown} busy={busy === 'pdf'} onClick={() => void pdf()}>Save PDF</Button>
         <Button icon={Copy} onClick={() => void copy(proposalText(draft, { name: settings?.businessName ?? '' }), 'Proposal copied as text')}>Copy as text</Button>
         <span className="flex-1" />

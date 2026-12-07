@@ -130,3 +130,11 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 - Decision: the plan assumed the final check was the slow part; since U1 the check usually runs before the review frames, so the release point follows whether a round can still happen rather than "before the final check".
 - New test kit: tests/e2e/fake-codex-editor.js stands in for the Codex CLI (signed in, one model, one real file edit, Codex's JSON events), so the whole edit runner can be tested with no AI and no network.
 - Tested: new tests/e2e/runner.mjs 5/5: the edit lands; the project is free during the check and a checkpoint can be saved then; a second edit starts straight after; with a review round, the project stays locked during the round and is free for the final check, which still reports. Unit tests pass.
+
+## U13: calm working surfaces
+- Page changes are a 180 ms crossfade instead of the 700 ms circular reveal with blur. A change made from the keyboard (Ctrl+1, Ctrl+2 and so on) or with reduced motion switches at once.
+- The page entry (`rise`) is 280 ms with a 40 ms stagger instead of 520/70 ms; page titles are plain text from the first frame (no scramble, no 700 ms blur-in).
+- The Aurora sky stays on Home. Behind other pages it is dimmed by a 62 % chrome layer so text reads; the editor has no sky at all, just flat neutral grey, so it never tints the footage being judged and costs no GPU.
+- AI buttons use a plain wand icon instead of sparkles (17 places). Inactive tab labels and input placeholders moved up a contrast tier (fg-4 → fg-3).
+- Decisions: the comet trail and click shockwave were kept (they were already off in the editor and the graph); the page-change light wave went with the old transition. The pointer-following glow and the sky on Home are the owner's look and were left alone.
+- Tested: new tests/e2e/motion.mjs 7/7 (click transition ends within 250 ms and is gone by 260 ms; Ctrl+1 runs none; titles read correctly on their first frame; flat editor backdrop with no sky canvas; no sparkle icons); editing.mjs 8/8; smoke.mjs clean; unit tests pass. Screenshots: Finances and Settings in both themes, editor in both themes.

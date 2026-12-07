@@ -1,7 +1,7 @@
 /** QA: automatic checks, timestamped issues (studio/QA.md), a manual checklist and internal sign-off. */
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { BadgeCheck, CircleAlert, ClipboardPaste, CircleCheck, CircleDashed, CircleX, Clock, Film, Plus, ShieldCheck, Sparkles, Wrench } from 'lucide-react'
+import { BadgeCheck, CircleAlert, ClipboardPaste, CircleCheck, CircleDashed, CircleX, Clock, Film, Plus, ShieldCheck, Wand, Wrench } from 'lucide-react'
 import type { Project, QaState } from '@shared/types'
 import { qaBlockers } from '@shared/formats'
 import { ago, api, attempt, cx, timecode } from '../lib'
@@ -83,7 +83,7 @@ export function QaPanel({ project }: { project: Project }) {
           <Row ok warn={qa.scenesOpen > 0} label="Storyboard" detail={qa.scenesOpen ? `${qa.scenesOpen} scenes not approved` : 'All scenes approved, or no storyboard'} />
         </ul>
         <div className="mt-3 flex flex-col gap-1.5">
-          <Button icon={Sparkles} onClick={() => { role('qa'); useWork.setState({ range: null, draft: 'Review the current video as a demanding client and a senior motion designer would. Run hyperframes check and hyperframes snapshot --review, then study every review image against the quality bar in CLAUDE.md, the brief, studio/DIRECTION.md and the house style if one fits: pacing, hierarchy, readability, safe areas, clipping, contrast, spelling and audio sync. Record each problem in studio/QA.md with its timestamp, worst first, including weak moments that are not strictly errors. Do not edit composition files.' }) }}>Ask the editor for a QA review</Button>
+          <Button icon={Wand} onClick={() => { role('qa'); useWork.setState({ range: null, draft: 'Review the current video as a demanding client and a senior motion designer would. Run hyperframes check and hyperframes snapshot --review, then study every review image against the quality bar in CLAUDE.md, the brief, studio/DIRECTION.md and the house style if one fits: pacing, hierarchy, readability, safe areas, clipping, contrast, spelling and audio sync. Record each problem in studio/QA.md with its timestamp, worst first, including weak moments that are not strictly errors. Do not edit composition files.' }) }}>Ask the editor for a QA review</Button>
         </div>
       </section>
 

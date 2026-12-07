@@ -183,7 +183,7 @@
 .scrim[data-starting-style], .scrim[data-ending-style] { opacity: 0; }
 
 /* Home sections arrive once, rising a few pixels in turn. Reduced motion makes this instant. */
-.rise { animation: rise 520ms var(--ease-out-strong) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.rise { animation: rise 280ms var(--ease-out-strong) both; animation-delay: calc(var(--i, 0) * 40ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 /* The accent's own light, for the few things that should feel lit: the current page, the main action. */
 .lit { box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent), 0 6px 24px -6px color-mix(in oklab, var(--accent) 55%, transparent); }
@@ -308,12 +308,9 @@ hyperframes-player { display: block; width: 100%; height: 100%; }
 .ws-stage { background: radial-gradient(ellipse 75% 65% at 50% 45%, oklch(1 0 0 / 2.5%), transparent 70%), var(--stage); }
 [data-theme='light'] .ws-stage { background: radial-gradient(ellipse 75% 65% at 50% 45%, oklch(1 0 0 / 35%), transparent 70%), var(--stage); }
 
-/* Page changes: the new page opens in a circle from where you clicked (fx.tsx sets --vx, --vy, --vr). */
-::view-transition-group(root) { animation-duration: 700ms; }
-::view-transition-old(root) { animation: vt-old 700ms var(--ease-out-strong) both; }
-::view-transition-new(root) { animation: vt-new 700ms var(--ease-out-strong) both; }
-@keyframes vt-old { to { filter: blur(6px) brightness(0.55); } }
-@keyframes vt-new { from { clip-path: circle(0 at var(--vx, 50%) var(--vy, 50%)); } to { clip-path: circle(var(--vr, 150%) at var(--vx, 50%) var(--vy, 50%)); } }
+/* Page changes: a short crossfade. fx.tsx skips it for keyboard navigation and reduced motion. */
+::view-transition-group(root) { animation-duration: 180ms; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: var(--ease-out-strong); }
 
 /* Shooting stars across the Home sky. */
 .meteor {

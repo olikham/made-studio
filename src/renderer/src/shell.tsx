@@ -173,7 +173,7 @@ export function CommandMenu() {
         <Dialog.Popup className="fixed top-[14vh] left-1/2 z-50 w-[min(600px,calc(100vw-48px))] -translate-x-1/2 overflow-hidden rounded-lg bg-panel shadow-(--shadow) outline-none">
           <Dialog.Title className="sr-only">Command menu</Dialog.Title>
           <Command label="Command menu" loop>
-            <Command.Input autoFocus placeholder="Search projects and commands" className="h-11 w-full border-b border-line bg-transparent px-4 text-base outline-none placeholder:text-fg-4" />
+            <Command.Input autoFocus placeholder="Search projects and commands" className="h-11 w-full border-b border-line bg-transparent px-4 text-base outline-none placeholder:text-fg-3" />
             <Command.List className="max-h-[52vh] overflow-auto p-1.5">
               <Command.Empty className="px-3 py-8 text-center text-xs text-fg-3">No matching command or project.</Command.Empty>
               <Command.Group heading="Actions">

@@ -1,6 +1,6 @@
 /** Shared pieces for the business pages: record loading, autosaving detail forms, editor choice, list layout. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Wand } from 'lucide-react'
 import { toast } from 'sonner'
 import type { RecordKind, RecordTypes } from '@shared/business'
 import { api, attempt, cx, useApp } from '../lib'
@@ -113,7 +113,7 @@ export const Section = ({ title, action, children, className }: { title: string;
 /** Marks a value an editor read from the original message. Editing the field confirms it. */
 export const Inferred = ({ show }: { show: boolean }) => show ? (
   <Tip label="Read by an editor from the original message. Edit the field to confirm it.">
-    <span className="inline-flex items-center gap-0.5 rounded-sm bg-accent-soft px-1 text-2xs font-medium text-accent" data-inferred><Sparkles size={10} />AI</span>
+    <span className="inline-flex items-center gap-0.5 rounded-sm bg-accent-soft px-1 text-2xs font-medium text-accent" data-inferred><Wand size={10} />AI</span>
   </Tip>
 ) : null
 

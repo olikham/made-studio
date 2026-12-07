@@ -118,7 +118,11 @@ function App() {
   if (!settings) return <Spinner label="Opening Made Studio" />
   return (
     <div className="flex h-full flex-col">
-      <Aurora theme={settings.theme} accent={settings.accent} />
+      {/* The sky is for Home. Behind other pages it is dimmed so text stays readable, and the editor sits on
+          flat neutral grey so it never tints the footage being judged (and costs no GPU). */}
+      {page !== 'workspace' && <Aurora theme={settings.theme} accent={settings.accent} />}
+      {page !== 'home' && <div aria-hidden data-testid="backdrop" data-flat={page === 'workspace'} className="pointer-events-none fixed inset-0 -z-10"
+        style={{ background: page === 'workspace' ? 'var(--chrome)' : 'color-mix(in oklab, var(--chrome) 62%, transparent)' }} />}
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />

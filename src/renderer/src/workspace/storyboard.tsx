@@ -1,6 +1,6 @@
 /** Storyboard: studio/STORYBOARD.md as editable scene columns. The file stays the source of truth. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Clapperboard, Crosshair, Hammer, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Clapperboard, Crosshair, Hammer, Plus, Wand, Trash2 } from 'lucide-react'
 import { SCENE_FIELDS, SCENE_STATUSES, type Project, type Scene, type SceneField, type Storyboard as Board } from '@shared/types'
 import { blankScene } from '@shared/formats'
 import { api, attempt, cx, timecode } from '../lib'
@@ -75,7 +75,7 @@ export function Storyboard({ project }: { project: Project }) {
     return (
       <Empty icon={Clapperboard} title="No storyboard yet"
         action={<>
-          <Button icon={Sparkles} onClick={() => { role('storyboard'); draft() }}>Draft with the editor</Button>
+          <Button icon={Wand} onClick={() => { role('storyboard'); draft() }}>Draft with the editor</Button>
           <Button icon={Plus} onClick={() => {
             const third = Math.round((duration / 3) * 10) / 10
             change({ ...board, title: project.name, scenes: [0, 1, 2].map((i) => ({ ...blankScene(i, i * third, i === 2 ? duration : (i + 1) * third), title: ['Hook', 'Message', 'End card'][i] })) }, true)
@@ -96,7 +96,7 @@ export function Storyboard({ project }: { project: Project }) {
           {state === 'saving' ? 'Saving' : state === 'dirty' ? 'Unsaved' : state === 'error' ? (busy ? 'Saving paused while the project is busy' : 'Not saved') : 'Saved to studio/STORYBOARD.md'}
         </span>
         <span className="flex-1" />
-        <Button size="sm" icon={Sparkles} onClick={() => { role('storyboard'); useWork.setState({ draft: 'Revise studio/STORYBOARD.md: tighten the pacing and make sure every scene has visuals, animation and sound. Keep the scene format. Do not edit the composition.' }) }}>Revise with editor</Button>
+        <Button size="sm" icon={Wand} onClick={() => { role('storyboard'); useWork.setState({ draft: 'Revise studio/STORYBOARD.md: tighten the pacing and make sure every scene has visuals, animation and sound. Keep the scene format. Do not edit the composition.' }) }}>Revise with editor</Button>
         <Button size="sm" icon={Hammer} onClick={() => { role('motion'); useWork.setState({ range: null, draft: 'Build the video from studio/STORYBOARD.md, scene by scene, keeping each scene’s timing. Set each scene’s Status to built when done. Then run hyperframes check and fix errors.' }) }}>Build all scenes</Button>
         <Button size="sm" icon={Plus} onClick={add}>Add scene</Button>
       </div>

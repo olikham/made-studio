@@ -67,7 +67,7 @@ export const Kbd = ({ children }: { children: ReactNode }) => (
   <kbd className="rounded-sm border border-line bg-field px-1 font-sans text-2xs leading-4 text-fg-3">{children}</kbd>
 )
 
-const field = 'rounded-[9px] border border-[var(--glass-edge)] bg-field px-2.5 text-fg shadow-[inset_0_1px_0_var(--glass-top)] backdrop-blur-md placeholder:text-fg-4 transition-[border-color,box-shadow,background-color] duration-100 hover:border-line-strong focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-ring)] focus:outline-none disabled:opacity-45'
+const field = 'rounded-[9px] border border-[var(--glass-edge)] bg-field px-2.5 text-fg shadow-[inset_0_1px_0_var(--glass-top)] backdrop-blur-md placeholder:text-fg-3 transition-[border-color,box-shadow,background-color] duration-100 hover:border-line-strong focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-ring)] focus:outline-none disabled:opacity-45'
 /** Fields fill their container unless the caller gives a width. */
 const fill = (className?: string) => !/(^|\s)w-/.test(className ?? '') && 'w-full'
 export const Input = ({ className, ...props }: ComponentProps<'input'>) => <input {...props} className={cx(field, 'h-7', fill(className), className)} />
@@ -196,7 +196,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, p
     <div role="radiogroup" aria-label={label} className="flex shrink-0 items-center gap-3.5">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} aria-label={o.label}
-          className={cx('h-6 text-xs font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'text-fg' : 'text-fg-4 hover:text-fg-2')}>
+          className={cx('h-6 text-xs font-medium whitespace-nowrap transition-colors duration-150', value === o.value ? 'text-fg' : 'text-fg-3 hover:text-fg-2')}>
           {o.label}
         </button>
       ))}
@@ -337,7 +337,7 @@ export function Page({ title, actions, children, subtitle = PAGE_LINES[title], b
             </span>
           )}
           <div className="min-w-0">
-            <h1 aria-label={title} className="title-in truncate font-display text-[56px] leading-[0.9] tracking-[-0.02em]"><Scramble text={title} /></h1>
+            <h1 className="truncate font-display text-[56px] leading-[0.9] tracking-[-0.02em]">{title}</h1>
             {subtitle && <p className="mt-2 truncate text-[14px] text-fg-2/80">{subtitle}</p>}
           </div>
         </div>

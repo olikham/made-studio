@@ -173,7 +173,7 @@ export function Clients() {
           list={<>
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
               <Search size={14} className="text-fg-4" />
-              <input aria-label="Search clients" className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-fg-4" placeholder="Search clients" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input aria-label="Search clients" className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-fg-3" placeholder="Search clients" value={query} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
               {shown.map((c) => {

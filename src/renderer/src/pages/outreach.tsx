@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { ArrowRight, Check, Clapperboard, Copy, Download, FileText, Globe, MessageSquareReply, Plus, Radar, Search, Send, Sheet, Sparkles, Trash2, Trophy, Upload } from 'lucide-react'
+import { ArrowRight, Check, Clapperboard, Copy, Download, FileText, Globe, MessageSquareReply, Plus, Radar, Search, Send, Sheet, Wand, Trash2, Trophy, Upload } from 'lucide-react'
 import { sheetCsvUrl } from '@shared/sheets'
 import { PROSPECT_LABELS, PROSPECT_STATUSES, type Contact, type Prospect, type ProspectStatus } from '@shared/business'
 import {
@@ -205,7 +205,7 @@ function Detail({ p, save, remove, ready, onProposal }: { p: Prospect; save: (id
           </Section>
           <Section title="Research" action={<div className="flex items-center gap-2">
             <Tip label="Lets ChatGPT search the web and read their site"><span><Switch checked={web} onChange={setWeb} label="Use the web" /></span></Tip>
-            <Button size="sm" icon={web ? Globe : Sparkles} busy={busy === 'research'} disabled={!ready} onClick={() => void ask('research')}>{draft.research ? 'Research again' : 'Research'}</Button>
+            <Button size="sm" icon={web ? Globe : Wand} busy={busy === 'research'} disabled={!ready} onClick={() => void ask('research')}>{draft.research ? 'Research again' : 'Research'}</Button>
           </div>}>
             <Textarea aria-label="Research summary" rows={8} value={draft.research} placeholder="What they do, their video today, and two or three hooks for a first message." onChange={(e) => change({ research: e.target.value })} />
           </Section>
@@ -218,7 +218,7 @@ function Detail({ p, save, remove, ready, onProposal }: { p: Prospect; save: (id
           </Section>
           <Section title={c.stage === 'closed' ? 'Message' : c.label} action={c.stage !== 'closed' && c.stage !== 'done' ? <div className="flex gap-1.5">
             {c.stage !== 'reply' && <Tip label="A plain message from the facts and play, no editor needed"><Button size="sm" variant="ghost" icon={FileText} onClick={useTemplate}>Template</Button></Tip>}
-            <Button size="sm" icon={Sparkles} busy={busy === 'draft'} disabled={!ready} onClick={() => void ask('draft')}>{draft.draft ? 'Redraft' : 'Draft'}</Button>
+            <Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!ready} onClick={() => void ask('draft')}>{draft.draft ? 'Redraft' : 'Draft'}</Button>
           </div> : null}>
             {c.note && <p className="mb-2 text-2xs text-fg-3" data-testid="cadence-note">{c.note}</p>}
             <Textarea aria-label="Draft message" rows={9} value={draft.draft} onChange={(e) => change({ draft: e.target.value })} />
@@ -319,7 +319,7 @@ function Today({ items, open, onFind, onPlaybook, onProposal, onGoal }: { items:
         <div className="flex items-center gap-3 border-b border-line px-6 py-3 text-xs" data-testid="draft-all">
           <span className="tnum flex-1 text-fg-2">{drafting ? `Drafting ${Math.min(drafting.done + 1, drafting.total)} of ${drafting.total}…` : `${toDraft.length} messages to write today.`}</span>
           <Tip label={ready ? 'ChatGPT drafts each one from its facts and play. Nothing is sent.' : 'Fills each from the template. Sign in ChatGPT for tailored drafts.'}>
-            <span><Button size="sm" icon={ready ? Sparkles : FileText} busy={!!drafting} onClick={() => void draftAll()}>Draft all</Button></span>
+            <span><Button size="sm" icon={ready ? Wand : FileText} busy={!!drafting} onClick={() => void draftAll()}>Draft all</Button></span>
           </Tip>
         </div>
       )}
@@ -501,7 +501,7 @@ export function Outreach() {
                 list={<>
                   <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
                     <Search size={14} className="text-fg-4" />
-                    <input aria-label="Search prospects" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-4" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                    <input aria-label="Search prospects" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-3" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
                     <Select label="Sort" className="!h-6 w-28 text-xs" value={sort} onChange={setSort} options={[{ value: 'next', label: 'Next step' }, { value: 'fit', label: 'Best fit' }]} />
                     <Select label="Show" className="!h-6 w-32 text-xs" value={filter} onChange={setFilter}
                       options={[{ value: 'open', label: 'Open' }, { value: 'due', label: 'Follow-up due' }, { value: 'all', label: 'All' }, ...PROSPECT_STATUSES.map((s) => ({ value: s, label: PROSPECT_LABELS[s] }))]} />

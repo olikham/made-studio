@@ -1,7 +1,7 @@
 /** Opportunities: job listings pasted from Discord (never read automatically), AI reading, replies and analysis. */
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { BookOpen, Briefcase, Check, Copy, Plus, Radar, Search, Sparkles, Trash2 } from 'lucide-react'
+import { BookOpen, Briefcase, Check, Copy, Plus, Radar, Search, Wand, Trash2 } from 'lucide-react'
 import {
   OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, canPublish,
   type Analysis, type InferableField, type Opportunity, type OpportunityStatus, type Tally,
@@ -64,7 +64,7 @@ function Detail({ o, save, remove, ready }: { o: Opportunity; save: (id: string,
       <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="xl:border-r xl:border-line">
           <Section title="Original message" action={
-            <Button size="sm" icon={Sparkles} busy={busy === 'read'} disabled={!ready || !draft.message.trim()} onClick={() => void ask('read')}>Read with ChatGPT</Button>}>
+            <Button size="sm" icon={Wand} busy={busy === 'read'} disabled={!ready || !draft.message.trim()} onClick={() => void ask('read')}>Read with ChatGPT</Button>}>
             <Textarea aria-label="Original message" rows={9} className="selectable font-mono text-xs" value={draft.message} onChange={(e) => change({ message: e.target.value })} />
             <div className="mt-2 grid grid-cols-[1fr_9rem] gap-2">
               <Field label="Message link">
@@ -101,9 +101,9 @@ function Detail({ o, save, remove, ready }: { o: Opportunity; save: (id: string,
         </div>
         <div>
           <Section title="Your reply" action={
-            <Button size="sm" icon={Sparkles} busy={busy === 'reply'} disabled={!ready} onClick={() => void ask('reply')}>{draft.draft ? 'Redraft' : 'Draft a reply'}</Button>}>
+            <Button size="sm" icon={Wand} busy={busy === 'reply'} disabled={!ready} onClick={() => void ask('reply')}>{draft.draft ? 'Redraft' : 'Draft a reply'}</Button>}>
             <p className="mb-2 text-2xs text-fg-3">Made Studio never sends anything. Copy the reply into Discord yourself once you are happy with it.</p>
-            {why && <p className="mb-2 rounded-sm bg-chrome px-2 py-1.5 text-2xs text-fg-2"><Sparkles size={10} className="mr-1 inline text-accent" />{why}</p>}
+            {why && <p className="mb-2 rounded-sm bg-chrome px-2 py-1.5 text-2xs text-fg-2"><Wand size={10} className="mr-1 inline text-accent" />{why}</p>}
             <Field label="Portfolio pieces to show">
               <div className="flex flex-wrap gap-1.5">
                 {pieces.filter((p) => p.publication !== 'draft' && canPublish(p)).map((p) => {
@@ -162,7 +162,7 @@ function Listings({ ready }: { ready: boolean }) {
       list={<>
         <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
           <Search size={14} className="text-fg-4" />
-          <input aria-label="Search listings" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-4" placeholder="Search listings" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input aria-label="Search listings" className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-3" placeholder="Search listings" value={query} onChange={(e) => setQuery(e.target.value)} />
           <Select label="Show" className="!h-6 w-32 text-xs" value={filter} onChange={setFilter}
             options={[{ value: 'active', label: 'Open' }, { value: 'all', label: 'All' }, ...OPPORTUNITY_STATUSES.map((s) => ({ value: s, label: OPPORTUNITY_LABELS[s] }))]} />
         </div>

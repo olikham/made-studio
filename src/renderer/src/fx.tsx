@@ -3,31 +3,29 @@ import { flushSync } from 'react-dom'
 import { useApp } from './lib'
 
 /**
- * The window's light layer: a comet trail behind the pointer, a shockwave where you click, and
- * a wave of light that sweeps out with every page change. Off in the editor and the graph, where
- * the pointer is a precision tool, and off entirely for reduced motion.
+ * The window's light layer: a comet trail behind the pointer and a shockwave where you click. Off in
+ * the editor and the graph, where the pointer is a precision tool, and off entirely for reduced motion.
  */
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number }
 type Wave = { x: number; y: number; t: number; dur: number; reach: number; width: number }
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const quiet = () => ['workspace', 'graph'].includes(useApp.getState().page)
-const last = { x: innerWidth / 2, y: innerHeight / 2, at: 0 }
-let addWave: (w: Omit<Wave, 't'>) => void = () => {}
+const last = { x: innerWidth / 2, y: innerHeight / 2, at: 0, key: 0 }
 
-/** Page changes reveal the new page in a widening circle from where you clicked, its edge lit. */
+/**
+ * Page changes crossfade in 180ms (styles.css). Keyboard navigation and reduced motion switch at once:
+ * motion on a shortcut only slows down someone who already knows where they are going.
+ */
 export function installTransitions() {
   const go = useApp.getState().go
+  addEventListener('keydown', () => { last.key = performance.now() }, { capture: true, passive: true })
+  addEventListener('pointerdown', () => { last.at = performance.now() }, { capture: true, passive: true })
   useApp.setState({
     go(page, projectId) {
       const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
-      if (page === useApp.getState().page || !doc.startViewTransition || still()) return go(page, projectId)
-      const fresh = performance.now() - last.at < 600
-      const x = fresh ? last.x : innerWidth / 2, y = fresh ? last.y : innerHeight / 2
-      const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
-      const root = document.documentElement.style
-      root.setProperty('--vx', `${x}px`); root.setProperty('--vy', `${y}px`); root.setProperty('--vr', `${reach}px`)
-      addWave({ x, y, dur: 700, reach, width: 3 })
+      const byKey = last.key > last.at
+      if (page === useApp.getState().page || !doc.startViewTransition || still() || byKey) return go(page, projectId)
       doc.startViewTransition(() => flushSync(() => go(page, projectId)))
     }
   })
@@ -46,7 +44,6 @@ export function Fx() {
     const sparks: Spark[] = [], waves: Wave[] = [], trail: { x: number; y: number; t: number }[] = []
     let raf = 0, prev = performance.now()
     const kick = () => { if (!raf) { prev = performance.now(); raf = requestAnimationFrame(frame) } }
-    addWave = (w) => { if (!still()) { readAccent(); waves.push({ ...w, t: 0 }); kick() } }
 
     const move = (e: PointerEvent) => {
       if (still() || quiet() || e.pointerType === 'touch') { trail.length = 0; return }
@@ -115,7 +112,7 @@ export function Fx() {
     const theme = new MutationObserver(readAccent)
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-accent'] })
     return () => {
-      cancelAnimationFrame(raf); theme.disconnect(); addWave = () => {}
+      cancelAnimationFrame(raf); theme.disconnect()
       removeEventListener('pointermove', move); removeEventListener('pointerdown', down, { capture: true }); removeEventListener('resize', resize)
     }
   }, [])
