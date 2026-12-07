@@ -120,3 +120,13 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
   - Each template starts with its first line already faintly visible, because frame 0 is the thumbnail on social players.
   - Rough assembly now layers footage with `isolation: isolate` on the root and `z-index: -1` on the footage, so overlays keep their own positioning (the first version forced `position: relative` on them, which would have broken these templates).
 - Tested: `hyperframes check` on each template: 0 errors, no layout or contrast warnings. House lint: no findings. Unit tests: seeding is idempotent, removed stays removed, parameters found. phase4.mjs new step: New video from "SaaS launch, 15s" with a new hook and brand, check 0 errors, draft render passes QA (11/11). assembly.mjs 6/6 again, no warnings. Screenshots: the library with the starters, the template values form.
+
+## U10: the project is free while the check runs
+- After an edit, Made Studio only reads the files (the check, the review frames), unless a review round may still send the editor back in. The project lock is now let go at that point instead of after everything:
+  - no round possible (round setting off, or the request is itself a round): free as soon as the edit is saved;
+  - round possible but not sent: free once that is decided;
+  - round sent: free once the round's edit is saved, before the frames and the final check.
+- So you can render, restore a checkpoint or move a clip during the 9–17 s check. A run started in the meantime is safe: the old run no longer removes the new one's entry, and its check result is dropped if a newer run has started.
+- Decision: the plan assumed the final check was the slow part; since U1 the check usually runs before the review frames, so the release point follows whether a round can still happen rather than "before the final check".
+- New test kit: tests/e2e/fake-codex-editor.js stands in for the Codex CLI (signed in, one model, one real file edit, Codex's JSON events), so the whole edit runner can be tested with no AI and no network.
+- Tested: new tests/e2e/runner.mjs 5/5: the edit lands; the project is free during the check and a checkpoint can be saved then; a second edit starts straight after; with a review round, the project stays locked during the round and is free for the final check, which still reports. Unit tests pass.

@@ -251,7 +251,7 @@ export class AgentRunner {
       this.send({ type: 'agent', projectId: project.id, sessionId, event })
     }
     emit({ t: 'user', text: req.text, time: req.time, range: req.range, attachments: req.attachments, role: req.role })
-    entry.done = this.execute({ ...req, agent }, agent, project.dir, entry, emit, started)
+    entry.done = this.execute({ ...req, agent }, agent, project.dir, entry, emit, started, release)
       .catch((error: Error) => {
         log('error', 'agent run', error)
         emit({ t: 'error', text: error.message, hint: authHint(agent, error.message) })
@@ -260,7 +260,8 @@ export class AgentRunner {
       .finally(() => {
         // Codex does not print its limits while it works; ask it once the edit is over (free).
         if (agent === 'codex') this.editors().checkUsage(editor.id).catch(() => null)
-        this.running.delete(project.id)
+        // The lock may have been let go before the final check, and a new run may have started since.
+        if (this.running.get(project.id) === entry) this.running.delete(project.id)
         release()
         this.projects.touch(project.id)
         this.send({ type: 'project-changed', projectId: project.id })
@@ -275,7 +276,11 @@ export class AgentRunner {
     emit({ t: 'end', status, durationMs })
   }
 
-  private async execute(req: AgentRequest, agent: 'claude' | 'codex', dir: string, entry: Running, emit: (e: AgentEvent, live?: boolean) => void, started: number) {
+  /**
+   * `unlock` lets go of the project before the read-only work at the end (the final check and the
+   * context refresh), so you can render, restore or move a clip while the check runs.
+   */
+  private async execute(req: AgentRequest, agent: 'claude' | 'codex', dir: string, entry: Running, emit: (e: AgentEvent, live?: boolean) => void, started: number, unlock: () => void = () => {}) {
     const settings = this.settings.get()
     const { editor, env: home } = this.editors().resolve(entry.editorId!)
     emit({ t: 'status', text: `Checking ${editor.name}’s sign-in` })
@@ -352,6 +357,10 @@ export class AgentRunner {
     if (edited && ['brief', 'planning', 'generating'].includes(this.projects.get(req.projectId).status)) {
       this.projects.update(req.projectId, { status: 'editing' })
     }
+    // From here Made Studio only reads the files (the check, the frames), unless a review round may still
+    // send the editor back in. Without one possible, the project is free again now.
+    const roundPossible = edited && EDITS.includes(req.role) && settings.automation.reviewRound && !req.review
+    if (!roundPossible) unlock()
 
     // Review: Made Studio checks the edit and takes the frames itself, and sends them back once if the
     // editor did not look or the check found errors.
@@ -369,6 +378,7 @@ export class AgentRunner {
       const reviewed = agent === 'claude' && reviewedByEditor(seen)
       const sent = decideRound({ agent, reviewed, enabled: settings.automation.reviewRound, images: shot.images, cancelled: entry.cancelled, requested: req.review, checkErrors })
       roundSent = sent
+      if (!sent) unlock()
       emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, sent, ...(checkErrors ? { checkErrors } : {}), ...(shot.error ? { error: shot.error } : {}) })
       if (sent) {
         emit({ t: 'status', text: `Sending a review round to ${editor.name}` })
@@ -376,6 +386,7 @@ export class AgentRunner {
         const round = await invoke(reviewPrompt(shot.images, agent, first.nativeId ? undefined : req.text, checkErrors ? report!.findings : []), first.nativeId, insideOnly(dir, shot.images))
         if (round.outcome !== 'completed') status = round.outcome
         await saveAfter(after, `${editor.name} review round${round.outcome === 'completed' ? '' : ` (${round.outcome})`}: ${req.text}`)
+        unlock()
         if (round.outcome === 'completed') {
           emit({ t: 'status', text: 'Taking the frames after the review round' })
           const again = await reviewSnapshot(dir, entry.sessionId, 2).catch((error: Error) => ({ images: [] as string[], error: error.message }))
@@ -390,12 +401,18 @@ export class AgentRunner {
     if (edited && status === 'completed' && settings.automation.checkAfterEdit) {
       // The check before the round still describes the files when no round changed them.
       if (!report || roundSent) {
+        // The check only reads the files: the project is free again while it runs.
+        unlock()
         emit({ t: 'status', text: 'Validating the composition with hyperframes check' })
         report = await validate(dir, platform)
       }
-      checked = report.ok
-      emit({ t: 'validation', ok: report.ok, errors: report.failure ? Math.max(1, report.errorCount) : report.errorCount, warnings: report.warningCount })
+      // A run that started while this check ran has changed the files: its own check will report.
+      if (this.running.get(req.projectId) === entry || !this.running.has(req.projectId)) {
+        checked = report.ok
+        emit({ t: 'validation', ok: report.ok, errors: report.failure ? Math.max(1, report.errorCount) : report.errorCount, warnings: report.warningCount })
+      }
     }
+    unlock()
     this.finish(entry.sessionId, status, started, emit)
     try { this.onFinished({ projectId: req.projectId, editor: editor.name, status, edited, checked }) } catch (error) { log('error', 'after run', error) }
     await this.refreshContext(req.projectId).catch(() => null)
