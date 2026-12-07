@@ -521,6 +521,10 @@ export interface Api {
   'invoices.pdf': [{ id: string }, string | null]
   'proposals.pdf': [{ id: string }, string | null]
   'proposals.accept': [{ id: string; chosen: number }, { proposal: Proposal; clientId: string; invoiceId: string }]
+  /** What is left to invoice for a project at delivery (its price less invoices already raised). */
+  'invoices.balance': [{ projectId: string }, { amount: number; currency: 'GBP'; projectName: string } | null]
+  /** Writes that balance as one draft invoice, never sent. Null when nothing is left. */
+  'invoices.draftBalance': [{ projectId: string }, { id: string; number: string; amount: number } | null]
   'timeline.edit': [{ projectId: string; file: string; elementId: string; start?: number; duration?: number; label: string }, { before: string; changed: number }]
   'validate.run': [{ projectId: string }, ValidationReport]
   'frames.capture': [{ projectId: string; time: number }, { relPath: string; url: string }]

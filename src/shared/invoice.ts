@@ -97,3 +97,16 @@ export function nextInvoiceNumber(invoices: Pick<Invoice, 'number'>[], year = ne
   const used = invoices.map((i) => new RegExp(`^MBO-${year}-(\\d+)$`).exec(i.number)?.[1]).filter(Boolean).map(Number)
   return `MBO-${year}-${String((used.length ? Math.max(...used) : 0) + 1).padStart(3, '0')}`
 }
+
+/**
+ * What is still to invoice for a project at delivery: its price less every invoice already raised for it
+ * (drafts included, void ones not). `linked` adds invoices tied to it another way, such as the deposit
+ * written when its proposal was accepted. Null when nothing is left.
+ */
+export function balanceToInvoice(price: number, projectId: string, invoices: Pick<Invoice, 'id' | 'projectId' | 'amount' | 'status' | 'rate'>[], linked: string[] = []): number | null {
+  if (!(price > 0)) return null
+  // Invoices in another currency count at their recorded rate (the project price is in pounds).
+  const raised = invoices.filter((i) => i.status !== 'void' && (i.projectId === projectId || linked.includes(i.id))).reduce((sum, i) => sum + i.amount * (i.rate || 1), 0)
+  const left = Math.round((price - raised) * 100) / 100
+  return left >= 0.01 ? left : null
+}

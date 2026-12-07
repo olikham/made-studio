@@ -66,3 +66,13 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 - **Decision:** the client's brand kit still comes from the client record (not the proposal).
 - Checked: unit tests; `proposals.mjs` 10/10, including a project created from the proposal with price
   1200, the deadline and the link; screenshot of the prefilled form.
+
+## U4. Delivery offers the balance invoice
+- The Deliver dialog shows "Create a draft balance invoice of £X" (on by default) when the project price is
+  more than the invoices already raised for it (drafts count, void ones do not, and the deposit written
+  when its proposal was accepted counts too). Confirming writes one **draft** invoice in the MBO series,
+  due in 14 days, linked to the project and client. Nothing is sent; a second delivery makes nothing new.
+- **Decision:** the balance is offered in the dialog, not written silently, and is only written after the
+  delivery folder is made.
+- Checked: unit tests (balance rules, deposit counted, once only); `phase3.mjs` 10/10 including a real
+  draft render, delivery and the £550 draft; Deliver dialog screenshot.

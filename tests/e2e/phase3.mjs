@@ -133,6 +133,33 @@ try {
     await s.shot('p3-04-home')
   })
 
+  await check('delivering a render offers the balance as one draft invoice', async () => {
+    // The project is now worth more than the 450 already invoiced, so 550 is left at delivery.
+    await call('projects.update', { id: project.id, patch: { price: 1000 } })
+    let job = await call('render.enqueue', { projectId: project.id, settings: { preset: 'tiktok', format: 'mp4', quality: 'draft', fps: 30, resolution: 'native', gpu: false } })
+    for (let i = 0; i < 300 && !['completed', 'failed'].includes(job.status); i++) {
+      await page.waitForTimeout(1000)
+      job = (await call('render.list')).find((j) => j.id === job.id)
+    }
+    assert(job.status === 'completed', `render ${job.status}: ${job.error ?? ''}`)
+    await nav('Render queue')
+    await page.getByRole('button', { name: 'Deliver' }).first().click()
+    const box = page.getByTestId('balance-invoice')
+    await box.waitFor({ timeout: 10_000 })
+    assert((await box.textContent()).includes('£550.00'), `balance: ${await box.textContent()}`)
+    for (const c of await page.getByRole('dialog').getByRole('checkbox').all()) await c.check()
+    await s.shot('p3-05b-deliver-balance')
+    await page.getByRole('button', { name: 'Create delivery folder' }).click()
+    await page.getByText(/Draft invoice MBO-\d{4}-002 for £550\.00/).waitFor({ timeout: 15_000 })
+    const invoices = await call('records.list', { kind: 'invoices' })
+    const drafts = invoices.filter((i) => i.projectId === project.id && i.status === 'draft')
+    assert(drafts.length === 1 && drafts[0].amount === 550, JSON.stringify(drafts))
+    assert(await call('invoices.balance', { projectId: project.id }) === null, 'balance still offered')
+    // Put things back for the steps that follow.
+    await call('records.remove', { kind: 'invoices', id: drafts[0].id })
+    await call('projects.update', { id: project.id, patch: { price: 450 } })
+  })
+
   let listing
   await check('add a pasted listing and analyse listings', async () => {
     const add = (data) => call('records.save', { kind: 'opportunities', id: null, data })

@@ -25,6 +25,20 @@ const lead = (patch: Record<string, unknown> = {}): B.Prospect => ({ ...B.prospe
 const out = (at = '2026-11-20') => ({ id: crypto.randomUUID(), at, channel: 'Email', summary: 'Hi', direction: 'out' as const })
 const reply = { id: 'r', at: '2026-11-22', channel: 'Email', summary: 'Sounds good, what would it cost?', direction: 'in' as const }
 
+describe('balance on delivery', async () => {
+  const { balanceToInvoice } = await import('../src/shared/invoice')
+  const inv = (id: string, amount: number, extra: Record<string, unknown> = {}) => ({ id, projectId: 'p', amount, status: 'sent' as const, rate: 1, ...extra })
+  it('is the price less what was raised, drafts counted, void ignored', () => {
+    expect(balanceToInvoice(1200, 'p', [inv('a', 600)])).toBe(600)
+    expect(balanceToInvoice(1200, 'p', [inv('a', 600), inv('b', 600, { status: 'draft' })])).toBeNull()
+    expect(balanceToInvoice(1200, 'p', [inv('a', 600, { status: 'void' })])).toBe(1200)
+    expect(balanceToInvoice(1200, 'p', [inv('d', 600, { projectId: '' })], ['d'])).toBe(600)
+    expect(balanceToInvoice(1200, 'p', [inv('x', 600, { projectId: 'other' })])).toBe(1200)
+    expect(balanceToInvoice(100, 'p', [inv('a', 100, { currency: 'USD', rate: 0.8 })])).toBe(20)
+    expect(balanceToInvoice(0, 'p', [])).toBeNull()
+  })
+})
+
 describe('proposal to project', () => {
   it('fills the price, a working-day deadline, the length and the brief from the chosen package', () => {
     const p = { ...P.newProposal({ recipient: 'Brewbox', goal: 'Sell the January subscription', card: P.DEFAULT_RATE_CARD, today: '2026-12-07' }), chosen: 2, approach: 'Three hooks for Meta.' }
@@ -233,5 +247,24 @@ describe('accepting a proposal', () => {
     const r = business.acceptProposal(other.id, 0, '2026-12-06')
     expect(business.get('clients', r.clientId).name).toBe('Beta Ltd')
     expect(business.get('invoices', r.invoiceId)).toMatchObject({ amount: 150, number: 'MBO-2026-002' })
+  })
+
+  it('delivery drafts the balance once, counting the proposal deposit', () => {
+    const db = new Database(join(mkdtempSync(join(tmpdir(), 'msg-')), 'db.sqlite'))
+    const settings = new SettingsStore(db)
+    const project = { id: 'proj-1', name: 'Brewbox launch', price: 1200, clientId: '' }
+    const projects = { list: () => [project], get: (id: string) => { if (id !== project.id) throw new Error('none'); return project } } as never
+    const business = new Business(db, projects, settings, { listTemplates: () => [] } as never)
+    const proposal = business.save('proposals', null, { ...P.newProposal({ recipient: 'Brewbox', card: settings.get().rateCard, today: '2026-12-06' }), status: 'sent' })
+    const accepted = business.acceptProposal(proposal.id, 2, '2026-12-06')
+    project.clientId = accepted.clientId
+    business.save('proposals', proposal.id, { ...business.get('proposals', proposal.id), projectId: project.id })
+    expect(business.balanceFor(project.id)).toEqual({ amount: 600, currency: 'GBP', projectName: 'Brewbox launch' })
+    const draft = business.draftBalanceInvoice(project.id, '2026-12-20')!
+    expect(draft).toMatchObject({ amount: 600, status: 'draft', projectId: 'proj-1', clientId: accepted.clientId, dueAt: '2027-01-03', number: 'MBO-2026-002' })
+    expect(draft.note).toContain('Balance on delivery')
+    expect(business.draftBalanceInvoice(project.id, '2026-12-20')).toBeNull()
+    expect(business.balanceFor(project.id)).toBeNull()
+    expect(business.list('invoices')).toHaveLength(2)
   })
 })

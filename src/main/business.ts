@@ -7,7 +7,7 @@ import {
   type Analysis, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
 } from '@shared/business'
 import { clientFromProspect, prospectFromLead, type LeadSuggestion } from '@shared/outreach'
-import { nextInvoiceNumber } from '@shared/invoice'
+import { balanceToInvoice, nextInvoiceNumber } from '@shared/invoice'
 import { split } from '@shared/proposals'
 import type { Project } from '@shared/types'
 import type { Database } from './db'
@@ -246,6 +246,32 @@ export class Business {
     const clientId = existing?.id ?? this.save('clients', null, clientFromProspect(p)).id
     const prospect = this.save('prospects', id, { ...p, status: 'won', clientId, followUp: '' })
     return { prospect, clientId }
+  }
+
+  /** The balance still to invoice for a project, counting its proposal's deposit invoice. */
+  balanceFor(projectId: string): { amount: number; currency: 'GBP'; projectName: string } | null {
+    const project = this.projects.get(projectId)
+    if (!project) return null
+    const linked = this.list('proposals').filter((p) => p.projectId === projectId && p.invoiceId).map((p) => p.invoiceId)
+    const amount = balanceToInvoice(project.price, projectId, this.list('invoices'), linked)
+    return amount === null ? null : { amount, currency: 'GBP', projectName: project.name }
+  }
+
+  /**
+   * Delivery: one draft invoice for what is left of the project's price, due in 14 days. Never sent;
+   * running it again makes nothing new, because the draft itself now counts as raised.
+   */
+  draftBalanceInvoice(projectId: string, on = today()): RecordTypes['invoices'] | null {
+    const balance = this.balanceFor(projectId)
+    if (!balance) return null
+    const project = this.projects.get(projectId)!
+    const deposit = this.list('proposals').some((p) => p.projectId === projectId && p.invoiceId)
+    const due = new Date(Date.parse(`${on}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10)
+    return this.save('invoices', null, {
+      clientId: project.clientId ?? '', projectId, number: nextInvoiceNumber(this.list('invoices'), Number(on.slice(0, 4))),
+      amount: balance.amount, currency: 'GBP', rate: 1, issuedAt: on, dueAt: due, status: 'draft',
+      note: `${deposit ? 'Balance on delivery' : 'On delivery'}: ${project.name}`
+    })
   }
 
   /**

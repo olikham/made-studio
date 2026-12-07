@@ -545,6 +545,11 @@ export function createHandlers(
       return savePdf(html, 'Save proposal as PDF', join(folder, proposalFileName(proposal)))
     },
     'proposals.accept': ({ id: pid, chosen }) => business.acceptProposal(id.parse(pid), z.number().int().min(0).max(3).parse(chosen)),
+    'invoices.balance': ({ projectId }) => business.balanceFor(id.parse(projectId)),
+    'invoices.draftBalance': ({ projectId }) => {
+      const invoice = business.draftBalanceInvoice(id.parse(projectId))
+      return invoice && { id: invoice.id, number: invoice.number, amount: invoice.amount }
+    },
     'outreach.export': async () => {
       const result = await dialog.showSaveDialog(window()!, {
         title: 'Export prospects', defaultPath: join(app.getPath('documents'), `made-studio-prospects-${new Date().toISOString().slice(0, 10)}.csv`),
