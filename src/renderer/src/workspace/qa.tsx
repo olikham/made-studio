@@ -1,11 +1,13 @@
 /** QA: automatic checks, timestamped issues (studio/QA.md), a manual checklist and internal sign-off. */
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { BadgeCheck, CircleAlert, CircleCheck, CircleDashed, CircleX, Clock, Film, Plus, ShieldCheck, Sparkles, Wrench } from 'lucide-react'
+import { BadgeCheck, CircleAlert, ClipboardPaste, CircleCheck, CircleDashed, CircleX, Clock, Film, Plus, ShieldCheck, Sparkles, Wrench } from 'lucide-react'
 import type { Project, QaState } from '@shared/types'
 import { qaBlockers } from '@shared/formats'
 import { ago, api, attempt, cx, timecode } from '../lib'
-import { Button, IconButton, Input, Segmented, Spinner } from '../ui'
+import { Button, Dialog, IconButton, Input, Segmented, Spinner, Textarea } from '../ui'
+import { useRecords } from '../pages/business-ui'
+import { parseClientNotes, roundStatus } from '@shared/client-notes'
 import { now, seek, useWork } from './store'
 
 const role = (r: string) => { localStorage.setItem('role', r); window.dispatchEvent(new CustomEvent('studio:role', { detail: r })) }
@@ -29,6 +31,12 @@ export function QaPanel({ project }: { project: Project }) {
   const [qa, setQa] = useState<QaState | null>(null)
   const [text, setText] = useState('')
   const [stamp, setStamp] = useState(true)
+  const [pasting, setPasting] = useState(false)
+  const [notes, setNotes] = useState('')
+  // Revision rounds agreed in the accepted proposal this project came from, if any.
+  const proposals = useRecords('proposals').items ?? []
+  const deal = proposals.find((p) => p.projectId === project.id && p.status === 'accepted')
+  const included = deal ? deal.packages[deal.chosen >= 0 ? deal.chosen : deal.recommended]?.revisions ?? null : null
   const load = useCallback(async () => setQa((await attempt(() => api('qa.get', { projectId: project.id }), 'Could not read QA')) ?? null), [project.id])
   useEffect(() => { void load() }, [load, version, validation])
   if (!qa) return <Spinner label="Reading QA" />
@@ -80,8 +88,13 @@ export function QaPanel({ project }: { project: Project }) {
       </section>
 
       <section aria-label="Issues" className="flex min-h-0 flex-col">
-        <div className="flex h-8 shrink-0 items-center gap-2 px-2">
-          <h3 className="label flex-1">Issues · {open.length} open</h3>
+        <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1">
+          <h3 className="label flex-1 whitespace-nowrap">Issues · {open.length} open</h3>
+          {qa.rounds > 0 && (() => { const r = roundStatus(qa.rounds, included); return (
+            <span data-testid="revision-round" title={r.over ? 'This round is beyond what the proposal included.' : 'Client revision rounds so far'}
+              className={cx('tnum shrink-0 truncate rounded-sm px-1.5 py-0.5 text-2xs', r.over ? 'bg-warn-soft text-warn' : 'bg-hover text-fg-2')}>{r.label}</span>
+          ) })()}
+          <Button size="sm" icon={ClipboardPaste} onClick={() => setPasting(true)}>Paste client notes</Button>
           <Button size="sm" icon={Wrench} disabled={!open.length} onClick={() => {
             role('revision')
             useWork.setState({ range: null, draft: `Fix these QA issues from studio/QA.md with the smallest correct change each, then tick them ("- [x]") in studio/QA.md and run hyperframes check:\n${open.map((i) => `- ${i.time !== null ? `${timecode(i.time)} ` : ''}${i.text}`).join('\n')}` })
@@ -103,6 +116,16 @@ export function QaPanel({ project }: { project: Project }) {
           <Button type="submit" icon={Plus} disabled={!text.trim()}>Add</Button>
         </form>
       </section>
+
+      <Dialog open={pasting} onClose={() => setPasting(false)} width={560} title="Paste client notes"
+        description="Paste their notes as they sent them. Each line becomes an issue, with its time when it has one (0:04, 0:04-0:07, at 12s). This counts as one revision round."
+        footer={<>
+          <span className="mr-auto text-2xs text-fg-3">{notes.trim() ? `${parseClientNotes(notes).length} issues, ${parseClientNotes(notes).filter((n) => n.time !== null).length} with times` : ''}</span>
+          <Button variant="ghost" onClick={() => setPasting(false)}>Cancel</Button>
+          <Button variant="primary" disabled={!notes.trim()} onClick={() => void call(() => api('qa.clientNotes', { projectId: project.id, text: notes }), 'Notes not added').then(() => { setPasting(false); setNotes(''); toast.success('Client notes added', { description: 'Send open issues to the editor when you are ready.' }) })}>Add as issues</Button>
+        </>}>
+        <Textarea aria-label="Client notes" rows={9} value={notes} placeholder={'0:04 logo bigger\n0:12 cut the um\nLove the music!'} onChange={(e) => setNotes(e.target.value)} />
+      </Dialog>
 
       <section aria-label="Checklist and sign-off" className="flex min-h-0 flex-col overflow-auto p-2">
         <h3 className="label mb-1">Checklist</h3>

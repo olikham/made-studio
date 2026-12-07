@@ -346,6 +346,8 @@ export interface QaState {
   missingAssets: number
   scenesOpen: number
   signedOff: string | null
+  /** Client revision rounds recorded by pasting their notes. */
+  rounds: number
 }
 
 export interface Collection { id: string; name: string; count: number }
@@ -587,6 +589,8 @@ export interface Api {
   'qa.get': [{ projectId: string }, QaState]
   'qa.issue': [{ projectId: string; id: string; done: boolean }, QaState]
   'qa.addIssue': [{ projectId: string; text: string; time: number | null }, QaState]
+  /** Pasted client notes: one issue per line (with its time when it has one), counted as one revision round. */
+  'qa.clientNotes': [{ projectId: string; text: string }, QaState]
   'qa.manual': [{ projectId: string; item: string; status: 'pass' | 'fail' | 'open'; note?: string }, QaState]
   'qa.signOff': [{ projectId: string }, QaState]
   'assets.tag': [{ ids: string[]; tags: string[] }, void]

@@ -88,3 +88,10 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
   and the detail. **Decision:** a flag, not a filter: some of those clients will take a HyperFrames edit.
 - STATUS.md now says research runs on ChatGPT.
 - Checked: unit tests; `phase3.mjs` 11/11 (new goal-strip step), `proposals.mjs` 10/10; screenshot.
+
+## U9: client notes and revision rounds
+- QA tab: "Paste client notes" turns a client's message into timed issues ("0:04 …", "0:04-0:07 …", "at 12s", bullets and numbering dropped). Lines without a time are kept as general notes, prefixed "Client:".
+- Each paste counts as one revision round (.studio/revisions.json), clears internal sign-off and moves a project in client review, approved or delivered back to Revisions.
+- The round chip compares against the revision rounds in the accepted proposal ("Round 3 of 2: extra round, consider quoting", amber). With no proposal it just counts.
+- Decision: a paste is a round. Rounds are not editable yet; delete .studio/revisions.json to reset.
+- Tested: unit tests for the parser and rounds, phase2.mjs step (3 notes, times 1s/2s/none, round 1, status revisions), screenshots p2-06b/c.

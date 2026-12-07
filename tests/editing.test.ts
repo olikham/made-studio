@@ -179,3 +179,39 @@ describe.skipIf(!existsSync(sample))('footage log on a real clip', () => {
     expect(cachedFootage(dir, [asset]).logs).toHaveLength(1)
   }, 240_000)
 })
+
+describe('client revision notes', async () => {
+  const { parseClientNotes, noteSeconds, roundStatus } = await import('../src/shared/client-notes')
+  it('reads the times clients write, and keeps untimed notes', () => {
+    const notes = parseClientNotes([
+      '0:04 logo bigger please',
+      '- 00:12.5: cut the um',
+      '1) [0:20] music too loud',
+      '0:04-0:07 too fast',
+      'at 4s, swap the colour',
+      'Can the CTA come in earlier at 0:25?',
+      '1:02:03 end card',
+      'Love it overall!',
+      '',
+      '30 sec mark feels slow'
+    ].join('\n'))
+    expect(notes.map((n) => [n.time, n.end, n.text])).toEqual([
+      [4, null, 'logo bigger please'],
+      [12.5, null, 'cut the um'],
+      [20, null, 'music too loud'],
+      [4, 7, 'too fast'],
+      [4, null, 'swap the colour'],
+      [25, null, 'Can the CTA come in earlier?'],
+      [3723, null, 'end card'],
+      [null, null, 'Love it overall!'],
+      [30, null, 'mark feels slow']
+    ])
+    expect(noteSeconds('4 seconds')).toBe(4)
+    expect(noteSeconds('nope')).toBeNull()
+  })
+  it('counts rounds against the deal', () => {
+    expect(roundStatus(2, 2)).toEqual({ label: 'Round 2 of 2', over: false })
+    expect(roundStatus(3, 2).over).toBe(true)
+    expect(roundStatus(1, null).label).toBe('Client round 1')
+  })
+})

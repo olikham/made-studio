@@ -406,6 +406,11 @@ export function createHandlers(
     'qa.get': ({ projectId }) => studio.qa(projectId),
     'qa.issue': ({ projectId, id: issue, done }) => studio.setIssue(projectId, issue, !!done),
     'qa.addIssue': ({ projectId, text, time }) => studio.addIssue(projectId, text, time ?? null),
+    'qa.clientNotes': ({ projectId, text }) => {
+      const state = studio.addClientNotes(id.parse(projectId), text)
+      window()?.webContents.send('studio:event', { type: 'project-changed', projectId })
+      return state
+    },
     'qa.manual': ({ projectId, item, status, note }) => studio.setManual(projectId, item, status, note),
     'qa.signOff': async ({ projectId }) => {
       const release = locks.acquire(projectId, 'checkpoint')

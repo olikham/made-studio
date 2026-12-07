@@ -133,7 +133,7 @@ describe('QA workflow', () => {
     expect(parseQa(appendQa(md, 'New one', null)).at(-1)!.text).toBe('New one')
   })
   it('lists everything that blocks sign-off', () => {
-    const ready: QaState = { issues: [], manual: [{ item: 'x', status: 'pass', note: '' }], validation: { ok: true, errors: 0, warnings: 1, ranAt: '' }, render: null, missingAssets: 0, scenesOpen: 2, signedOff: null }
+    const ready: QaState = { issues: [], manual: [{ item: 'x', status: 'pass', note: '' }], validation: { ok: true, errors: 0, warnings: 1, ranAt: '' }, render: null, missingAssets: 0, scenesOpen: 2, signedOff: null, rounds: 0 }
     expect(qaBlockers(ready)).toEqual([])
     expect(qaBlockers({ ...ready, validation: null })).toEqual(['Run the composition check'])
     expect(qaBlockers({ ...ready, issues: [{ id: '1', text: 'a', time: null, end: null, done: false, source: '' }], manual: [{ item: 'x', status: 'fail', note: '' }], missingAssets: 1 }))

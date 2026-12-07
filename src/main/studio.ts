@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { QA_MANUAL, SCENE_STATUSES, type Project, type QaState, type Storyboard, type ValidationReport } from '@shared/types'
 import { appendQa, parseQa, qaBlockers, parseStoryboard, serializeStoryboard, setQaDone } from '@shared/formats'
+import { parseClientNotes } from '@shared/client-notes'
 import type { Assets } from './assets'
 import type { Checkpoints } from './checkpoints'
 import type { Database } from './db'
@@ -73,7 +74,8 @@ export class Studio {
       render: job ? { status: job.status, failed: job.qa.filter((q) => q.status === 'fail').length, warned: job.qa.filter((q) => q.status === 'warn').length, at: job.finishedAt ?? job.createdAt, items: job.qa } : null,
       missingAssets: this.assets.list(projectId).filter((a) => a.missing).length,
       scenesOpen: board ? board.scenes.filter((s) => s.status !== 'approved').length : 0,
-      signedOff: this.db.get<{ at: string }>('SELECT at FROM qa_signoff WHERE projectId = ?', projectId)?.at ?? null
+      signedOff: this.db.get<{ at: string }>('SELECT at FROM qa_signoff WHERE projectId = ?', projectId)?.at ?? null,
+      rounds: this.rounds(project).length
     }
   }
 
@@ -91,6 +93,34 @@ export class Studio {
     const path = this.file(project, 'QA.md')
     writeFileSync(path, appendQa(readText(path), clean, time === null ? null : z.number().min(0).parse(time)))
     this.clearSignOff(projectId)
+    return this.qa(projectId)
+  }
+
+  private roundsPath(project: Project) { return join(project.dir, '.studio', 'revisions.json') }
+  private rounds(project: Project): { at: string; notes: number }[] {
+    try {
+      const data = JSON.parse(readText(this.roundsPath(project)) || '[]') as unknown
+      return Array.isArray(data) ? data.filter((r): r is { at: string; notes: number } => typeof r?.at === 'string') : []
+    } catch { return [] }
+  }
+
+  /**
+   * A client's notes, pasted as they sent them: each line becomes a QA issue (with its time when it has
+   * one, marked as from the client), and the paste counts as one revision round.
+   */
+  addClientNotes(projectId: string, text: string): QaState {
+    const project = this.projects.require(projectId)
+    const notes = parseClientNotes(z.string().max(20_000).parse(text))
+    if (!notes.length) throw new Error('Paste the client’s notes first.')
+    mkdirSync(join(project.dir, 'studio'), { recursive: true })
+    const path = this.file(project, 'QA.md')
+    let markdown = readText(path)
+    for (const n of notes) markdown = appendQa(markdown, `Client: ${n.text}`, n.time)
+    writeFileSync(path, markdown)
+    mkdirSync(join(project.dir, '.studio'), { recursive: true })
+    writeFileSync(this.roundsPath(project), JSON.stringify([...this.rounds(project), { at: new Date().toISOString(), notes: notes.length }]))
+    this.clearSignOff(projectId)
+    if (['client-review', 'delivered', 'approved'].includes(project.status)) this.projects.update(projectId, { status: 'revisions' })
     return this.qa(projectId)
   }
 

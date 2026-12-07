@@ -184,6 +184,26 @@ try {
     } else console.log('      (starter composition did not pass the check; sign-off correctly stays blocked)')
   })
 
+  await check('QA: pasted client notes become timed issues and count a round', async () => {
+    const before = (await call('qa.get', { projectId: project.id })).issues.length
+    await page.getByRole('button', { name: 'Paste client notes' }).click()
+    await page.getByRole('textbox', { name: 'Client notes', exact: true }).fill('0:01 logo bigger please\n- cut the pause at 2s\nLove the music!')
+    await page.getByText('3 issues, 2 with times').waitFor()
+    await s.shot('p2-06b-client-notes')
+    await page.getByRole('button', { name: 'Add as issues' }).click()
+    await page.getByTestId('revision-round').waitFor()
+    const state = await call('qa.get', { projectId: project.id })
+    const added = state.issues.slice(before)
+    assert(added.length === 3, `added ${added.length}`)
+    assert(added[0].time === 1 && added[0].text.startsWith('Client: logo bigger'), JSON.stringify(added[0]))
+    assert(added[1].time === 2 && added[2].time === null, JSON.stringify(added))
+    assert(state.rounds === 1 && !state.signedOff, `rounds ${state.rounds} signedOff ${state.signedOff}`)
+    assert((await page.getByTestId('revision-round').textContent()).includes('Client round 1'), 'round chip')
+    await page.getByText('Revisions', { exact: true }).first().waitFor()
+    assert((await call('projects.list')).find((p) => p.id === project.id).status === 'revisions', 'status not revisions')
+    await s.shot('p2-06c-client-round')
+  })
+
   await check('save a component and a template, then start a video from the template', async () => {
     writeFileSync(join(project.dir, 'compositions', 'end-card.html'), `<div data-composition-id="end-card" data-width="1080" data-height="1920" data-duration="2"><img src="../assets/images/logo.png" alt=""></div>`)
     const component = await call('components.save', { projectId: project.id, file: 'compositions/end-card.html', name: 'Logo end card', description: 'Two second logo hold', tags: ['end card'] })
