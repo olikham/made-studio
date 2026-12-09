@@ -27,7 +27,9 @@ export const renderSettings = z.object({
   fps: z.number().int().min(1).max(120),
   resolution: z.enum(['native', 'double']),
   gpu: z.boolean(),
-  loudness: z.enum(['off', 'platform']).optional()
+  loudness: z.enum(['off', 'platform']).optional(),
+  /** A named hook variant to render instead of the current files (W3). */
+  variant: z.enum(['hook-a', 'hook-b', 'hook-c']).optional()
 })
 
 /** The player renders at the composition's size, or an exact 2x upscale for 4K. */
@@ -110,6 +112,8 @@ export class RenderQueue {
   ) {}
 
   private logPath = (id: string) => join(dirs.logs, `render-${id}.log`)
+  /** Puts a hook variant's files in place for its render and gives back the way home (W3). */
+  swapVariant: ((projectId: string, dir: string, name: string) => Promise<() => Promise<void>>) | null = null
 
   private read(row: Row): RenderJob {
     const job = JSON.parse(row.data) as RenderJob
@@ -155,7 +159,7 @@ export class RenderQueue {
     const id = randomUUID()
     const job: RenderJob = {
       id, projectId, projectName: project.name, settings, status: 'queued', progress: 0, stage: 'Waiting',
-      output: join(project.dir, 'renders', `${slugify(project.name)}-${stamp}-${id.slice(0, 4)}.${settings.format}`),
+      output: join(project.dir, 'renders', `${slugify(project.name)}${settings.variant ? `-${settings.variant}` : ''}-${stamp}-${id.slice(0, 4)}.${settings.format}`),
       error: null, createdAt: new Date().toISOString(), startedAt: null, finishedAt: null, size: null, qa: [], url: null, delivered: null
     }
     this.db.run('INSERT INTO renders(id, projectId, status, data, createdAt) VALUES(?,?,?,?,?)', id, projectId, job.status, JSON.stringify(job), job.createdAt)
@@ -188,6 +192,20 @@ export class RenderQueue {
   }
 
   private async execute(job: RenderJob, handle: Handle, concurrency: number) {
+    if (!job.settings.variant) return this.executeNow(job, handle, concurrency)
+    // The queue holds the project for the whole render, so nothing else sees or changes the swapped files.
+    const project = this.projects.require(job.projectId)
+    if (!this.swapVariant) throw new Error('Hook variants are not available.')
+    let back: (() => Promise<void>) | null = null
+    try {
+      back = await this.swapVariant(project.id, project.dir, job.settings.variant)
+    } catch (error) {
+      return this.save({ ...job, status: 'failed', stage: 'Failed', finishedAt: new Date().toISOString(), error: (error as Error).message })
+    }
+    try { return await this.executeNow(job, handle, concurrency) } finally { await back().catch((error: Error) => log('error', 'swap back after variant render', error)) }
+  }
+
+  private async executeNow(job: RenderJob, handle: Handle, concurrency: number) {
     const project = this.projects.require(job.projectId)
     mkdirSync(join(project.dir, 'renders'), { recursive: true })
     let current: RenderJob = { ...job, status: 'rendering', stage: 'Starting', progress: 0, error: null, startedAt: new Date().toISOString() }
@@ -363,6 +381,8 @@ export class RenderQueue {
     closedIssues?: () => { id: string; text: string }[]
     /** Platform versions' finished renders (W2), each copied into a subfolder named for its size. */
     versions?: { jobId: string; size: string }[]
+    /** Hook variants' finished renders (W3), copied beside the main video as hook-a, hook-b… */
+    hooks?: { jobId: string; name: string }[]
   } = {}): Promise<string> {
     const job = this.get(id)
     if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render can be delivered.')
@@ -407,22 +427,34 @@ export class RenderQueue {
       await copyFile(vjob.output, join(folder, v.size, file))
       versions.push({ size: v.size, file: `${v.size}/${file}`, jobId: vjob.id })
     }
+    const hooks: { name: string; file: string; jobId: string }[] = []
+    for (const h of extras.hooks ?? []) {
+      const hjob = this.get(h.jobId)
+      if (hjob.status !== 'completed' || !existsSync(hjob.output) || hjob.qa.some((q) => q.status === 'fail')) continue
+      const file = `${slugify(project.name)}-v${version}-${h.name}.${hjob.settings.format}`
+      await copyFile(hjob.output, join(folder, file))
+      hooks.push({ name: h.name, file, jobId: hjob.id })
+    }
     const note = deliveryNote({
       project: project.name, client: project.client, version, file: name, job,
       width: info?.width ?? project.width, height: info?.height ?? project.height, duration: info?.duration ?? project.duration,
       captions, cover, sourceIncluded: includeSource, fixed, deliveredAt
     })
-    writeFileAtomic(join(folder, 'README.txt'), versions.length
-      ? `${note.trimEnd()}\n\nOther sizes, same edit reflowed for each platform:\n${versions.map((v) => `  ${v.file}`).join('\n')}\n`
-      : note)
+    const sections = [
+      versions.length ? `Other sizes, same edit reflowed for each platform:\n${versions.map((v) => `  ${v.file}`).join('\n')}` : '',
+      hooks.length ? `Hook variants for testing (only the opening differs; post each to a similar audience and compare):\n${hooks.map((h) => `  ${h.file}`).join('\n')}` : ''
+    ].filter(Boolean)
+    writeFileAtomic(join(folder, 'README.txt'), sections.length ? `${note.trimEnd()}\n\n${sections.join('\n\n')}\n` : note)
     writeFileAtomic(join(folder, 'delivery.json'), JSON.stringify({
       project: project.name, client: project.client, version, file: name, deliveredAt: deliveredAt.toISOString(),
       settings: job.settings, checks: job.qa, sourceIncluded: includeSource, captions, cover,
-      closedIssues: closed.map((i) => i.id), versions: versions.map(({ size, file }) => ({ size, file }))
+      closedIssues: closed.map((i) => i.id), versions: versions.map(({ size, file }) => ({ size, file })),
+      hooks: hooks.map(({ name, file }) => ({ name, file }))
     }, null, 2))
     if (extras.zip) await zipFolder(folder, `${folder}-${slugify(project.name)}.zip`)
     this.save({ ...job, delivered: folder, deliveredAt: deliveredAt.toISOString() })
     for (const v of versions) this.save({ ...this.get(v.jobId), delivered: join(folder, v.size), deliveredAt: deliveredAt.toISOString() })
+    for (const h of hooks) this.save({ ...this.get(h.jobId), delivered: folder, deliveredAt: deliveredAt.toISOString() })
     return folder
   }
 

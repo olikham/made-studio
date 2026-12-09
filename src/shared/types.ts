@@ -366,6 +366,8 @@ export interface RenderSettings {
   gpu: boolean
   /** Bring the mix to the platform loudness after rendering. Defaults to on for delivery quality. */
   loudness?: 'off' | 'platform'
+  /** A named hook variant rendered instead of the current files (W3). */
+  variant?: 'hook-a' | 'hook-b' | 'hook-c'
 }
 export interface QaItem { label: string; status: 'pass' | 'warn' | 'fail'; detail: string }
 export interface RenderJob {
@@ -526,6 +528,10 @@ export interface Api {
   'projects.import': [{ dir: string }, Project]
   'projects.update': [{ id: string; patch: Partial<ProjectInput> & { status?: ProjectStatus } }, Project]
   'projects.duplicate': [{ id: string }, Project]
+  'hooks.state': [{ projectId: string }, import('./hooks').HookState]
+  'hooks.make': [{ projectId: string; ideas: string[]; agent: AgentId; editorId: string; model?: string; effort?: string }, { total: number }]
+  'hooks.use': [{ projectId: string; name: import('./hooks').HookName }, void]
+  'ai.hooks': [{ projectId: string }, { ideas: string[]; editor: string }]
   'projects.version': [{ id: string; aspect: import('./versions').VersionAspect }, { project: Project; instruction: string }]
   'projects.remove': [{ id: string; deleteFiles: boolean }, void]
   'assets.list': [{ projectId: string | null }, Asset[]]
@@ -584,7 +590,7 @@ export interface Api {
   'covers.candidates': [{ id: string }, { time: number; url: string }[]]
   'covers.choose': [{ id: string; time: number }, RenderJob]
   'review.make': [{ id: string; zip?: boolean }, { folder: string; page: string; zip: string | null }]
-  'render.deliver': [{ id: string; includeSource: boolean; zip?: boolean; versions?: boolean }, string]
+  'render.deliver': [{ id: string; includeSource: boolean; zip?: boolean; versions?: boolean; hooks?: boolean }, string]
   'editors.list': [void, Editor[]]
   'editors.create': [EditorInput, Editor]
   'editors.update': [{ id: string; name?: string; model?: string; effort?: string; role?: RoleId }, Editor]

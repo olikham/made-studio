@@ -185,6 +185,19 @@ The same menu lists the original and its versions. **Render** on the original ca
 versions (same quality and format, each at its own size), and **Deliver** can include each version's
 latest good render in the same delivery folder, one subfolder per size (for example `1x1/`).
 
+## Hook variants for testing
+**Try other hooks…** (the editor's ⋯ menu) makes two or three versions of the opening to test
+against each other. Type the ideas, or **Suggest with ChatGPT** for three from the brief and the
+logged speech. Your editor then makes one variant per idea, each starting from the same saved state
+and changing only the opening (the first scene when it is six seconds or shorter, else the first
+three seconds). Each is kept in the project's history as Hook A, B or C, and the project goes back
+to the original afterwards.
+
+**Use this one** puts a variant's files in the project (Undo goes back). **Render all as drafts**
+renders each variant without touching the project's current files; compare any two in the render
+queue. **Deliver** can include them beside the main video as `…-hook-a.mp4`, `…-hook-b.mp4`,
+`…-hook-c.mp4`, with a README line on how to test them.
+
 ## Results and case studies
 A week after a delivery, Home lists it under **Results** until you record how it did (it stops asking
 after 45 days). Type the numbers from the platform's own analytics: views, how much was watched,

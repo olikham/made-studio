@@ -11,9 +11,11 @@ import { Library } from './library'
 import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
 import { Business } from './business'
-import { Asker, applicationPrompt, caseStudyPrompt, readCaseStudy, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
+import { Asker, applicationPrompt, caseStudyPrompt, hookIdeasPrompt, readCaseStudy, readHookIdeas, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
 import { proposalFileName, proposalHtml } from '@shared/proposals'
 import { VERSION_ASPECTS, VERSION_INFO, aspectOf } from '@shared/versions'
+import { HOOK_NAMES } from '@shared/hooks'
+import { HookVariants } from './hooks'
 import { bookedHours, landing, typicalHours, weekLoads, type JobSample } from '@shared/capacity'
 import { CASE_STUDY_STYLE, caseStudyFileName, caseStudyHtml, caseStudyPage, resultsFor } from '@shared/case-study'
 import { RECORDS, canPublish, gbp, type RecordKind } from '@shared/business'
@@ -83,6 +85,8 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
       .map((j) => ({ projectId: j.projectId, name: live.get(j.projectId)!.name, client: live.get(j.projectId)!.client, at: j.deliveredAt ?? j.finishedAt ?? j.createdAt }))
   }
   const asker = new Asker(() => editors!, () => settings.get())
+  const hooks = new HookVariants(projects, checkpoints, agents, locks, (projectId) => studio.storyboard(projectId), send)
+  renders.swapVariant = (projectId, dir, name) => hooks.swapIn(projectId, dir, name)
 
   agents.onFinished = ({ projectId, editor, status, edited, checked }) => {
     const s = settings.get()
@@ -113,7 +117,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
     settings.set({ remindedOn: { ...kept, ...Object.fromEntries(fresh.map((r) => [`${r.kind}:${r.id}`, today])) } })
   }
 
-  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, remind }
+  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, hooks, remind }
 }
 export type Services = ReturnType<typeof createServices>
 
@@ -123,7 +127,7 @@ export function createHandlers(
   s: Services, window: () => BrowserWindow | null, themed: (theme: 'dark' | 'light') => void,
   signInWindow: (url: string, title: string, onClosed: () => void) => BrowserWindow
 ) {
-  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker } = s
+  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker, hooks } = s
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
   const caseBusiness = () => ({ name: settings.get().businessName, email: settings.get().businessEmail, website: settings.get().businessWebsite })
@@ -165,6 +169,12 @@ export function createHandlers(
       .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
     const aspect = aspectOf(p.width, p.height)
     return job ? [{ jobId: job.id, size: aspect ? VERSION_INFO[aspect].slug : `${p.width}x${p.height}` }] : []
+  })
+  /** Each hook variant's newest finished render with no failed check (W3). */
+  const readyHooks = (projectId: string) => HOOK_NAMES.flatMap((name) => {
+    const job = renders.all().filter((j) => j.projectId === projectId && j.settings.variant === name && j.status === 'completed' && !j.qa.some((q) => q.status === 'fail'))
+      .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
+    return job ? [{ jobId: job.id, name }] : []
   })
   /** Measured finished jobs and the work still booked, for the capacity view (W7). */
   const capacity = () => {
@@ -252,6 +262,20 @@ export function createHandlers(
     'projects.import': ({ dir }) => projects.import(dir),
     'projects.update': ({ id: pid, patch }) => projects.update(id.parse(pid), patch),
     'projects.duplicate': ({ id: pid }) => projects.duplicate(pid),
+    'hooks.state': ({ projectId }) => hooks.state(id.parse(projectId)),
+    'hooks.make': ({ projectId, ideas, agent, editorId, model, effort }) => hooks.start({
+      projectId: id.parse(projectId), ideas: z.array(z.string().max(600)).max(3).parse(ideas), agent: z.enum(['claude', 'codex', 'manual']).parse(agent),
+      editorId: z.string().max(80).parse(editorId), model: z.string().max(120).parse(model ?? ''), effort: z.string().max(40).parse(effort ?? '')
+    }),
+    'hooks.use': ({ projectId, name }) => hooks.use(id.parse(projectId), z.enum(HOOK_NAMES).parse(name)),
+    'ai.hooks': async ({ projectId }) => {
+      const project = projects.require(id.parse(projectId))
+      let opening = ''
+      try { const first = studio.storyboard(project.id).scenes[0]; if (first) opening = [first.title, first.visuals, first.dialogue].filter(Boolean).join(' · ') } catch { /* no storyboard */ }
+      const footage = join(project.dir, 'studio', 'FOOTAGE.md')
+      const answer = await asker.ask(hookIdeasPrompt(project, opening, existsSync(footage) ? readFileSync(footage, 'utf8') : ''))
+      return { ideas: readHookIdeas(answer.text), editor: answer.editor }
+    },
     'projects.version': ({ id: pid, aspect }) => projects.makeVersion(id.parse(pid), z.enum(VERSION_ASPECTS).parse(aspect)),
     'projects.remove': async ({ id: pid, deleteFiles }) => {
       const project = projects.get(pid)
@@ -414,12 +438,13 @@ export function createHandlers(
       return renders.setCover(rid, png)
     },
     'review.make': ({ id: rid, zip }) => renders.reviewPage(rid, !!zip),
-    'render.deliver': ({ id: rid, includeSource, zip, versions }) => {
+    'render.deliver': ({ id: rid, includeSource, zip, versions, hooks: withHooks }) => {
       const job = renders.get(rid)
       const project = projects.require(job.projectId)
       return renders.deliver(rid, !!includeSource, {
         zip: !!zip,
         versions: versions ? readyVersions(project.id) : [],
+        hooks: withHooks ? readyHooks(project.id) : [],
         captions: (folder) => writeCaptions(project.dir, assets.list(job.projectId), folder),
         closedIssues: () => { try { return studio.qa(job.projectId).issues.filter((i) => i.done) } catch { return [] } }
       })

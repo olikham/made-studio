@@ -314,6 +314,26 @@ Reply with only one JSON object:
  "made": "<3–5 sentences: what was made and the editing choices that served the goal (hook, pacing, captions, format)>"}`
 }
 
+/** Three opening ideas to test against each other (W3), for ChatGPT under the routing rule. Words only: the editor makes them. */
+export function hookIdeasPrompt(project: Project, opening: string, speech: string): string {
+  return `You suggest opening hooks for a short video a freelance editor is making, to A/B test against each other.
+${DATA_RULE}
+
+${fence('project', [`Name: ${project.name}`, `Client: ${project.client || 'unknown'}`, `Type: ${project.type || 'unknown'}`, `Platform: ${project.platform}`, `Length: ${project.duration}s`, `Brief: ${project.brief.slice(0, 2500)}`, `Direction: ${project.direction.slice(0, 1200)}`].join('\n'))}
+${fence('current-opening', opening || '(not described)')}
+${fence('speech', speech.slice(0, 3000) || '(no speech logged)')}
+
+Give exactly three different hooks for the first 1–3 seconds, each a different angle (for example: a bold claim, a question or problem, a surprising visual or result first). Each one sentence an editor can build from footage and text already in the project: what is seen, what the on-screen text or first line says. Plain British English, no hype words, no invented facts, prices or results.
+Reply with only one JSON object: {"hooks": ["<hook 1>", "<hook 2>", "<hook 3>"]}`
+}
+
+export function readHookIdeas(answer: string): string[] {
+  const raw = extractJson<{ hooks?: unknown }>(answer.replace(/^```(?:json)?|```$/gm, ''))
+  const hooks = Array.isArray(raw?.hooks) ? raw.hooks.filter((h): h is string => typeof h === 'string').map((h) => h.trim().slice(0, 600)).filter(Boolean).slice(0, 3) : []
+  if (!hooks.length) throw new Error('The editor’s answer was not in the expected format. Try again.')
+  return hooks
+}
+
 export function readCaseStudy(current: PortfolioPiece, answer: string): PortfolioPiece {
   const raw = extractJson<Record<string, unknown>>(answer.replace(/^```(?:json)?|```$/gm, ''))
   if (!raw) throw new Error('The editor’s answer was not in the expected format. Try again.')

@@ -437,6 +437,86 @@ try {
     assert(vjob.delivered, 'the version render is not marked delivered')
   })
 
+  // ------------------------------------------------------------------ W3 hook variants
+  let original
+  await check('W3: Try other hooks makes three variants from the same start and leaves the original in place', async () => {
+    original = readFileSync(join(project.dir, 'index.html'), 'utf8')
+    const title = (await s.call('projects.list')).find((p) => p.id === project.id).name
+    await nav('Projects')
+    await page.getByText(title, { exact: true }).first().click()
+    await page.getByRole('heading', { name: title }).waitFor({ timeout: 15000 })
+    await page.getByRole('button', { name: 'Project actions' }).click()
+    await page.getByRole('menuitem', { name: 'Try other hooks…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Try other hooks' })
+    await dialog.waitFor()
+    const ideas = ['Open on the finished launch with the line “Shipped in a day.”', 'A question on screen: “Still editing every video yourself?”', 'The product close-up with the strongest line from the talk.']
+    for (const [i, idea] of ideas.entries()) await dialog.getByLabel(`Hook ${'ABC'[i]}`).fill(idea)
+    await dialog.getByText(/Each idea becomes its own version of the opening \(0\.0–\d\.\ds/).waitFor({ timeout: 10000 })
+    await s.shot('w3-01-ideas')
+    await dialog.getByRole('button', { name: 'Make 3 variants' }).click()
+    let state
+    for (let i = 0; i < 900; i++) {
+      state = await s.call('hooks.state', { projectId: project.id })
+      if (!state.running && state.variants.length) break
+      await page.waitForTimeout(1000)
+    }
+    assert(!state.running && !state.error, `still running or failed: ${state.error}`)
+    assert(state.variants.map((v) => v.name).join() === 'hook-a,hook-b,hook-c', `variants: ${state.variants.map((v) => `${v.name}:${v.status}`)}`)
+    assert(state.variants[1].idea === ideas[1], 'idea not recorded')
+    const sessions = (await s.call('agent.history', { projectId: project.id })).slice(-3)
+    assert(sessions.every((x) => /rewrite only the opening hook/.test(x.prompt) && x.status === 'completed'), 'the runs were not scoped hook edits')
+    assert(readFileSync(join(project.dir, 'index.html'), 'utf8') === original, 'the project did not go back to the original')
+    await dialog.getByTestId('hook-variants').waitFor({ timeout: 10000 })
+    await s.shot('w3-02-variants')
+  })
+
+  await check('W3: switching to a variant restores its files, and each variant is different', async () => {
+    const dialog = page.getByRole('dialog', { name: 'Try other hooks' })
+    const files = {}
+    for (const name of ['hook-a', 'hook-b', 'hook-c']) {
+      await dialog.locator(`[data-hook="${name}"]`).getByRole('button', { name: 'Use this one' }).click()
+      await page.locator('[data-sonner-toast]').filter({ hasText: `${'Hook ' + name.slice(-1).toUpperCase()} is in the project now` }).first().waitFor({ timeout: 15000 })
+      files[name] = readFileSync(join(project.dir, 'index.html'), 'utf8')
+    }
+    const set = new Set([original, ...Object.values(files)])
+    assert(set.size === 4, 'variants are not distinct from each other and the original')
+    await s.call('hooks.use', { projectId: project.id, name: 'hook-b' })
+    assert(readFileSync(join(project.dir, 'index.html'), 'utf8') === files['hook-b'], 'switching back to B did not restore B')
+  })
+
+  await check('W3: the variants render as drafts and deliver as hook-a, hook-b and hook-c', async () => {
+    const dialog = page.getByRole('dialog', { name: 'Try other hooks' })
+    const before = new Set((await s.call('render.list')).map((j) => j.id))
+    const present = readFileSync(join(project.dir, 'index.html'), 'utf8')
+    await dialog.getByRole('button', { name: 'Render all as drafts' }).click()
+    let jobs = []
+    for (let i = 0; i < 900; i++) {
+      jobs = (await s.call('render.list')).filter((j) => !before.has(j.id))
+      if (jobs.length === 3 && jobs.every((j) => ['completed', 'failed', 'cancelled'].includes(j.status))) break
+      await page.waitForTimeout(1000)
+    }
+    assert(jobs.length === 3 && jobs.every((j) => j.status === 'completed' && !j.qa.some((q) => q.status === 'fail')), `renders: ${jobs.map((j) => `${j.settings.variant}:${j.status} ${j.error ?? ''}`)}`)
+    assert(jobs.map((j) => j.settings.variant).sort().join() === 'hook-a,hook-b,hook-c', 'not one render per variant')
+    assert(readFileSync(join(project.dir, 'index.html'), 'utf8') === present, 'the project files were not put back after the variant renders')
+    await page.keyboard.press('Escape')
+    const main = (await s.call('render.list')).find((j) => j.projectId === project.id && !j.settings.variant && j.status === 'completed')
+    await nav('Render queue')
+    const row = page.locator(`[data-job="${main.id}"]`)
+    await row.waitFor({ timeout: 15000 })
+    await row.getByRole('button', { name: 'Deliver' }).click()
+    const deliver = page.getByRole('dialog', { name: 'Deliver this render' })
+    await deliver.getByTestId('deliver-hooks').waitFor({ timeout: 5000 })
+    assert(/Include the 3 hook variants/.test(await deliver.getByTestId('deliver-hooks').textContent()), 'hooks switch missing')
+    await s.shot('w3-03-deliver')
+    await page.keyboard.press('Escape')
+    const folder = await s.call('render.deliver', { id: main.id, includeSource: false, zip: false, hooks: true })
+    const files = readdirSync(folder).filter((f) => /-hook-[abc]\.mp4$/.test(f)).sort()
+    assert(files.length === 3 && files[0].endsWith('-hook-a.mp4') && files[2].endsWith('-hook-c.mp4'), `delivery: ${readdirSync(folder)}`)
+    const info = JSON.parse(readFileSync(join(folder, 'delivery.json'), 'utf8'))
+    assert(info.hooks?.length === 3, 'delivery.json has no hooks')
+    assert(/Hook variants for testing/.test(readFileSync(join(folder, 'README.txt'), 'utf8')), 'README does not explain the hooks')
+  })
+
   const bad = s.errors.filter((e) => !/favicon|ResizeObserver/.test(e))
   await check('no console errors', async () => assert(!bad.length, bad.slice(0, 3).join(' | ')))
 } finally {

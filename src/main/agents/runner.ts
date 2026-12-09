@@ -118,6 +118,8 @@ export interface RunFinished { projectId: string; editor: string; status: 'compl
 
 export class AgentRunner {
   private running = new Map<string, Running>()
+  /** Runs someone is waiting on (W3), until they end. */
+  private waiting = new Map<string, Promise<void>>()
   /** Set by the services: what happens after a run (notifications, a draft render). */
   onFinished: (info: RunFinished) => void = () => {}
   constructor(
@@ -274,7 +276,16 @@ export class AgentRunner {
         this.send({ type: 'project-changed', projectId: project.id })
         this.send({ type: 'editors-changed' })
       })
+    this.waiting.set(sessionId, entry.done)
+    void entry.done.finally(() => this.waiting.delete(sessionId))
     return { sessionId }
+  }
+
+  /** Start an edit and wait until it is over, with its check and any review round (W3). */
+  async runToEnd(raw: AgentRequest): Promise<{ sessionId: string; status: string }> {
+    const { sessionId } = await this.start(raw)
+    await this.waiting.get(sessionId)?.catch(() => {})
+    return { sessionId, status: this.db.get<{ status: string }>('SELECT status FROM sessions WHERE id = ?', sessionId)?.status ?? 'failed' }
   }
 
   private finish(sessionId: string, status: 'completed' | 'failed' | 'cancelled', started: number, emit: (e: AgentEvent) => void) {

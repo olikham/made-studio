@@ -80,6 +80,37 @@ export class Checkpoints {
     await this.git(projectId, dir, ['commit', '--quiet', '--allow-empty', '-m', `Restored: ${label}`.slice(0, 140)])
   }
 
+  // ------------------------------------------------------------ named variants (W3)
+
+  /** Name a commit as a variant (refs/variants/<name>); it stays reachable whatever happens to main. */
+  async setVariant(projectId: string, dir: string, name: string, sha: string): Promise<void> {
+    if (!/^[a-z0-9-]{1,40}$/.test(name) || !/^[0-9a-f]{40}$/.test(sha)) throw new Error('Bad variant.')
+    await this.ensure(projectId, dir)
+    await this.git(projectId, dir, ['update-ref', `refs/variants/${name}`, sha])
+  }
+
+  async variants(projectId: string, dir: string): Promise<{ name: string; sha: string; label: string; createdAt: string }[]> {
+    await this.ensure(projectId, dir)
+    const out = await this.git(projectId, dir, ['for-each-ref', '--sort=refname', '--format=%(refname)%09%(objectname)%09%(creatordate:iso-strict)%09%(subject)', 'refs/variants/'])
+    return out.trim().split('\n').filter(Boolean).map((line) => {
+      const [ref, sha, createdAt, ...label] = line.split('\t')
+      return { name: ref.replace('refs/variants/', ''), sha, createdAt, label: label.join('\t') }
+    })
+  }
+
+  async clearVariants(projectId: string, dir: string): Promise<void> {
+    for (const v of await this.variants(projectId, dir)) await this.git(projectId, dir, ['update-ref', '-d', `refs/variants/${v.name}`])
+  }
+
+  /**
+   * Put a commit's files in the folder without recording anything, for a render of a variant. The
+   * caller saves the present state first and swaps back to it afterwards.
+   */
+  async swapTo(projectId: string, dir: string, sha: string): Promise<void> {
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Unknown checkpoint.')
+    await this.git(projectId, dir, ['restore', `--source=${sha}`, '--staged', '--worktree', '--', ':/'])
+  }
+
   async changes(projectId: string, dir: string, from: string, to: string): Promise<{ path: string; change: string }[]> {
     if (from === to) return []
     const names: Record<string, string> = { A: 'added', M: 'modified', D: 'deleted' }

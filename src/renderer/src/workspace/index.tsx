@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
-import { ArrowLeft, Copy, Redo2, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Copy, Redo2, Sparkles, Wand, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { CAPTION_LOOKS, captionBrand, onAccent, type CaptionLook } from '@shared/caption-track'
 import { VERSION_ASPECTS, VERSION_INFO, aspectOf, versionSize, type VersionAspect } from '@shared/versions'
+import { HOOK_NAMES, hookLabel, type HookState } from '@shared/hooks'
+import { preferredEditor } from '../editors'
+import { useChatGPT } from '../pages/business-ui'
 import { api, attempt, cx, shortcutFor, timecode, useApp, useShortcuts } from '../lib'
-import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch } from '../ui'
+import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch, Textarea } from '../ui'
 import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
 import { AgentPanel } from './agent'
 import { LeftPanel } from './left'
@@ -131,6 +134,87 @@ function VersionDialog({ project, aspect, onClose }: { project: Project; aspect:
   )
 }
 
+/** Hook variants for testing (W3): two or three openings, each made by the editor and kept in the history. */
+function HooksDialog({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
+  const editors = useApp((s) => s.editors) ?? []
+  const settings = useApp((s) => s.settings!)
+  const renders = useApp((s) => s.renders)
+  const chatgpt = useChatGPT()
+  const [state, setState] = useState<HookState | null>(null)
+  const [ideas, setIdeas] = useState(['', '', ''])
+  const [busy, setBusy] = useState<'draft' | 'make' | null>(null)
+  const editor = editors.find((e) => e.id === preferredEditor(editors, localStorage.getItem(`editor:${project.id}`), settings.defaultEditor))
+  const load = () => void attempt(() => api('hooks.state', { projectId: project.id })).then((x) => x && setState(x))
+  useEffect(() => { if (open) load() }, [open, project.id])
+  // While the editor works through the ideas, follow along.
+  useEffect(() => { if (!open || !state?.running) return; const t = setInterval(load, 1500); return () => clearInterval(t) }, [open, state?.running])
+  const count = ideas.filter((i) => i.trim()).length
+  const range = state?.range
+  const renderDraft = async (name: (typeof HOOK_NAMES)[number]) => {
+    const job = await attempt(() => api('render.enqueue', { projectId: project.id, settings: { preset: 'custom', format: 'mp4', quality: 'draft', fps: project.fps, resolution: 'native', gpu: settings.renderGpu, variant: name } }), `Could not queue ${hookLabel(name)}`)
+    return !!job
+  }
+  return (
+    <Dialog open={open} onClose={onClose} width={620} title="Try other hooks"
+      description={range ? `Each idea becomes its own version of the opening (${range.start.toFixed(1)}–${range.end.toFixed(1)}s${range.scene ? `, scene 1 “${range.scene}”` : ''}). The editor changes nothing after it. Each one is kept in the project's history; the project goes back to the original afterwards.` : undefined}
+      footer={<>
+        <Button variant="ghost" onClick={onClose}>Close</Button>
+        <Button variant="primary" icon={Sparkles} busy={busy === 'make' || !!state?.running} disabled={count < 2 || !editor || !!state?.running} onClick={async () => {
+          setBusy('make')
+          const made = await attempt(() => api('hooks.make', { projectId: project.id, ideas, agent: editor!.provider, editorId: editor!.id }), 'Could not start the hook variants')
+          setBusy(null)
+          if (made) { toast.success(`Making ${made.total} hook variants`, { description: `${editor!.name} makes one at a time. Follow each in the editor panel.` }); load() }
+        }}>{state?.running ? `Making ${hookLabel(HOOK_NAMES[Math.min(state.done, state.total - 1)])} (${state.done + 1} of ${state.total})` : `Make ${count >= 2 ? count : ''} variants`}</Button>
+      </>}>
+      <div className="flex flex-col gap-2" data-testid="hook-ideas">
+        <div className="flex items-center justify-between">
+          <span className="label">Hook ideas</span>
+          <Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!chatgpt || !!busy || !!state?.running} title={chatgpt ? undefined : 'Sign in to ChatGPT on the Editors page to draft ideas'} onClick={async () => {
+            setBusy('draft')
+            const result = await attempt(() => api('ai.hooks', { projectId: project.id }), 'No ideas this time')
+            setBusy(null)
+            if (result) { setIdeas([...result.ideas, '', '', ''].slice(0, 3)); toast.success(`${result.editor} suggested ${result.ideas.length} hooks`, { description: 'Edit them freely before making the variants.' }) }
+          }}>Suggest with ChatGPT</Button>
+        </div>
+        {ideas.map((idea, i) => (
+          <Field key={i} label={hookLabel(HOOK_NAMES[i])}>
+            <Textarea aria-label={hookLabel(HOOK_NAMES[i])} rows={2} value={idea} disabled={!!state?.running} placeholder={['Open on the finished result, then “Here’s how we made it in a day.”', 'A question on screen: “Still editing every video yourself?”', 'The product in close-up with the strongest line from the talk.'][i]}
+              onChange={(e) => setIdeas(ideas.map((x, j) => (j === i ? e.target.value : x)))} />
+          </Field>
+        ))}
+        {!editor && <p className="text-2xs text-warn">Sign in an editor on the Editors page first.</p>}
+        {state?.error && <p className="text-2xs text-bad">{state.error}</p>}
+      </div>
+      {!!state?.variants.length && (
+        <div className="mt-4 border-t border-line pt-3" data-testid="hook-variants">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="label">Variants</span>
+            <Button size="sm" icon={Film} disabled={!!state.running} onClick={async () => {
+              let n = 0
+              for (const v of state.variants) if (await renderDraft(v.name)) n++
+              if (n) toast.success(`${n} draft ${n === 1 ? 'render' : 'renders'} queued`, { description: 'Compare any two in the render queue.', action: { label: 'View queue', onClick: () => useApp.getState().go('renders') } })
+            }}>Render all as drafts</Button>
+          </div>
+          <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
+            {state.variants.map((v) => {
+              const latest = renders.filter((r) => r.projectId === project.id && r.settings.variant === v.name).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+              return (
+                <li key={v.name} className="flex items-center gap-3 px-3 py-2 text-xs" data-hook={v.name}>
+                  <span className="min-w-0 flex-1"><span className="block font-medium">{v.label}</span><span className="block truncate text-2xs text-fg-3">{v.idea || 'No idea recorded'}{latest ? ` · render ${latest.status}` : ''}</span></span>
+                  <Button size="sm" variant="ghost" disabled={!!state.running} onClick={async () => {
+                    if (await attempt(() => api('hooks.use', { projectId: project.id, name: v.name }).then(() => true), 'Could not switch')) toast.success(`${v.label} is in the project now`, { description: 'Undo (Ctrl+Z) goes back.' })
+                  }}>Use this one</Button>
+                  <Button size="sm" variant="ghost" icon={Film} disabled={!!state.running} onClick={async () => { if (await renderDraft(v.name)) toast.success(`${v.label} draft queued`) }}>Draft</Button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+    </Dialog>
+  )
+}
+
 function VersionsMenu({ project, onMake }: { project: Project; onMake: (a: VersionAspect) => void }) {
   const projects = useApp((s) => s.projects)
   const rootId = project.versionOf || project.id
@@ -194,6 +278,7 @@ export function Workspace({ projectId }: { projectId: string }) {
   const [validate, setValidate] = useState(false)
   const [render, setRender] = useState(false)
   const [versioning, setVersioning] = useState<VersionAspect | null>(null)
+  const [hooking, setHooking] = useState(false)
   const [burning, setBurning] = useState(false)
   useEffect(() => { const on = () => setBurning(true); window.addEventListener('studio:captions', on); return () => window.removeEventListener('studio:captions', on) }, [])
   const [saving, setSaving] = useState<'template' | 'component' | null>(null)
@@ -278,6 +363,7 @@ export function Workspace({ projectId }: { projectId: string }) {
             { label: 'Open storyboard', icon: Clapperboard, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'storyboard' })) },
             { label: 'Open QA', icon: ListChecks, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'qa' })) },
             { label: 'Add captions to the video…', icon: Subtitles, disabled: !!busy, onSelect: () => setBurning(true) },
+            { label: 'Try other hooks…', icon: Sparkles, onSelect: () => setHooking(true) },
             { label: 'Export captions (SRT, VTT)', icon: Captions, onSelect: () => void exportCaptions(project.id) },
             'separator',
             { label: 'Save as template', icon: LayoutTemplate, disabled: !!busy, onSelect: () => setSaving('template') },
@@ -314,6 +400,7 @@ export function Workspace({ projectId }: { projectId: string }) {
       <Validation open={validate} onClose={() => setValidate(false)} />
       <RenderDialog project={project} open={render} onClose={() => setRender(false)} />
       <VersionDialog project={project} aspect={versioning} onClose={() => setVersioning(null)} />
+      <HooksDialog project={project} open={hooking} onClose={() => setHooking(false)} />
       <CaptionsDialog project={project} open={burning} onClose={() => setBurning(false)} />
       <SaveTemplateDialog open={saving === 'template'} project={project} onClose={() => setSaving(null)} />
       <SaveComponentDialog open={saving === 'component'} project={project} onClose={() => setSaving(null)} />

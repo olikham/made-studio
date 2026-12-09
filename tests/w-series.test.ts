@@ -471,3 +471,80 @@ describe('W2 platform versions', async () => {
     expect((await projects.duplicate(project.id)).versionOf).toBe('')
   })
 })
+
+describe('W3 hook variants', async () => {
+  const H = await import('../src/shared/hooks')
+  const { readHookIdeas, hookIdeasPrompt } = await import('../src/main/agents/ask')
+  const { Checkpoints } = await import('../src/main/checkpoints')
+  const { HookVariants } = await import('../src/main/hooks')
+  const { readFileSync } = await import('node:fs')
+
+  it('takes the first short scene as the hook, else the first three seconds', () => {
+    expect(H.hookRange([{ start: 2.4, end: 8, title: 'Two' }, { start: 0, end: 2.4, title: 'Open' }], 20)).toEqual({ start: 0, end: 2.4, scene: 'Open' })
+    expect(H.hookRange([{ start: 0, end: 9, title: 'Long' }], 20)).toEqual({ start: 0, end: 3, scene: '' })
+    expect(H.hookRange([], 2)).toEqual({ start: 0, end: 2, scene: '' })
+    expect(H.hookLabel('hook-b')).toBe('Hook B')
+    expect(H.cleanIdeas([' a ', '', 'b', 'c', 'd'])).toEqual(['a', 'b', 'c'])
+  })
+
+  it('scopes the brief to the opening and keeps the rest untouched', () => {
+    const text = H.hookInstruction('Open on the result.', { start: 0, end: 2.4, scene: 'Open' }, 'hook-b')
+    expect(text).toMatch(/^Hook B for an A\/B test: rewrite only the opening hook \(0\.0–2\.4s, scene 1 “Open”\)/)
+    expect(text).toContain('Everything after 2.4s stays exactly as it is')
+    expect(text).toContain('Keep the total duration')
+  })
+
+  it('asks ChatGPT for three ideas without inventing facts, and reads the answer', () => {
+    const project = { name: 'Spring', client: 'Acme', type: 'Ad', platform: 'tiktok', duration: 20, brief: 'Launch the app', direction: '' } as never
+    expect(hookIdeasPrompt(project, 'Logo reveal', '')).toContain('no invented facts')
+    expect(readHookIdeas('```json\n{"hooks":["A","  B ",3,""]}\n```')).toEqual(['A', 'B'])
+    expect(() => readHookIdeas('{"hooks":[]}')).toThrow()
+  })
+
+  it('makes each variant from the same start, names it in the history, and goes back to the original', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'msh-'))
+    const dir = join(base, 'p')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'index.html'), '<h1>Original</h1><p>Body</p>')
+    const pid = crypto.randomUUID()
+    const checkpoints = new Checkpoints()
+    await checkpoints.save(pid, dir, 'Created')
+    const project = { id: pid, dir, duration: 10 }
+    const projects = { require: () => project, get: () => project }
+    const seen: string[] = []
+    const agents = {
+      runToEnd: async (req: { text: string; range: [number, number] }) => {
+        const html = readFileSync(join(dir, 'index.html'), 'utf8')
+        seen.push(html)
+        const idea = /\n(.*)\n/.exec(req.text)![1]
+        if (idea === 'fail') return { sessionId: 's', status: 'failed' }
+        writeFileSync(join(dir, 'index.html'), html.replace('Original', idea))
+        await checkpoints.save(pid, dir, `Editor: ${idea}`)
+        return { sessionId: 's', status: 'completed' }
+      }
+    }
+    const held = new Map<string, string>()
+    const locks = { acquire: (id: string, kind: string) => { if (held.has(id)) throw new Error('busy'); held.set(id, kind); return () => held.delete(id) } }
+    const events: unknown[] = []
+    const hooks = new HookVariants(projects as never, checkpoints, agents as never, locks as never, () => ({ scenes: [{ start: 0, end: 2, title: 'Open' }] }) as never, (e) => events.push(e))
+    expect(() => hooks.start({ projectId: pid, ideas: ['only one'], agent: 'codex', editorId: 'e', model: '', effort: '' })).toThrow('at least two')
+    hooks.start({ projectId: pid, ideas: ['Question first', 'fail', 'Result first'], agent: 'codex', editorId: 'e', model: '', effort: '' })
+    expect(() => hooks.start({ projectId: pid, ideas: ['a', 'b'], agent: 'codex', editorId: 'e', model: '', effort: '' })).toThrow('already')
+    for (let i = 0; i < 1200 && (await hooks.state(pid)).running; i++) await new Promise((r) => setTimeout(r, 50))
+    const state = await hooks.state(pid)
+    // Every run started from the original opening.
+    expect(seen).toEqual(Array(3).fill('<h1>Original</h1><p>Body</p>'))
+    expect(state.variants.map((v) => [v.name, v.idea])).toEqual([['hook-a', 'Question first'], ['hook-c', 'Result first']])
+    expect(state.range).toEqual({ start: 0, end: 2, scene: 'Open' })
+    expect(readFileSync(join(dir, 'index.html'), 'utf8')).toContain('Original')
+    // Switching restores the right files; swapping for a render puts the present state back afterwards.
+    await hooks.use(pid, 'hook-c')
+    expect(readFileSync(join(dir, 'index.html'), 'utf8')).toBe('<h1>Result first</h1><p>Body</p>')
+    const back = await hooks.swapIn(pid, dir, 'hook-a')
+    expect(readFileSync(join(dir, 'index.html'), 'utf8')).toBe('<h1>Question first</h1><p>Body</p>')
+    await back()
+    expect(readFileSync(join(dir, 'index.html'), 'utf8')).toBe('<h1>Result first</h1><p>Body</p>')
+    await expect(hooks.swapIn(pid, dir, 'hook-b')).rejects.toThrow('Hook B no longer exists')
+    expect(held.size).toBe(0)
+  }, 90_000)
+})
