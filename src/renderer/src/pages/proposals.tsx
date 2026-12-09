@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { ArrowRight, Check, Clapperboard, Copy, FileDown, FileText, Plus, ReceiptText, RotateCcw, Send, Wand, Star, Trash2, X } from 'lucide-react'
-import type { Prospect } from '@shared/business'
+import { canPublish, type Prospect } from '@shared/business'
+import { bestResult, resultLine, resultsFor } from '@shared/case-study'
 import {
   DEFAULT_RATE_CARD, PROPOSAL_LABELS, PROPOSAL_STATUSES, expired, newProposal, proposalProblems, proposalText, proposalValue, split,
   type Package, type Proposal, type ProposalInput, type RateCard
@@ -201,6 +202,7 @@ function ProposalDetail({ p, save, remove, ready, lead }: { p: Proposal; save: (
               <Field label="Currency"><Select label="Currency" value={draft.currency} onChange={(currency) => change({ currency })} options={['GBP', 'USD', 'EUR', 'CAD', 'AUD'].map((c) => ({ value: c, label: c }))} /></Field>
             </div>
           </Section>
+          <CaseStudyPicker value={draft.caseStudies ?? []} disabled={closed} onChange={(caseStudies) => change({ caseStudies })} />
           <Section title="Private notes">
             <Textarea aria-label="Private notes" rows={3} value={draft.notes} placeholder="Never printed: what they said on the call, budget hints, objections." onChange={(e) => change({ notes: e.target.value })} />
           </Section>
@@ -229,6 +231,35 @@ function ProposalDetail({ p, save, remove, ready, lead }: { p: Proposal; save: (
 }
 
 // ---------------------------------------------------------------- list
+
+/** Up to three portfolio pieces whose case studies print after the proposal (W6). Client work needs permission. */
+function CaseStudyPicker({ value, onChange, disabled }: { value: string[]; onChange: (ids: string[]) => void; disabled: boolean }) {
+  const pieces = useRecords('portfolio').items ?? []
+  const results = useRecords('results').items ?? []
+  const usable = pieces.filter((p) => canPublish(p))
+  return (
+    <Section title="Case studies">
+      {!usable.length ? <p className="text-xs text-fg-3">Portfolio pieces you may show (spec work, or client work with permission) can follow the proposal as one-page case studies.</p> : (
+        <ul className="flex flex-col gap-1" data-testid="case-study-picker">
+          {usable.slice(0, 30).map((p) => {
+            const on = value.includes(p.id)
+            const best = bestResult(resultsFor(results, p))
+            return (
+              <li key={p.id}>
+                <label className={cx('flex items-center gap-2 text-xs', !on && value.length >= 3 && 'opacity-50')}>
+                  <input type="checkbox" checked={on} disabled={disabled || (!on && value.length >= 3)} onChange={(e) => onChange(e.target.checked ? [...value, p.id] : value.filter((x) => x !== p.id))} />
+                  <span className="min-w-0 flex-1 truncate">{p.title}</span>
+                  {best && <span className="shrink-0 truncate text-2xs text-fg-3">{resultLine(best)}</span>}
+                </label>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {value.length >= 3 && <p className="mt-2 text-2xs text-fg-3">Three is the most that print.</p>}
+    </Section>
+  )
+}
 
 export function Proposals({ focus, onFocused }: { focus: string | null; onFocused: () => void }) {
   const { items, save, remove } = useRecords('proposals')

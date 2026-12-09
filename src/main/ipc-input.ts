@@ -114,6 +114,8 @@ export const REQUIRED: Record<string, string[]> = {
   'records.list': ['kind'],
   'records.remove': ['kind', 'id'],
   'records.restore': ['kind', 'id'],
+  'portfolio.caseStudyPdf': ['id'],
+  'ai.caseStudy': ['id'],
   'storage.tidyPlan': ['days'],
   'storage.tidy': ['days', 'keys'],
   'storage.archive': ['id'],

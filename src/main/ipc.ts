@@ -11,8 +11,9 @@ import { Library } from './library'
 import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
 import { Business } from './business'
-import { Asker, applicationPrompt, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
+import { Asker, applicationPrompt, caseStudyPrompt, readCaseStudy, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
 import { proposalFileName, proposalHtml } from '@shared/proposals'
+import { CASE_STUDY_STYLE, caseStudyFileName, caseStudyHtml, caseStudyPage, resultsFor } from '@shared/case-study'
 import { RECORDS, canPublish, gbp, type RecordKind } from '@shared/business'
 import { invoiceFileName, invoiceHtml } from '@shared/invoice'
 import { sheetCsvUrl, sheetHostAllowed } from '@shared/sheets'
@@ -74,6 +75,11 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const business = new Business(db, projects, settings, library)
   const storage = new Storage(db, projects, renders, checkpoints, settings, locks, (path) => shell.trashItem(path), (dir) => previews.stopFor(dir))
   agents.prepareStyle = (project) => business.prepareStyle(project)
+  business.deliveries = () => {
+    const live = new Map(projects.list().map((p) => [p.id, p]))
+    return renders.all().filter((j) => j.delivered && live.has(j.projectId))
+      .map((j) => ({ projectId: j.projectId, name: live.get(j.projectId)!.name, client: live.get(j.projectId)!.client, at: j.deliveredAt ?? j.finishedAt ?? j.createdAt }))
+  }
   const asker = new Asker(() => editors!, () => settings.get())
 
   agents.onFinished = ({ projectId, editor, status, edited, checked }) => {
@@ -118,6 +124,7 @@ export function createHandlers(
   const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker } = s
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
+  const caseBusiness = () => ({ name: settings.get().businessName, email: settings.get().businessEmail, website: settings.get().businessWebsite })
   /** Asks where to save, then prints the page in a hidden, script-free window in its own session that can load nothing from outside. */
   const savePdf = async (html: string, title: string, defaultPath: string): Promise<string | null> => {
     const result = await dialog.showSaveDialog(window()!, { title, defaultPath, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
@@ -620,10 +627,23 @@ export function createHandlers(
     'proposals.pdf': async ({ id: pid }) => {
       const proposal = business.get('proposals', id.parse(pid))
       const s = settings.get()
-      const html = proposalHtml(proposal, { name: s.businessName, email: s.businessEmail, website: s.businessWebsite, proof: s.outreach.proof }, new Date().toISOString().slice(0, 10))
+      let html = proposalHtml(proposal, { name: s.businessName, email: s.businessEmail, website: s.businessWebsite, proof: s.outreach.proof }, new Date().toISOString().slice(0, 10))
+      // Attached case studies follow as their own pages (W6); one that can no longer be shown is left out.
+      const studies = proposal.caseStudies.flatMap((pid) => { try { return [caseStudyPage(business.caseStudy(pid), caseBusiness())] } catch { return [] } })
+      if (studies.length) {
+        html = html.replace("style-src 'unsafe-inline'\">", "style-src 'unsafe-inline'; img-src data:\">")
+          .replace('</style></head>', `${CASE_STUDY_STYLE}</style></head>`)
+          .replace(/<\/body>/, `${studies.join('\n')}</body>`)
+      }
       const folder = join(s.exportsDir, 'Proposals')
       mkdirSync(folder, { recursive: true })
       return savePdf(html, 'Save proposal as PDF', join(folder, proposalFileName(proposal)))
+    },
+    'portfolio.caseStudyPdf': async ({ id: pid }) => {
+      const study = business.caseStudy(id.parse(pid))
+      const folder = join(settings.get().exportsDir, 'Case studies')
+      mkdirSync(folder, { recursive: true })
+      return savePdf(caseStudyHtml(study, caseBusiness()), 'Save case study as PDF', join(folder, caseStudyFileName(study.title)))
     },
     'proposals.accept': ({ id: pid, chosen }) => business.acceptProposal(id.parse(pid), z.number().int().min(0).max(3).parse(chosen)),
     'invoices.balance': ({ projectId }) => business.balanceFor(id.parse(projectId)),
@@ -673,6 +693,14 @@ export function createHandlers(
     },
     'outreach.addLeads': ({ leads }) => business.addLeads(z.array(leadSuggestion).max(20).parse(leads)),
     'outreach.won': ({ id: pid }) => business.winProspect(id.parse(pid)),
+    'ai.caseStudy': async ({ id: pid }) => {
+      const piece = business.get('portfolio', id.parse(pid))
+      let project = null
+      if (piece.projectId) try { project = projects.get(piece.projectId) } catch { /* removed */ }
+      const results = resultsFor(business.list('results'), piece)
+      const answer = await asker.ask(caseStudyPrompt(piece, project, results, businessInfo()))
+      return { record: business.save('portfolio', piece.id, readCaseStudy(piece, answer.text)), editor: answer.editor }
+    },
     'ai.proposal': async ({ id: pid }) => {
       const current = business.get('proposals', id.parse(pid))
       const prospect = current.prospectId ? business.list('prospects').find((p) => p.id === current.prospectId) ?? null : null

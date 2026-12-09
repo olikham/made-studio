@@ -32,6 +32,16 @@ for (const [n, size, finishedAt] of [['old-a', 300_000, '2026-09-01T10:00:00.000
     status: 'completed', progress: 1, stage: 'Done', output, error: null, createdAt: finishedAt, startedAt: finishedAt, finishedAt, size, qa: [], url: null, delivered: null }
   db.prepare('INSERT INTO renders(id, projectId, status, data, createdAt) VALUES(?,?,?,?,?)').run(id, project.id, 'completed', JSON.stringify(data), finishedAt)
 }
+// W6: a delivery ten days ago with no results yet.
+{
+  const at = new Date(Date.now() - 10 * 86_400_000).toISOString()
+  const output = join(project.dir, 'renders', `${tag}-delivered.mp4`)
+  writeFileSync(output, Buffer.alloc(50_000, 2))
+  const id = crypto.randomUUID()
+  const data = { id, projectId: project.id, projectName: 'Smoke', settings: { preset: 'custom', format: 'mp4', quality: 'delivery', fps: 30, resolution: 'native', gpu: false },
+    status: 'completed', progress: 1, stage: 'Done', output, error: null, createdAt: '2026-08-01T10:00:00.000Z', startedAt: '2026-08-01T10:00:00.000Z', finishedAt: '2026-08-01T10:05:00.000Z', size: 50_000, qa: [], url: null, delivered: join(work, name, 'exports', 'v1'), deliveredAt: at }
+  db.prepare('INSERT INTO renders(id, projectId, status, data, createdAt) VALUES(?,?,?,?,?)').run(id, project.id, 'completed', JSON.stringify(data), '2026-08-01T10:00:00.000Z')
+}
 db.close()
 /** Names in the Windows Recycle Bin (every drive). */
 const recycled = () => execFileSync('powershell.exe', ['-NoProfile', '-Command', '(New-Object -ComObject Shell.Application).NameSpace(10).Items() | ForEach-Object { $_.Name }'], { encoding: 'utf8' })
@@ -41,7 +51,7 @@ mkdirSync(media, { recursive: true })
 copyFileSync(makeTalk(join(work, 'media', 'talk.mp4')), join(media, 'talk.mp4'))
 
 const s = await launch(name, { MADE_STUDIO_PROJECTS_ROOT: join(work, name, 'projects') })
-const { page } = s
+const { page, app } = s
 const results = []
 const check = async (title, fn) => {
   const started = Date.now()
@@ -237,6 +247,60 @@ try {
     for (let i = 0; i < 40 && readFileSync(join(dir, 'index.html'), 'utf8').includes('data-studio-captions'); i++) await page.waitForTimeout(250)
     assert(!readFileSync(join(dir, 'index.html'), 'utf8').includes('data-studio-captions'), 'captions still in index.html after undo')
     await page.getByTestId('path-captions').waitFor({ timeout: 10000 })
+  })
+
+  // ------------------------------------------------------------------ W6 results and case studies
+  const pages = (file) => (readFileSync(file).toString('latin1').match(/\/Type\s*\/Page\b/g) ?? []).length
+  await check('W6: Home asks for results a week after delivery, and recording them clears it', async () => {
+    await nav('Home')
+    const reminder = page.locator('[data-reminder="results"]')
+    await reminder.waitFor({ timeout: 10000 })
+    await reminder.click()
+    const dialog = page.getByRole('dialog', { name: /^Results · / })
+    await dialog.waitFor()
+    await dialog.getByRole('button', { name: 'Add result' }).click()
+    await dialog.getByLabel('Views').fill('12,400')
+    await dialog.getByLabel('Watched (%)').fill('61')
+    await dialog.getByLabel('Clicks').fill('38')
+    await s.shot('w6-01-results')
+    await dialog.getByRole('button', { name: 'Save result' }).click()
+    await dialog.getByText('12,400 views · 61% watched · 38 clicks on TikTok').waitFor({ timeout: 5000 })
+    await page.keyboard.press('Escape')
+    await reminder.waitFor({ state: 'detached', timeout: 10000 })
+  })
+
+  const casePdf = join(work, name, 'case-study.pdf')
+  const proposalPdf = join(work, name, 'proposal.pdf')
+  const plainPdf = join(work, name, 'proposal-plain.pdf')
+  await check('W6: the portfolio piece shows its best result and saves a one-page case study', async () => {
+    const piece = await s.call('portfolio.fromProject', { projectId: project.id })
+    globalThis.pieceId = piece.id
+    await s.call('records.save', { kind: 'portfolio', id: piece.id, data: { ...piece, kind: 'client', permission: 'granted', caseBrief: 'A launch short that had to stop the scroll in a second.', quote: 'Our best launch yet.', quoteBy: 'Ana, Northwind' } })
+    await nav('Home'); await nav('Portfolio')
+    const card = page.locator(`[data-piece="${piece.title}"]`)
+    await card.waitFor({ timeout: 10000 })
+    assert(/12,400 views/.test(await card.getByTestId('best-result').textContent()), 'best result not on the card')
+    await card.click()
+    const detail = page.getByTestId('piece-detail')
+    await detail.getByRole('heading', { name: 'Case study' }).scrollIntoViewIfNeeded()
+    await s.shot('w6-02-case-study')
+    await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }) }, casePdf)
+    await detail.getByRole('button', { name: 'Save PDF' }).click()
+    await page.locator('[data-sonner-toast]').filter({ hasText: 'Case study saved' }).first().waitFor({ timeout: 20000 })
+    assert(readFileSync(casePdf).subarray(0, 4).toString() === '%PDF', 'no PDF')
+    assert(pages(casePdf) === 1, `case study has ${pages(casePdf)} pages`)
+  })
+
+  await check('W6: a proposal prints its attached case study after the options', async () => {
+    const base = { title: 'Launch films for Acme', recipient: 'Acme', packages: [{ name: 'One', price: 400 }, { name: 'Two', price: 800 }] }
+    const plain = await s.call('records.save', { kind: 'proposals', id: null, data: base })
+    const withCase = await s.call('records.save', { kind: 'proposals', id: null, data: { ...base, caseStudies: [globalThis.pieceId] } })
+    await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }) }, plainPdf)
+    await s.call('proposals.pdf', { id: plain.id })
+    await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }) }, proposalPdf)
+    await s.call('proposals.pdf', { id: withCase.id })
+    assert(pages(proposalPdf) === pages(plainPdf) + 1, `pages: ${pages(plainPdf)} without, ${pages(proposalPdf)} with`)
+    await nav('Outreach')
   })
 
   const bad = s.errors.filter((e) => !/favicon|ResizeObserver/.test(e))

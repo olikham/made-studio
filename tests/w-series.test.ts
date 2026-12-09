@@ -278,3 +278,77 @@ describe('W1 captions in the timeline', async () => {
     expect(t.tracks[1].clips.map((c) => [c.label, c.kind, c.trackIndex, c.nested])).toEqual([['captions', 'captions', 3, false], ['captions-1', 'captions', 3, true]])
   })
 })
+
+describe('W6 results and case studies', async () => {
+  const CS = await import('../src/shared/case-study')
+  const { readCaseStudy, caseStudyPrompt } = await import('../src/main/agents/ask')
+  const r = (p: Partial<import('../src/shared/case-study').ResultInput>) => CS.resultInput.parse({ measuredAt: '2026-12-01', projectId: 'p1', ...p })
+
+  it('checks the numbers and needs the date they were read', () => {
+    expect(() => CS.resultInput.parse({ views: 10 })).toThrow()
+    expect(() => r({ retention: 120 })).toThrow()
+    expect(() => r({ views: -1 })).toThrow()
+    expect(r({ views: 5 })).toMatchObject({ platform: 'other', clicks: 0, note: '' })
+  })
+
+  it('picks the best result and reads it plainly', () => {
+    const a = r({ views: 900, retention: 70 }), b = r({ views: 12_400, retention: 61, clicks: 38, platform: 'tiktok' }), c = r({ views: 12_400, clicks: 2 })
+    expect(CS.bestResult([a, c, b])).toBe(b)
+    expect(CS.bestResult([])).toBeNull()
+    expect(CS.resultLine(b)).toBe('12,400 views · 61% watched · 38 clicks on TikTok')
+    expect(CS.resultLine(r({ sales: 1 }))).toBe('1 sale')
+    expect(CS.resultLine(r({}))).toBe('')
+    expect(CS.resultsFor([r({ projectId: 'p1' }), r({ projectId: '', pieceId: 'x' }), r({ projectId: 'p2' })], { id: 'x', projectId: 'p1' })).toHaveLength(2)
+  })
+
+  it('asks for results from 7 to 45 days after the latest delivery, until one is recorded', () => {
+    const d = (projectId: string, at: string) => ({ projectId, name: projectId, client: 'C', at })
+    const deliveries = [d('a', '2026-12-01T10:00:00Z'), d('b', '2026-11-20T10:00:00Z'), d('b', '2026-12-05T10:00:00Z'), d('c', '2026-10-01T10:00:00Z'), d('e', '2026-11-25T10:00:00Z')]
+    const out = CS.resultsWaiting(deliveries, [{ projectId: 'e' }], '2026-12-09')
+    expect(out.map((x) => [x.projectId, x.due])).toEqual([['a', '2026-12-08']])
+  })
+
+  const study = { title: 'Launch <ad>', client: 'Acme & Co', facts: 'Talking head · 30s', brief: 'Line one\nline two', made: 'Cut tight', quote: 'Best "ROI"', quoteBy: 'Sam, CMO', link: 'https://example.com/v?a=1', result: r({ views: 1200, retention: 55, platform: 'reels' }), cover: 'data:image/png;base64,iVBORw0KGgo=' }
+  const me = { name: 'Made by O', email: '', website: 'made.example' }
+
+  it('builds a safe one-page case study with the result and the quote', () => {
+    const html = CS.caseStudyHtml(study, me)
+    expect(html).toContain("img-src data:")
+    expect(html).toContain('<h1>Launch &lt;ad&gt;</h1>')
+    expect(html).toContain('Acme &amp; Co')
+    expect(html).toContain('Line one<br>line two')
+    expect(html).toContain('<b>1,200</b>')
+    expect(html).toContain('Instagram Reels, measured 2026-12-01')
+    expect(html).toContain('“Best &quot;ROI&quot;”')
+    expect(html).toContain('src="data:image/png;base64,iVBORw0KGgo="')
+    const hostile = CS.caseStudyHtml({ ...study, cover: 'data:image/svg+xml;base64,PHN2Zz4=', link: 'javascript:alert(1)', result: null, quote: '' }, me)
+    expect(hostile).not.toContain('<img')
+    expect(hostile).not.toContain('javascript:')
+    expect(hostile).not.toContain('The result')
+    expect(hostile).not.toContain('<blockquote')
+    expect(CS.caseStudyFileName('Launch <ad> for Acme!')).toBe('case-study-launch-ad-for-acme.pdf')
+  })
+
+  it('drafts only the words, never numbers or quotes, and reads the answer', () => {
+    const piece = { ...B.portfolioInput.parse({ title: 'Spring', description: 'A 30s ad' }), id: 'x', createdAt: '', updatedAt: '', thumbUrl: null, previewUrl: null }
+    const prompt = caseStudyPrompt(piece, null, [study.result!], me)
+    expect(prompt).toContain('Never invent a number, a result, a client name or a quote')
+    expect(prompt).toContain('1,200 views · 55% watched on Instagram Reels')
+    expect(readCaseStudy(piece, '```json\n{"brief":"For a launch.","made":"Cut to the beat.","quote":"invented"}\n```')).toMatchObject({ caseBrief: 'For a launch.', caseMade: 'Cut to the beat.', quote: '' })
+    expect(() => readCaseStudy(piece, 'no json')).toThrow()
+  })
+
+  it('refuses a case study of client work without permission, and reminds about results', () => {
+    const { business } = store()
+    const client = business.save('portfolio', null, { title: 'Client cut', kind: 'client', permission: 'requested' })
+    expect(() => business.caseStudy(client.id)).toThrow('permission')
+    const spec = business.save('portfolio', null, { title: 'Spec cut', kind: 'spec', description: 'Made for fun' })
+    business.save('results', null, { pieceId: spec.id, views: 300, measuredAt: '2026-12-02' })
+    expect(business.caseStudy(spec.id)).toMatchObject({ client: 'Spec piece', made: 'Made for fun', result: { views: 300 } })
+    const delivered = new Date(Date.now() - 8 * 86_400_000).toISOString()
+    business.deliveries = () => [{ projectId: 'p9', name: 'Promo', client: 'Acme', at: delivered }]
+    expect(business.reminders().filter((x) => x.kind === 'results')).toMatchObject([{ id: 'p9', title: 'Promo', overdue: false }])
+    business.save('results', null, { projectId: 'p9', views: 10, measuredAt: '2026-12-09' })
+    expect(business.reminders().some((x) => x.kind === 'results')).toBe(false)
+  })
+})

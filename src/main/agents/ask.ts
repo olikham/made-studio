@@ -16,6 +16,8 @@ import {
   type LeadSuggestion, type OutreachProfile
 } from '@shared/outreach'
 import type { ProposalInput } from '@shared/proposals'
+import { resultLine, type ResultInput } from '@shared/case-study'
+import type { Project } from '@shared/types'
 import { dirs } from '../env'
 import { childEnv, extractJson, run } from '../proc'
 import { claudeCommand, codexCommand } from './detect'
@@ -293,6 +295,32 @@ Deliverables: 2–5 short items each, specific to this client (lengths, versions
 }
 
 /** Pure: applies an editor's proposal draft. Only words change: prices, turnarounds and package names stay. */
+/**
+ * A first draft of a case study's two text parts (W6), for ChatGPT under the routing rule. Numbers and
+ * quotes stay exactly as recorded: the draft may only mention what the material says.
+ */
+export function caseStudyPrompt(piece: PortfolioPiece, project: Project | null, results: ResultInput[], business: { name: string; website: string }): string {
+  return `You draft a short case study for a freelance video editor (${business.name}${business.website ? `, ${business.website}` : ''}).
+${DATA_RULE}
+
+${fence('piece', [`Title: ${piece.title}`, `Kind: ${piece.kind === 'client' ? 'client work' : 'spec piece'}`, piece.style && `Editing style: ${piece.style}`, piece.industry && `Industry: ${piece.industry}`, piece.aspect && `Shape: ${piece.aspect}`, piece.duration ? `Length: ${Math.round(piece.duration)}s` : '', piece.skills.length ? `Skills shown: ${piece.skills.join(', ')}` : '', piece.description && `Description: ${piece.description}`].filter(Boolean).join('\n'))}
+${project ? fence('project', [`Client: ${project.client || 'unknown'}`, `Type: ${project.type}`, `Brief: ${project.brief.slice(0, 2500)}`, `Direction: ${project.direction.slice(0, 1500)}`].join('\n')) : ''}
+${fence('results', results.map((r) => `${r.measuredAt}: ${resultLine(r) || 'no numbers'}${r.note ? ` (${r.note})` : ''}`).join('\n') || '(none recorded)')}
+${fence('current-draft', `Brief: ${piece.caseBrief}\nWhat was made: ${piece.caseMade}`)}
+
+Write in plain, confident British English, first person, no hype. Never invent a number, a result, a client name or a quote; numbers are shown from the record beside your text.
+Reply with only one JSON object:
+{"brief": "<2–3 sentences: who it was for and what the video had to do>",
+ "made": "<3–5 sentences: what was made and the editing choices that served the goal (hook, pacing, captions, format)>"}`
+}
+
+export function readCaseStudy(current: PortfolioPiece, answer: string): PortfolioPiece {
+  const raw = extractJson<Record<string, unknown>>(answer.replace(/^```(?:json)?|```$/gm, ''))
+  if (!raw) throw new Error('The editor’s answer was not in the expected format. Try again.')
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+  return { ...current, caseBrief: str(raw.brief, 2000) || current.caseBrief, caseMade: str(raw.made, 3000) || current.caseMade }
+}
+
 export function readProposal(current: ProposalInput, answer: string): ProposalInput {
   const raw = extractJson<Record<string, unknown>>(answer.replace(/^```(?:json)?|```$/gm, ''))
   if (!raw) throw new Error('The editor’s answer was not in the expected format. Try again.')

@@ -173,6 +173,18 @@ press "I sent it" to log it and set a follow-up.
 Add pieces by hand or from a project's latest render. Client work needs the client's permission
 before it can be marked published or used in replies.
 
+## Results and case studies
+A week after a delivery, Home lists it under **Results** until you record how it did (it stops asking
+after 45 days). Type the numbers from the platform's own analytics: views, how much was watched,
+average watch time, clicks, sales, the date you read them. Nothing is fetched from any platform.
+Results show on the portfolio piece (the best one on its card).
+
+A portfolio piece's **Case study** section holds the brief, what you made and a client quote (only
+words the client actually said). **Draft with ChatGPT** writes the brief and what was made from the
+piece, its project and the results; numbers and quotes are never invented. **Save PDF** prints one
+page in the house style. Client work needs the client's permission first. A proposal can attach up to
+three case studies, which print after its options.
+
 ## Finances
 Create invoices, record payments against them, and log expenses and time. Received money, outstanding
 invoices, booked work and profit before tax are shown separately. Goals are set in Settings; the

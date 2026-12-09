@@ -383,6 +383,8 @@ export interface RenderJob {
   qa: QaItem[]
   url: string | null
   delivered: string | null
+  /** When it was last delivered (W6). */
+  deliveredAt?: string | null
   /** The chosen cover image beside the render (full size PNG), when one was picked. */
   cover?: string | null
 }
@@ -530,6 +532,8 @@ export interface Api {
   'timeline.get': [{ projectId: string }, Timeline]
   'invoices.pdf': [{ id: string }, string | null]
   'proposals.pdf': [{ id: string }, string | null]
+  'portfolio.caseStudyPdf': [{ id: string }, string | null]
+  'ai.caseStudy': [{ id: string }, { record: import('./business').PortfolioPiece; editor: string }]
   'proposals.accept': [{ id: string; chosen: number }, { proposal: Proposal; clientId: string; invoiceId: string }]
   /** What is left to invoice for a project at delivery (its price less invoices already raised). */
   'invoices.balance': [{ projectId: string }, { amount: number; currency: 'GBP'; projectName: string } | null]

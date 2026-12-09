@@ -8,6 +8,7 @@ import { Button, Cover, Empty, Kbd, Progress, Status } from '../ui'
 import { importFootage } from './actions'
 import { useAssets } from './assets'
 import { shortDate, useRecords } from './business-ui'
+import { ResultsDialog } from './results'
 import { AURA, Meter, useNow } from './editor-usage'
 import { Monogram } from '../editors'
 
@@ -132,11 +133,12 @@ function ProjectRow({ project, note }: { project: Project; note?: string }) {
   )
 }
 
-const REMINDER_PAGE: Record<Reminder['kind'], PageId> = { deadline: 'workspace', invoice: 'finances', opportunity: 'opportunities', prospect: 'outreach' }
-const REMINDER_LABEL: Record<Reminder['kind'], string> = { deadline: 'Deadline', invoice: 'Invoice', opportunity: 'Listing', prospect: 'Outreach' }
+const REMINDER_PAGE: Record<Reminder['kind'], PageId> = { deadline: 'workspace', invoice: 'finances', opportunity: 'opportunities', prospect: 'outreach', results: 'portfolio' }
+const REMINDER_LABEL: Record<Reminder['kind'], string> = { deadline: 'Deadline', invoice: 'Invoice', opportunity: 'Listing', prospect: 'Outreach', results: 'Results' }
 
-function ReminderRow({ r }: { r: Reminder }) {
+function ReminderRow({ r, onResults }: { r: Reminder; onResults: (r: Reminder) => void }) {
   const open = () => {
+    if (r.kind === 'results') return onResults(r)
     if (r.kind === 'deadline') return useApp.getState().go('workspace', r.id)
     if (r.kind !== 'invoice') useApp.setState({ focus: r.id })
     useApp.getState().go(REMINDER_PAGE[r.kind])
@@ -195,11 +197,13 @@ export function Home() {
   const invoices = useRecords('invoices').items ?? []
   const opportunities = useRecords('opportunities').items ?? []
   const [reminders, setReminders] = useState<Reminder[]>([])
+  const [recording, setRecording] = useState<Reminder | null>(null)
+  const results = useRecords('results').items ?? []
   const now = useNow()
   // Deadlines, unpaid invoices and follow-ups follow any record saved anywhere in the app.
   useEffect(() => {
     void attempt(() => api('business.reminders', { days: 7 })).then((x) => x && setReminders(x))
-  }, [payments.length, invoices.length, opportunities.length, projects])
+  }, [payments.length, invoices.length, opportunities.length, projects, results.length])
 
   const active = projects.filter((p) => !['delivered', 'archived'].includes(p.status))
   const attention = active
@@ -261,7 +265,7 @@ export function Home() {
           <div className="flex min-w-0 flex-col gap-9">
             <Group title="Needs you" count={needs}>
               {attention.map(({ p, note }) => <ProjectRow key={p.id} project={p} note={note} />)}
-              {reminders.map((r) => <ReminderRow key={`${r.kind}-${r.id}`} r={r} />)}
+              {reminders.map((r) => <ReminderRow key={`${r.kind}-${r.id}`} r={r} onResults={setRecording} />)}
               {!needs && (
                 <div className="flex items-center gap-4 px-5 py-5">
                   <span className="flex size-11 items-center justify-center rounded-full border border-ok/30 bg-ok/10 text-ok shadow-[0_0_24px_-6px_var(--ok)]"><CircleCheck size={20} strokeWidth={1.6} /></span>
@@ -330,6 +334,7 @@ export function Home() {
           </div>
         </div>
       </div>
+      {recording && <ResultsDialog projectId={recording.id} title={recording.title} open onClose={() => { setRecording(null); void attempt(() => api('business.reminders', { days: 7 })).then((x) => x && setReminders(x)) }} />}
     </div>
   )
 }

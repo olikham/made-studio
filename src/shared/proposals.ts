@@ -36,6 +36,8 @@ export const proposalInput = z.object({
   /** How the editor will get there, in a few plain sentences. */
   approach: text(3000),
   packages: z.array(packageSchema).min(1, 'Add at least one package').max(4),
+  /** Portfolio pieces whose case studies follow the proposal (W6), at most three. */
+  caseStudies: z.array(z.string().max(40)).max(3).default([]),
   /** Index of the package shown as recommended. */
   recommended: z.number().int().min(0).max(3).default(1),
   /** Percent paid up front before work starts. */

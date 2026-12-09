@@ -4,6 +4,7 @@
  */
 import { z } from 'zod'
 import { proposalInput, type Proposal } from './proposals'
+import { resultInput, resultLine, type Result } from './case-study'
 import { PLAYS, RED_FLAGS, SEGMENTS, SIGNALS, SIZES, WARMTH } from './outreach'
 
 const text = (max = 20_000) => z.string().trim().max(max).default('')
@@ -149,7 +150,12 @@ export const portfolioInput = z.object({
   jobCategories: list,
   kind: z.enum(['client', 'spec']).default('spec'),
   permission: z.enum(['not-needed', 'not-asked', 'requested', 'granted', 'refused']).default('not-needed'),
-  publication: z.enum(['draft', 'ready', 'published']).default('draft')
+  publication: z.enum(['draft', 'ready', 'published']).default('draft'),
+  // Case study (W6): the words are yours, or a ChatGPT draft you edit.
+  caseBrief: text(2000),
+  caseMade: text(3000),
+  quote: text(600),
+  quoteBy: text(160)
 })
 export type PortfolioInput = z.infer<typeof portfolioInput>
 export interface PortfolioPiece extends PortfolioInput { id: string; createdAt: string; updatedAt: string; thumbUrl: string | null; previewUrl: string | null }
@@ -286,12 +292,12 @@ ${examples.join('\n') || '- None yet.'}
 export const RECORDS = {
   clients: clientInput, opportunities: opportunityInput, prospects: prospectInput, portfolio: portfolioInput,
   invoices: invoiceInput, payments: paymentInput, expenses: expenseInput, time: timeInput, styles: styleInput,
-  proposals: proposalInput
+  proposals: proposalInput, results: resultInput
 } as const
 export type RecordKind = keyof typeof RECORDS
 export interface RecordTypes {
   clients: Client; opportunities: Opportunity; prospects: Prospect; portfolio: PortfolioPiece
-  invoices: Invoice; payments: Payment; expenses: Expense; time: TimeEntry; styles: Style; proposals: Proposal
+  invoices: Invoice; payments: Payment; expenses: Expense; time: TimeEntry; styles: Style; proposals: Proposal; results: Result
 }
 export type RecordInput<K extends RecordKind> = z.input<(typeof RECORDS)[K]>
 
@@ -657,7 +663,7 @@ export const prospectKey = (p: Pick<ProspectInput, 'company' | 'website' | 'emai
 
 // ---------------------------------------------------------------- reminders
 
-export interface Reminder { kind: 'deadline' | 'invoice' | 'opportunity' | 'prospect'; id: string; title: string; detail: string; date: string; overdue: boolean }
+export interface Reminder { kind: 'deadline' | 'invoice' | 'opportunity' | 'prospect' | 'results'; id: string; title: string; detail: string; date: string; overdue: boolean }
 export function reminders(input: {
   today: string; horizon: string
   projects: FinanceProject[]; states: InvoiceState[]; opportunities: Opportunity[]; prospects: Prospect[]; clients: Client[]
@@ -691,7 +697,7 @@ export function needsAdobe(o: Pick<Opportunity, 'skills' | 'title'>): boolean {
 export const BIN_DAYS = 30
 export const KIND_LABELS: Record<RecordKind, string> = {
   clients: 'Client', opportunities: 'Job listing', prospects: 'Prospect', portfolio: 'Portfolio piece', invoices: 'Invoice',
-  payments: 'Payment', expenses: 'Expense', time: 'Time entry', styles: 'Style', proposals: 'Proposal'
+  payments: 'Payment', expenses: 'Expense', time: 'Time entry', styles: 'Style', proposals: 'Proposal', results: 'Result'
 }
 export interface BinEntry { kind: RecordKind; id: string; label: string; deletedAt: string; purgeAt: string }
 
@@ -701,6 +707,7 @@ export function recordLabel(kind: RecordKind, data: Record<string, unknown>): st
   const money = typeof data.amount === 'number' ? ` · £${(data.amount as number).toFixed(2)}` : ''
   if (kind === 'invoices') return `Invoice ${pick('number') ?? ''}${money}`.trim()
   if (kind === 'payments') return `Payment${money}${pick('date') ? ` on ${pick('date')}` : ''}`
+  if (kind === 'results') return `Result · ${resultLine(data as never) || 'no numbers'}`.slice(0, 160)
   if (kind === 'time') return `${typeof data.minutes === 'number' ? `${data.minutes} min` : 'Time'}${pick('note') ? ` · ${pick('note')}` : ''}`
   return `${pick('name', 'title', 'company', 'description', 'note') ?? KIND_LABELS[kind]}${money}`.slice(0, 160)
 }

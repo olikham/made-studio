@@ -1,11 +1,13 @@
 /** Portfolio: publish-ready pieces, client permission, and what listings they cover. The website is never changed. */
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Briefcase, Copy, Film, ImageIcon, Plus, Trash2 } from 'lucide-react'
+import { BarChart3, Briefcase, Copy, FileDown, Film, ImageIcon, Plus, Trash2, Wand } from 'lucide-react'
 import { PERMISSION_LABELS, canPublish, type PortfolioPiece } from '@shared/business'
 import { api, attempt, cx, useApp } from '../lib'
 import { Button, Cover, Empty, Field, IconButton, Menu, Page, Segmented, Select, Spinner } from '../ui'
-import { ListField, NumberField, SaveState, Section, TextField, copy, useAutosave, useRecords } from './business-ui'
+import { ListField, NumberField, SaveState, Section, TextField, copy, useAutosave, useChatGPT, useRecords } from './business-ui'
+import { bestResult, resultLine, resultsFor } from '@shared/case-study'
+import { ResultsPanel } from './results'
 
 const PUBLICATION = { draft: 'Draft', ready: 'Ready to use', published: 'Published' } as const
 
@@ -17,6 +19,8 @@ function Thumb({ p }: { p: PortfolioPiece }) {
 }
 
 function Card({ p, selected, onClick }: { p: PortfolioPiece; selected: boolean; onClick: () => void }) {
+  const results = useRecords('results').items
+  const best = useMemo(() => bestResult(resultsFor(results ?? [], p)), [results, p])
   return (
     <button type="button" onClick={onClick} aria-current={selected || undefined} data-piece={p.title}
       className={cx('lit-hover glass group flex flex-col overflow-hidden rounded-[16px] text-left transition-colors duration-150', selected ? '!border-accent/70 shadow-[0_0_0_1px_var(--accent),0_20px_50px_-24px_var(--accent)]' : 'hover:!border-line-strong')}>
@@ -24,6 +28,7 @@ function Card({ p, selected, onClick }: { p: PortfolioPiece; selected: boolean; 
       <span className="flex flex-col gap-0.5 p-2.5">
         <span className="truncate font-medium">{p.title}</span>
         <span className="truncate text-2xs text-fg-3">{[p.style, p.industry, p.aspect].filter(Boolean).join(' · ') || 'No style set'}</span>
+        {best && <span className="flex items-center gap-1 truncate text-2xs text-fg-2" data-testid="best-result"><BarChart3 size={11} className="shrink-0 text-accent" />{resultLine(best)}</span>}
         <span className="mt-1 flex flex-wrap gap-1 text-2xs">
           <span className="rounded-sm bg-hover px-1.5 text-fg-2">{p.kind === 'client' ? 'Client work' : 'Spec work'}</span>
           <span className={cx('rounded-sm px-1.5', p.publication === 'draft' ? 'bg-hover text-fg-3' : 'bg-accent-soft text-accent')}>{PUBLICATION[p.publication]}</span>
@@ -37,6 +42,8 @@ function Card({ p, selected, onClick }: { p: PortfolioPiece; selected: boolean; 
 function Detail({ p, save, remove }: { p: PortfolioPiece; save: (id: string, data: PortfolioPiece) => Promise<unknown>; remove: () => void }) {
   const { draft, change, state, flush } = useAutosave(p, save)
   const { put } = useRecords('portfolio')
+  const chatgpt = useChatGPT()
+  const [busy, setBusy] = useState<'draft' | 'pdf' | null>(null)
   if (!draft) return null
   const bind = <K extends keyof PortfolioPiece>(k: K) => ({ value: String(draft[k] ?? ''), onChange: (v: string) => change({ [k]: v } as Partial<PortfolioPiece>) })
   const attach = async (field: 'thumbnail' | 'preview') => {
@@ -90,6 +97,31 @@ function Detail({ p, save, remove }: { p: PortfolioPiece; save: (id: string, dat
           <ListField label="Portfolio categories" value={draft.categories} onChange={(categories) => change({ categories })} />
           <ListField label="Job categories it fits" value={draft.jobCategories} onChange={(jobCategories) => change({ jobCategories })} hint="Styles or niches from listings, e.g. podcast, gaming." />
         </div>
+      </Section>
+      <Section title="Results">
+        <ResultsPanel projectId={draft.projectId} pieceId={draft.id} />
+      </Section>
+      <Section title="Case study" action={<div className="flex gap-2">
+        <Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!chatgpt || !!busy} title={chatgpt ? undefined : 'Sign in to ChatGPT on the Editors page to draft'} onClick={async () => {
+          await flush(); setBusy('draft')
+          const result = await attempt(() => api('ai.caseStudy', { id: p.id }), 'The draft did not finish')
+          setBusy(null)
+          if (result) { put(result.record); toast.success(`${result.editor} drafted the case study`, { description: 'Numbers and the quote are only ever what you recorded. Read it before using it.' }) }
+        }}>{draft.caseBrief || draft.caseMade ? 'Redraft with ChatGPT' : 'Draft with ChatGPT'}</Button>
+        <Button size="sm" icon={FileDown} busy={busy === 'pdf'} disabled={!publishable || !!busy} title={publishable ? undefined : 'Client work needs the client’s permission first'} onClick={async () => {
+          await flush(); setBusy('pdf')
+          const path = await attempt(() => api('portfolio.caseStudyPdf', { id: p.id }), 'Could not save the PDF')
+          setBusy(null)
+          if (path) toast.success('Case study saved', { description: path })
+        }}>Save PDF</Button>
+      </div>}>
+        <div className="grid grid-cols-2 gap-3">
+          <TextField className="col-span-2" label="The brief" multiline rows={3} placeholder="Who it was for and what the video had to do" {...bind('caseBrief')} />
+          <TextField className="col-span-2" label="What I made" multiline rows={4} placeholder="Leave empty to use the description" {...bind('caseMade')} />
+          <TextField className="col-span-2" label="Client quote" multiline rows={2} placeholder="Only words the client actually said or wrote" {...bind('quote')} />
+          <TextField label="Quote by" placeholder="Name, role" {...bind('quoteBy')} />
+        </div>
+        {!publishable && <p className="mt-2 text-2xs text-warn">Client work: record the client’s permission above before a case study can be saved or attached to a proposal.</p>}
       </Section>
     </div>
   )

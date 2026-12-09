@@ -1,14 +1,15 @@
 /** Phase 3 records in SQLite, plus the finance, analysis and reminder views built from them. */
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import {
-  RECORDS, analyse, purgeAt, recordLabel, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders, styleFile,
+  RECORDS, analyse, canPublish, purgeAt, recordLabel, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders, styleFile,
   type Analysis, type BinEntry, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
 } from '@shared/business'
 import { clientFromProspect, prospectFromLead, type LeadSuggestion } from '@shared/outreach'
 import { balanceToInvoice, nextInvoiceNumber } from '@shared/invoice'
 import { split } from '@shared/proposals'
+import { bestResult, resultsFor, resultsWaiting, type CaseStudyInput, type Delivery } from '@shared/case-study'
 import type { Project } from '@shared/types'
 import type { Database } from './db'
 import { dataDir, dirs } from './env'
@@ -298,13 +299,43 @@ export class Business {
     })
   }
 
+  /** Delivered videos (set from the render queue), for the results reminder (W6). */
+  deliveries: () => Delivery[] = () => []
+
   reminders(days = 7): Reminder[] {
     const now = today()
-    return reminders({
+    const base = reminders({
       today: now, horizon: addDays(now, days), projects: this.projects.list(),
       states: invoiceStates(this.list('invoices'), this.list('payments'), now),
       opportunities: this.list('opportunities'), prospects: this.list('prospects'), clients: this.list('clients')
     })
+    // A nudge, never red and never automatic: numbers a week after delivery make the next proposal.
+    const waiting = resultsWaiting(this.deliveries(), this.list('results'), now).map((d): Reminder => ({
+      kind: 'results', id: d.projectId, title: d.name, detail: `${d.client || 'No client'} · add views and results`, date: d.due, overdue: false
+    }))
+    return [...base, ...waiting].sort((a, b) => (a.date || '9').localeCompare(b.date || '9'))
+  }
+
+  // ------------------------------------------------------------ case studies (W6)
+
+  /** What a case study page shows for a piece. Client work needs the client's permission first. */
+  caseStudy(pieceId: string): CaseStudyInput {
+    const p = this.get('portfolio', pieceId)
+    if (!canPublish(p)) throw new Error('This is client work without the client’s permission yet. Record their permission on the piece before making a case study.')
+    let project: Project | null = null
+    if (p.projectId) try { project = this.projects.get(p.projectId) } catch { /* the project was removed */ }
+    let cover: string | null = null
+    const ext = extname(p.thumbnail).toLowerCase()
+    if (p.thumbnail && existsSync(p.thumbnail) && ['.png', '.jpg', '.jpeg'].includes(ext) && statSync(p.thumbnail).size < 8_000_000) {
+      cover = `data:image/${ext === '.png' ? 'png' : 'jpeg'};base64,${readFileSync(p.thumbnail).toString('base64')}`
+    }
+    return {
+      title: p.title,
+      client: p.kind === 'client' ? project?.client || '' : 'Spec piece',
+      facts: [p.style, p.industry, p.duration ? `${Math.round(p.duration)}s` : '', p.aspect].filter(Boolean).join(' · '),
+      brief: p.caseBrief, made: p.caseMade || p.description, quote: p.quote, quoteBy: p.quoteBy, link: p.link,
+      result: bestResult(resultsFor(this.list('results'), p)), cover
+    }
   }
 
   // ------------------------------------------------------------ outreach CSV

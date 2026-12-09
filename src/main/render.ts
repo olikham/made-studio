@@ -407,7 +407,7 @@ export class RenderQueue {
       closedIssues: closed.map((i) => i.id)
     }, null, 2))
     if (extras.zip) await zipFolder(folder, `${folder}-${slugify(project.name)}.zip`)
-    this.save({ ...job, delivered: folder })
+    this.save({ ...job, delivered: folder, deliveredAt: deliveredAt.toISOString() })
     return folder
   }
 
