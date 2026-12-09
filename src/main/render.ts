@@ -361,6 +361,8 @@ export class RenderQueue {
     zip?: boolean
     captions?: (folder: string) => Promise<unknown | null>
     closedIssues?: () => { id: string; text: string }[]
+    /** Platform versions' finished renders (W2), each copied into a subfolder named for its size. */
+    versions?: { jobId: string; size: string }[]
   } = {}): Promise<string> {
     const job = this.get(id)
     if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render can be delivered.')
@@ -396,18 +398,31 @@ export class RenderQueue {
     const fixed = before ? closed.filter((i) => !before.has(i.id)).map((i) => i.text) : []
     const info = await probe(join(folder, name)).catch(() => null)
     const deliveredAt = new Date()
-    writeFileAtomic(join(folder, 'README.txt'), deliveryNote({
+    const versions: { size: string; file: string; jobId: string }[] = []
+    for (const v of extras.versions ?? []) {
+      const vjob = this.get(v.jobId)
+      if (vjob.status !== 'completed' || !existsSync(vjob.output) || vjob.qa.some((q) => q.status === 'fail')) continue
+      mkdirSync(join(folder, v.size), { recursive: true })
+      const file = `${slugify(project.name)}-v${version}-${v.size}.${vjob.settings.format}`
+      await copyFile(vjob.output, join(folder, v.size, file))
+      versions.push({ size: v.size, file: `${v.size}/${file}`, jobId: vjob.id })
+    }
+    const note = deliveryNote({
       project: project.name, client: project.client, version, file: name, job,
       width: info?.width ?? project.width, height: info?.height ?? project.height, duration: info?.duration ?? project.duration,
       captions, cover, sourceIncluded: includeSource, fixed, deliveredAt
-    }))
+    })
+    writeFileAtomic(join(folder, 'README.txt'), versions.length
+      ? `${note.trimEnd()}\n\nOther sizes, same edit reflowed for each platform:\n${versions.map((v) => `  ${v.file}`).join('\n')}\n`
+      : note)
     writeFileAtomic(join(folder, 'delivery.json'), JSON.stringify({
       project: project.name, client: project.client, version, file: name, deliveredAt: deliveredAt.toISOString(),
       settings: job.settings, checks: job.qa, sourceIncluded: includeSource, captions, cover,
-      closedIssues: closed.map((i) => i.id)
+      closedIssues: closed.map((i) => i.id), versions: versions.map(({ size, file }) => ({ size, file }))
     }, null, 2))
     if (extras.zip) await zipFolder(folder, `${folder}-${slugify(project.name)}.zip`)
     this.save({ ...job, delivered: folder, deliveredAt: deliveredAt.toISOString() })
+    for (const v of versions) this.save({ ...this.get(v.jobId), delivered: join(folder, v.size), deliveredAt: deliveredAt.toISOString() })
     return folder
   }
 

@@ -2,7 +2,8 @@
  * Upgrade set W against the built app. Grows with each item: the bin (W5) first.
  * Uses its own copy of .e2e/smoke; never the real data folders. Nothing is sent anywhere.
  */
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -348,6 +349,92 @@ try {
     await page.getByTestId('opportunity-detail').locator('[data-testid="landing"][data-fits="true"]').waitFor({ timeout: 10000 })
     await s.shot('w7-02-won-listing')
     await s.call('settings.set', { weeklyHours: 30, defaultJobHours: 8 })
+  })
+
+  // ------------------------------------------------------------------ W2 platform versions
+  const fake = fileURLToPath(new URL('./fake-codex-editor.js', import.meta.url))
+  let version
+  await check('W2: Versions makes a linked square copy and sends the reflow brief to the editor', async () => {
+    const settings = await s.call('settings.get')
+    await s.call('settings.set', { codexPath: fake, defaultEditor: '', consent: { ...settings.consent, codex: true }, automation: { ...settings.automation, checkAfterEdit: true, reviewRound: false } })
+    let editor
+    for (let i = 0; i < 20 && !editor?.signedIn; i++) {
+      editor = (await s.call('editors.list')).find((e) => e.provider === 'codex')
+      if (!editor?.signedIn) await page.waitForTimeout(1500)
+    }
+    assert(editor?.signedIn, 'fake Codex editor not signed in')
+    await s.call('settings.set', { defaultEditor: editor.id })
+    await page.reload()
+    const title = (await s.call('projects.list')).find((p) => p.id === project.id).name
+    await nav('Projects')
+    await page.getByText(title, { exact: true }).first().click()
+    await page.getByTestId('versions').click()
+    await page.getByRole('menuitem', { name: 'Make a version at Square 1:1…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Make a Square 1:1 version' })
+    await dialog.waitFor()
+    assert(/1080×1080/.test(await dialog.textContent()), 'size not shown')
+    await s.shot('w2-01-version-dialog')
+    await dialog.getByRole('button', { name: 'Make the version' }).click()
+    await dialog.waitFor({ state: 'detached', timeout: 30000 })
+    for (let i = 0; i < 40 && !version; i++) { version = (await s.call('projects.list')).find((p) => p.versionOf === project.id); if (!version) await page.waitForTimeout(250) }
+    assert(version && version.width === 1080 && version.height === 1080 && / – 1x1$/.test(version.name), `version: ${JSON.stringify(version)?.slice(0, 200)}`)
+    assert(/data-height="1080"/.test(readFileSync(join(version.dir, 'index.html'), 'utf8')), 'canvas not resized')
+    await page.getByRole('heading', { name: version.name }).waitFor({ timeout: 15000 })
+    let session
+    for (let i = 0; i < 600; i++) {
+      session = (await s.call('agent.history', { projectId: version.id })).at(-1)
+      if (session && session.status !== 'running') break
+      await page.waitForTimeout(250)
+    }
+    assert(session?.status === 'completed', `editor run: ${session?.status ?? 'never started'}`)
+    assert(/safe zone/.test(session.prompt) && /Never crop through a face/.test(session.prompt), 'the brief did not reach the editor')
+    assert(session.events.some((e) => e.t === 'validation'), 'no check after the edit')
+    const menu = page.getByTestId('versions')
+    assert(/Versions · 2/.test(await menu.textContent()), 'versions count not shown')
+    await s.shot('w2-02-version-edited')
+  })
+
+  await check('W2: rendering the original also renders the version, and delivery puts each size in its own folder', async () => {
+    const original = (await s.call('projects.list')).find((p) => p.id === project.id)
+    await page.getByTestId('versions').click()
+    await page.getByRole('menuitem', { name: /^Original/ }).click()
+    await page.getByRole('heading', { name: original.name }).waitFor({ timeout: 15000 })
+    const before = new Set((await s.call('render.list')).map((j) => j.id))
+    await page.getByRole('button', { name: 'Render', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Render' })
+    await dialog.waitFor()
+    await dialog.getByLabel('Quality').click()
+    await page.getByRole('option', { name: 'Draft (fast)' }).click()
+    assert(await dialog.getByRole('switch', { name: /Also render the version/ }).isChecked(), 'versions switch off')
+    await dialog.getByRole('button', { name: 'Add to queue' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    let jobs = []
+    for (let i = 0; i < 900; i++) {
+      jobs = (await s.call('render.list')).filter((j) => !before.has(j.id))
+      if (jobs.length === 2 && jobs.every((j) => ['completed', 'failed', 'cancelled'].includes(j.status))) break
+      await page.waitForTimeout(1000)
+    }
+    assert(jobs.length === 2, `${jobs.length} renders queued`)
+    for (const j of jobs) assert(j.status === 'completed' && !j.qa.some((q) => q.status === 'fail'), `${j.projectName}: ${j.status} ${j.error ?? ''} ${j.qa.filter((q) => q.status === 'fail').map((q) => q.label).join(',')}`)
+    const main = jobs.find((j) => j.projectId === project.id)
+    await page.reload()
+    await nav('Render queue')
+    const row = page.locator(`[data-job="${main.id}"]`)
+    await row.waitFor({ timeout: 15000 })
+    await row.getByRole('button', { name: 'Deliver' }).click()
+    const deliver = page.getByRole('dialog', { name: 'Deliver this render' })
+    await deliver.waitFor()
+    assert(/Include the version, one folder per size/.test(await deliver.getByTestId('deliver-versions').textContent()), 'versions switch missing in delivery')
+    await s.shot('w2-03-deliver')
+    await page.keyboard.press('Escape')
+    const folder = await s.call('render.deliver', { id: main.id, includeSource: false, zip: false, versions: true })
+    const files = readdirSync(join(folder, '1x1'))
+    assert(files.length === 1 && files[0].endsWith('-1x1.mp4'), `1x1 folder: ${files}`)
+    const info = JSON.parse(readFileSync(join(folder, 'delivery.json'), 'utf8'))
+    assert(info.versions?.[0]?.size === '1x1', 'delivery.json has no versions')
+    assert(/Other sizes/.test(readFileSync(join(folder, 'README.txt'), 'utf8')), 'README does not list the sizes')
+    const vjob = (await s.call('render.list')).find((j) => j.projectId === version.id && j.status === 'completed')
+    assert(vjob.delivered, 'the version render is not marked delivered')
   })
 
   const bad = s.errors.filter((e) => !/favicon|ResizeObserver/.test(e))

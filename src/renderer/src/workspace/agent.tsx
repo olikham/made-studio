@@ -10,7 +10,7 @@ import { ago, api, attempt, cx, duration, roughAssembly, timecode, useApp } from
 import { NEAR_LIMIT, peakUse, roomiestEditor, usageSummary } from '@shared/limits'
 import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea, Tip } from '../ui'
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
-import { compose, seek, useWork } from './store'
+import { VERSION_BRIEF, compose, seek, useWork } from './store'
 import { References } from './references'
 import { isCompositionEdit, projectFileUrl, reviewLabel, reviewPrompt } from '@shared/review'
 import { droppedPaths, importAndAttach } from '../pages/actions'
@@ -346,6 +346,16 @@ export function AgentPanel({ project }: { project: Project }) {
     await useWork.getState().loadHistory()
   }
   const send = () => { if (draft.trim() && !busy && !sending) void submit(request(draft.trim()), true) }
+  // A version just made (W2): its reflow brief fills the composer, and goes to the editor when asked to.
+  const editorsLoaded = editors.length > 0
+  useEffect(() => {
+    const raw = sessionStorage.getItem(VERSION_BRIEF(project.id))
+    if (!raw || (!editorsLoaded && agent !== 'manual')) return
+    sessionStorage.removeItem(VERSION_BRIEF(project.id))
+    const brief = JSON.parse(raw) as { text: string; send: boolean }
+    compose(brief.text, { role: 'editor', range: null })
+    if (brief.send && agent !== 'manual') void submit(request(brief.text, { role: 'editor', time: null, range: null, attachments: [], resume: false }), true)
+  }, [project.id, editorsLoaded, agent])
   const resend = (s: AgentSession, text?: string) => {
     const user = s.events.find((e) => e.t === 'user') as Extract<AgentEvent, { t: 'user' }> | undefined
     const same = editors.find((e) => e.id === s.editorId)

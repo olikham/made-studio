@@ -191,6 +191,9 @@ window.addEventListener('studio:draft', (e) => {
 })
 
 /** Puts an instruction in the composer (and optionally a role and a range) and moves focus there. */
+/** The brief waiting for a new version's editor, picked up by the editor panel when the version opens (W2). */
+export const VERSION_BRIEF = (projectId: string) => `version-brief:${projectId}`
+
 export function compose(text: string, o: { role?: RoleId; range?: [number, number] | null } = {}) {
   useWork.setState({ draft: text, ...(o.range !== undefined ? { range: o.range } : {}) })
   if (o.role) { localStorage.setItem('role', o.role); window.dispatchEvent(new CustomEvent('studio:role', { detail: o.role })) }

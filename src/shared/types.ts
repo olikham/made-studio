@@ -47,6 +47,8 @@ export interface ProjectInput {
   clientId: string
   /** The saved editing style the editors follow; '' for none. */
   styleId: string
+  /** The original this is a platform version of (W2); '' for an original. */
+  versionOf?: string
 }
 
 export interface Project extends ProjectInput {
@@ -524,6 +526,7 @@ export interface Api {
   'projects.import': [{ dir: string }, Project]
   'projects.update': [{ id: string; patch: Partial<ProjectInput> & { status?: ProjectStatus } }, Project]
   'projects.duplicate': [{ id: string }, Project]
+  'projects.version': [{ id: string; aspect: import('./versions').VersionAspect }, { project: Project; instruction: string }]
   'projects.remove': [{ id: string; deleteFiles: boolean }, void]
   'assets.list': [{ projectId: string | null }, Asset[]]
   'assets.import': [{ projectId: string; paths: string[] }, { added: number; skipped: string[] }]
@@ -581,7 +584,7 @@ export interface Api {
   'covers.candidates': [{ id: string }, { time: number; url: string }[]]
   'covers.choose': [{ id: string; time: number }, RenderJob]
   'review.make': [{ id: string; zip?: boolean }, { folder: string; page: string; zip: string | null }]
-  'render.deliver': [{ id: string; includeSource: boolean; zip?: boolean }, string]
+  'render.deliver': [{ id: string; includeSource: boolean; zip?: boolean; versions?: boolean }, string]
   'editors.list': [void, Editor[]]
   'editors.create': [EditorInput, Editor]
   'editors.update': [{ id: string; name?: string; model?: string; effort?: string; role?: RoleId }, Editor]

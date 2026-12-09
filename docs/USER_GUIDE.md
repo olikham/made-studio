@@ -173,6 +173,18 @@ press "I sent it" to log it and set a follow-up.
 Add pieces by hand or from a project's latest render. Client work needs the client's permission
 before it can be marked published or used in replies.
 
+## Platform versions
+**Versions** in the editor's header makes a linked copy of the project at another shape: vertical
+9:16, square 1:1, landscape 16:9 or portrait 4:5. Made Studio keeps the short side (1080 for a 1080p
+video), sets the new canvas, and writes a fixed brief for the editor: reflow every scene for the new
+frame, keep the timing and brand, keep text in the platform's safe zone, never crop through a face.
+With **Send the reflow brief to the editor straight away** on, it goes to your default editor and
+gets the usual check; otherwise it waits in the editor panel.
+
+The same menu lists the original and its versions. **Render** on the original can also render the
+versions (same quality and format, each at its own size), and **Deliver** can include each version's
+latest good render in the same delivery folder, one subfolder per size (for example `1x1/`).
+
 ## Results and case studies
 A week after a delivery, Home lists it under **Results** until you record how it did (it stops asking
 after 45 days). Type the numbers from the platform's own analytics: views, how much was watched,

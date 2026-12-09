@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { FORMATS, PROJECT_STATUSES, type FormatId, type Project, type ProjectInput, type ProjectStatus } from '@shared/types'
+import { VERSION_INFO, aspectOf, resizeComposition, versionInstruction, versionName, versionSize, type VersionAspect } from '@shared/versions'
 import type { Database } from './db'
 import type { Checkpoints } from './checkpoints'
 import { gsapFile, hyperframesSkills } from './env'
@@ -24,11 +25,18 @@ export const projectInput = z.object({
   deadline: z.string().max(10),
   price: z.number().min(0).max(10_000_000),
   clientId: z.string().max(40).default(''),
-  styleId: z.string().max(40).default('')
+  styleId: z.string().max(40).default(''),
+  versionOf: z.string().max(40).default('')
 })
 
 interface Row { id: string; dir: string; status: ProjectStatus; data: string; createdAt: string; updatedAt: string }
-const toProject = (r: Row): Project => ({ ...({ clientId: '', styleId: '' } as Pick<ProjectInput, 'clientId' | 'styleId'>), ...(JSON.parse(r.data) as ProjectInput), id: r.id, dir: r.dir, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt })
+const toProject = (r: Row): Project => ({ ...({ clientId: '', styleId: '', versionOf: '' } as Pick<ProjectInput, 'clientId' | 'styleId' | 'versionOf'>), ...(JSON.parse(r.data) as ProjectInput), id: r.id, dir: r.dir, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt })
+
+/** HTML files under a folder (scene compositions). */
+function htmlFiles(dir: string): string[] {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? htmlFiles(join(dir, e.name)) : e.name.endsWith('.html') ? [join(dir, e.name)] : [])
+}
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
@@ -185,21 +193,51 @@ export class Projects {
 
   async duplicate(id: string): Promise<Project> {
     const source = this.require(id)
-    const name = `${source.name} copy`.slice(0, 120)
+    // A copy is its own project: it is not a version of anything.
+    return this.copy(source, { name: `${source.name} copy`.slice(0, 120), versionOf: '' }, `Duplicated from ${source.name}`)
+  }
+
+  /**
+   * A platform version (W2): a linked copy at the new frame. Made Studio sets the canvas; the editor
+   * reflows the scenes from the brief the caller sends. A version of a version links to the original.
+   */
+  async makeVersion(id: string, aspect: VersionAspect): Promise<{ project: Project; instruction: string }> {
+    const source = this.require(id)
+    let original = source
+    if (source.versionOf) try { original = this.require(source.versionOf) } catch { /* the original was removed: version this one */ }
+    if (aspectOf(original.width, original.height) === aspect) throw new Error(`${original.name} is already ${VERSION_INFO[aspect].label}.`)
+    const existing = this.list().find((p) => p.versionOf === original.id && aspectOf(p.width, p.height) === aspect)
+    if (existing) throw new Error(`There is already a ${VERSION_INFO[aspect].label} version: ${existing.name}.`)
+    const to = versionSize(aspect, original)
+    const from = { width: original.width, height: original.height }
+    const info = VERSION_INFO[aspect]
+    const project = await this.copy(original, {
+      name: versionName(original.name, aspect), versionOf: original.id, ...to,
+      platform: info.platform === 'custom' || FORMATS[info.platform].width === to.width ? info.platform : 'custom'
+    }, `${info.label} version of ${original.name}`, (dir) => {
+      const files = [join(dir, 'index.html'), ...htmlFiles(join(dir, 'compositions'))]
+      for (const file of files) if (existsSync(file)) writeFileAtomic(file, resizeComposition(readFileSync(file, 'utf8'), from, to))
+    })
+    return { project, instruction: versionInstruction({ name: original.name, aspect, from, to }) }
+  }
+
+  private async copy(source: Project, patch: Partial<ProjectInput>, label: string, prepare?: (dir: string) => void): Promise<Project> {
+    const name = patch.name ?? source.name
     const dir = this.freeDir(this.settings.get().projectsRoot, name)
     const skip = new Set(['renders', '.hyperframes', '.studio', 'node_modules', '.git'])
     await cp(source.dir, dir, { recursive: true, filter: (from) => !skip.has(relative(source.dir, from).split(sep)[0]) })
     mkdirSync(join(dir, 'renders'), { recursive: true })
     const { id: _i, dir: _d, status: _s, createdAt: _c, updatedAt: _u, ...data } = source
-    const copy = this.insert(dir, { ...data, name }, 'planning')
-    for (const row of this.db.all<Record<string, string | number | null>>('SELECT * FROM assets WHERE projectId = ?', id)) {
+    prepare?.(dir)
+    const copy = this.insert(dir, { ...data, ...patch, name }, 'planning')
+    for (const row of this.db.all<Record<string, string | number | null>>('SELECT * FROM assets WHERE projectId = ?', source.id)) {
       this.db.run(
         'INSERT INTO assets(id,projectId,name,kind,relPath,sourcePath,size,width,height,duration,fingerprint,favourite,licence,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         randomUUID(), copy.id, row.name, row.kind, row.relPath, row.sourcePath, row.size, row.width, row.height, row.duration, row.fingerprint, row.favourite, row.licence, row.createdAt
       )
     }
     this.writeManifest(copy)
-    await this.checkpoints.save(copy.id, dir, `Duplicated from ${source.name}`)
+    await this.checkpoints.save(copy.id, dir, label)
     return copy
   }
 

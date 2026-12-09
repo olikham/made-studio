@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
-import { ArrowLeft, Redo2, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Copy, Redo2, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { CAPTION_LOOKS, captionBrand, onAccent, type CaptionLook } from '@shared/caption-track'
+import { VERSION_ASPECTS, VERSION_INFO, aspectOf, versionSize, type VersionAspect } from '@shared/versions'
 import { api, attempt, cx, shortcutFor, timecode, useApp, useShortcuts } from '../lib'
 import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch } from '../ui'
 import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
@@ -13,7 +14,7 @@ import { AgentPanel } from './agent'
 import { LeftPanel } from './left'
 import { Preview } from './preview'
 import { Dock, zoomToSelection } from './timeline'
-import { addMarker, mark, player, seek, setRate, step, stepHistory, toggle, useWork } from './store'
+import { VERSION_BRIEF, addMarker, mark, player, seek, setRate, step, stepHistory, toggle, useWork } from './store'
 
 function Validation({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { validation, checking } = useWork()
@@ -98,10 +99,60 @@ function CaptionsDialog({ project, open, onClose }: { project: Project; open: bo
   )
 }
 
+/** Platform versions (W2): a linked copy at the new frame, and the reflow brief for the editor. */
+function VersionDialog({ project, aspect, onClose }: { project: Project; aspect: VersionAspect | null; onClose: () => void }) {
+  const [send, setSend] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const editors = useApp((s) => s.editors) ?? []
+  const ready = editors.some((e) => e.signedIn)
+  if (!aspect) return null
+  const info = VERSION_INFO[aspect]
+  const size = versionSize(aspect, project)
+  return (
+    <Dialog open onClose={() => !busy && onClose()} title={`Make a ${info.label} version`}
+      description={`A linked copy at ${size.width}×${size.height} for ${info.for}. Made Studio sets the canvas; your editor reflows every scene into the new frame, keeping the timing and brand, with text in the safe zone and no cropped faces.`}
+      footer={<>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button variant="primary" icon={Copy} busy={busy} onClick={async () => {
+          setBusy(true)
+          const made = await attempt(() => api('projects.version', { id: project.id, aspect }), 'Could not make the version')
+          setBusy(false)
+          if (!made) return
+          sessionStorage.setItem(VERSION_BRIEF(made.project.id), JSON.stringify({ text: made.instruction, send: send && ready }))
+          onClose()
+          await useApp.getState().loadProjects()
+          useApp.getState().go('workspace', made.project.id)
+          toast.success(`${made.project.name} made`, { description: send && ready ? 'The reflow brief went to your editor. Check and review it as usual.' : 'The reflow brief is in the editor panel, ready to send.' })
+        }}>Make the version</Button>
+      </>}>
+      <Switch checked={send && ready} onChange={(v) => ready && setSend(v)} label="Send the reflow brief to the editor straight away"
+        hint={ready ? 'Uses your default editor, then the usual check and review round.' : 'No editor is signed in: the brief waits in the editor panel.'} />
+    </Dialog>
+  )
+}
+
+function VersionsMenu({ project, onMake }: { project: Project; onMake: (a: VersionAspect) => void }) {
+  const projects = useApp((s) => s.projects)
+  const rootId = project.versionOf || project.id
+  const root = projects.find((p) => p.id === rootId) ?? project
+  const family = [root, ...projects.filter((p) => p.versionOf === rootId)]
+  const shapes = new Set(family.map((p) => aspectOf(p.width, p.height)))
+  return (
+    <Menu align="end" trigger={<Button variant="ghost" icon={Copy} data-testid="versions">{family.length > 1 ? `Versions · ${family.length}` : 'Versions'}</Button>} items={[
+      ...family.map((p) => ({ label: `${p.id === root.id ? 'Original' : 'Version'} · ${p.width}×${p.height}${p.id === project.id ? ' (open)' : ''}`, icon: Film, disabled: p.id === project.id, onSelect: () => useApp.getState().go('workspace', p.id) })),
+      'separator' as const,
+      ...VERSION_ASPECTS.map((a) => ({ label: `Make a version at ${VERSION_INFO[a].label}…`, icon: Copy, disabled: shapes.has(a), onSelect: () => onMake(a) }))
+    ]} />
+  )
+}
+
 function RenderDialog({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
   const settings = useApp((s) => s.settings!)
   const [form, setForm] = useState<RenderSettings | null>(null)
   const [busy, setBusy] = useState(false)
+  const all = useApp((s) => s.projects)
+  const versions = all.filter((p) => p.versionOf === project.id)
+  const [also, setAlso] = useState(true)
   const fits = (id: FormatId) => { const f = FORMATS[id]; return id === 'custom' || (f.width === project.width && f.height === project.height) || (f.width === project.width * 2 && f.height === project.height * 2) }
   useEffect(() => {
     if (open) setForm({ preset: fits(project.platform) ? project.platform : 'custom', format: 'mp4', quality: settings.renderQuality, fps: project.fps, resolution: 'native', gpu: settings.renderGpu })
@@ -114,8 +165,11 @@ function RenderDialog({ project, open, onClose }: { project: Project; open: bool
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" icon={Film} busy={busy} onClick={async () => {
         setBusy(true)
         const job = await attempt(() => api('render.enqueue', { projectId: project.id, settings: form }), 'Could not queue the render')
+        // Each version renders at its own composition size with the same quality and format.
+        let extra = 0
+        if (job && also) for (const v of versions) if (await attempt(() => api('render.enqueue', { projectId: v.id, settings: { ...form, preset: 'custom', fps: v.fps } }), `Could not queue ${v.name}`)) extra++
         setBusy(false)
-        if (job) { onClose(); toast.success('Added to the render queue', { action: { label: 'View queue', onClick: () => useApp.getState().go('renders') } }) }
+        if (job) { onClose(); toast.success(extra ? `Added to the render queue with ${extra} ${extra === 1 ? 'version' : 'versions'}` : 'Added to the render queue', { action: { label: 'View queue', onClick: () => useApp.getState().go('renders') } }) }
       }}>Add to queue</Button></>}>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Preset" className="col-span-2" hint="Presets of another shape are unavailable. Ask the agent to make a version at that size.">
@@ -125,6 +179,7 @@ function RenderDialog({ project, open, onClose }: { project: Project; open: bool
         <Field label="Format"><Select label="Format" value={form.format} onChange={(format) => set({ format })} options={[{ value: 'mp4', label: 'MP4 (H.264)' }, { value: 'webm', label: 'WebM' }, { value: 'mov', label: 'MOV (ProRes)' }]} /></Field>
         <Field label="Frame rate"><Select label="Frame rate" value={String(form.fps)} onChange={(v) => set({ fps: Number(v) })} options={[...new Set([project.fps, 24, 25, 30, 50, 60])].sort((a, b) => a - b).map((f) => ({ value: String(f), label: `${f} fps` }))} /></Field>
         <div className="flex items-end pb-1"><Switch checked={form.gpu && form.format === 'mp4'} onChange={(gpu) => set({ gpu })} label="GPU encode (NVENC)" hint="Encoding step only" /></div>
+        {versions.length > 0 && <div className="col-span-2"><Switch checked={also} onChange={setAlso} label={`Also render the ${versions.length === 1 ? 'version' : `${versions.length} versions`}`} hint={versions.map((v) => `${v.width}×${v.height}`).join(' · ')} /></div>}
         <div className="col-span-2"><Switch checked={(form.loudness ?? (form.quality === 'delivery' ? 'platform' : 'off')) === 'platform'} onChange={(on) => set({ loudness: on ? 'platform' : 'off' })} label="Finish loudness to −14 LUFS" hint="Measures the finished mix and sets one even gain, peaks under −1 dBTP. The picture is not re-encoded." /></div>
       </div>
     </Dialog>
@@ -138,6 +193,7 @@ export function Workspace({ projectId }: { projectId: string }) {
   const active = useApp((s) => s.renders.find((r) => r.projectId === projectId && (r.status === 'rendering' || r.status === 'queued')))
   const [validate, setValidate] = useState(false)
   const [render, setRender] = useState(false)
+  const [versioning, setVersioning] = useState<VersionAspect | null>(null)
   const [burning, setBurning] = useState(false)
   useEffect(() => { const on = () => setBurning(true); window.addEventListener('studio:captions', on); return () => window.removeEventListener('studio:captions', on) }, [])
   const [saving, setSaving] = useState<'template' | 'component' | null>(null)
@@ -208,6 +264,7 @@ export function Workspace({ projectId }: { projectId: string }) {
           onClick={() => { setValidate(true); if (!validation) void useWork.getState().check() }}>
           {validation ? (validation.ok ? 'Check passed' : `Check · ${validation.errorCount || 'some'} ${validation.errorCount === 1 ? 'problem' : 'problems'}`) : 'Check'}
         </Button>
+        <VersionsMenu project={project} onMake={setVersioning} />
         <Button variant="primary" icon={Film} onClick={() => setRender(true)} title="Ctrl+R">Render</Button>
         <Menu trigger={<button type="button" aria-label="Project actions" className="inline-flex size-7 items-center justify-center rounded-full text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>}
           items={[
@@ -256,6 +313,7 @@ export function Workspace({ projectId }: { projectId: string }) {
       </PanelGroup>
       <Validation open={validate} onClose={() => setValidate(false)} />
       <RenderDialog project={project} open={render} onClose={() => setRender(false)} />
+      <VersionDialog project={project} aspect={versioning} onClose={() => setVersioning(null)} />
       <CaptionsDialog project={project} open={burning} onClose={() => setBurning(false)} />
       <SaveTemplateDialog open={saving === 'template'} project={project} onClose={() => setSaving(null)} />
       <SaveComponentDialog open={saving === 'component'} project={project} onClose={() => setSaving(null)} />

@@ -13,6 +13,7 @@ import { readParams, writeParams } from './parameters'
 import { Business } from './business'
 import { Asker, applicationPrompt, caseStudyPrompt, readCaseStudy, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
 import { proposalFileName, proposalHtml } from '@shared/proposals'
+import { VERSION_ASPECTS, VERSION_INFO, aspectOf } from '@shared/versions'
 import { bookedHours, landing, typicalHours, weekLoads, type JobSample } from '@shared/capacity'
 import { CASE_STUDY_STYLE, caseStudyFileName, caseStudyHtml, caseStudyPage, resultsFor } from '@shared/case-study'
 import { RECORDS, canPublish, gbp, type RecordKind } from '@shared/business'
@@ -158,6 +159,13 @@ export function createHandlers(
     const ids = new Set([...agentMs.map((a) => a.projectId), ...renderMs.keys()])
     return [...ids].map((projectId) => ({ projectId, agentMs: agentMs.find((a) => a.projectId === projectId)?.ms ?? 0, renderMs: renderMs.get(projectId) ?? 0 }))
   }
+  /** Each platform version's newest finished render with no failed check (W2). */
+  const readyVersions = (projectId: string) => projects.list().filter((p) => p.versionOf === projectId).flatMap((p) => {
+    const job = renders.all().filter((j) => j.projectId === p.id && j.status === 'completed' && !j.qa.some((q) => q.status === 'fail'))
+      .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
+    const aspect = aspectOf(p.width, p.height)
+    return job ? [{ jobId: job.id, size: aspect ? VERSION_INFO[aspect].slug : `${p.width}x${p.height}` }] : []
+  })
   /** Measured finished jobs and the work still booked, for the capacity view (W7). */
   const capacity = () => {
     const minutes = new Map<string, number>()
@@ -244,6 +252,7 @@ export function createHandlers(
     'projects.import': ({ dir }) => projects.import(dir),
     'projects.update': ({ id: pid, patch }) => projects.update(id.parse(pid), patch),
     'projects.duplicate': ({ id: pid }) => projects.duplicate(pid),
+    'projects.version': ({ id: pid, aspect }) => projects.makeVersion(id.parse(pid), z.enum(VERSION_ASPECTS).parse(aspect)),
     'projects.remove': async ({ id: pid, deleteFiles }) => {
       const project = projects.get(pid)
       const release = locks.acquire(pid, 'checkpoint')
@@ -405,11 +414,12 @@ export function createHandlers(
       return renders.setCover(rid, png)
     },
     'review.make': ({ id: rid, zip }) => renders.reviewPage(rid, !!zip),
-    'render.deliver': ({ id: rid, includeSource, zip }) => {
+    'render.deliver': ({ id: rid, includeSource, zip, versions }) => {
       const job = renders.get(rid)
       const project = projects.require(job.projectId)
       return renders.deliver(rid, !!includeSource, {
         zip: !!zip,
+        versions: versions ? readyVersions(project.id) : [],
         captions: (folder) => writeCaptions(project.dir, assets.list(job.projectId), folder),
         closedIssues: () => { try { return studio.qa(job.projectId).issues.filter((i) => i.done) } catch { return [] } }
       })

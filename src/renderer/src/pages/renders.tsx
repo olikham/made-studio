@@ -100,6 +100,12 @@ export function RenderRow({ job }: { job: RenderJob }) {
   const [deliver, setDeliver] = useState(false)
   const [source, setSource] = useState(false)
   const [zip, setZip] = useState(false)
+  // Platform versions of this project (W2) and which of them have a finished render to deliver.
+  const projects = useApp((s) => s.projects)
+  const versions = projects.filter((p) => p.versionOf === job.projectId)
+  const renders = useApp((s) => s.renders)
+  const readyVersions = versions.filter((v) => renders.some((r) => r.projectId === v.id && r.status === 'completed' && !r.qa.some((q) => q.status === 'fail')))
+  const [withVersions, setWithVersions] = useState(true)
   const [seen, setSeen] = useState<string[]>([])
   const [balance, setBalance] = useState<{ amount: number } | null>(null)
   const [invoice, setInvoice] = useState(true)
@@ -108,7 +114,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
   const [QaIcon, qaTone] = QA_ICON[worst]
   const s = job.settings
   return (
-    <article className="border-b border-line px-4 py-2.5" data-status={job.status}>
+    <article className="border-b border-line px-4 py-2.5" data-status={job.status} data-job={job.id}>
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <button type="button" className="truncate font-medium hover:underline" onClick={() => useApp.getState().go('workspace', job.projectId)}>{job.projectName}</button>
@@ -170,7 +176,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
         footer={<>
           <Button variant="ghost" onClick={() => setDeliver(false)}>Cancel</Button>
           <Button variant="primary" disabled={seen.length < VISUAL_CHECKS.length || worst === 'fail'} onClick={async () => {
-            const folder = await attempt(() => api('render.deliver', { id: job.id, includeSource: source, zip }), 'Delivery failed')
+            const folder = await attempt(() => api('render.deliver', { id: job.id, includeSource: source, zip, versions: withVersions && readyVersions.length > 0 }), 'Delivery failed')
             if (!folder) return
             setDeliver(false)
             toast.success('Delivery folder created', { description: folder, action: { label: 'Open', onClick: () => void api('shell.openPath', { path: folder }) } })
@@ -188,6 +194,9 @@ export function RenderRow({ job }: { job: RenderJob }) {
         </fieldset>
         <div className="mt-4 space-y-3 border-t border-line pt-3">
           <Switch checked={source} onChange={setSource} label="Include project source files" hint="Only if the client requires them. Agent files and notes are left out." />
+          {versions.length > 0 && <div data-testid="deliver-versions"><Switch checked={withVersions && readyVersions.length > 0} onChange={setWithVersions}
+            label={readyVersions.length ? `Include ${readyVersions.length === 1 ? 'the version' : `${readyVersions.length} versions`}, one folder per size` : 'No version has a finished render yet'}
+            hint={versions.map((v) => `${v.width}×${v.height}${readyVersions.includes(v) ? '' : ' (not rendered)'}`).join(' · ')} /></div>}
           <Switch checked={zip} onChange={setZip} label="Also make a .zip" hint="One file beside the folder, ready to attach or upload yourself." />
           {!job.cover && <p className="text-2xs text-fg-3">No cover chosen yet. Close this and choose Cover to include one.</p>}
         </div>

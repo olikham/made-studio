@@ -404,3 +404,70 @@ describe('W7 capacity', async () => {
     expect(C.landing([], { name: 'Huge', hours: 10_000, deadline: '2026-12-10', typical }, '2026-12-09', 30).suggested).toBe('')
   })
 })
+
+describe('W2 platform versions', async () => {
+  const V = await import('../src/shared/versions')
+  const { Projects } = await import('../src/main/projects')
+  const { readFileSync } = await import('node:fs')
+
+  it('keeps the short side and sets the long side from the shape', () => {
+    expect(V.versionSize('1:1', { width: 1080, height: 1920 })).toEqual({ width: 1080, height: 1080 })
+    expect(V.versionSize('16:9', { width: 1080, height: 1920 })).toEqual({ width: 1920, height: 1080 })
+    expect(V.versionSize('4:5', { width: 1920, height: 1080 })).toEqual({ width: 1080, height: 1350 })
+    expect(V.versionSize('9:16', { width: 3840, height: 2160 })).toEqual({ width: 2160, height: 3840 })
+    expect(V.versionSize('9:16', { width: 720, height: 720 })).toEqual({ width: 720, height: 1280 })
+    expect(V.aspectOf(1080, 1920)).toBe('9:16')
+    expect(V.aspectOf(1080, 1350)).toBe('4:5')
+    expect(V.aspectOf(1000, 700)).toBeNull()
+    expect(V.versionName('Spring Launch', '1:1')).toBe('Spring Launch – 1x1')
+    expect(V.versionName('Spring Launch – 1x1', '16:9')).toBe('Spring Launch – 16x9')
+  })
+
+  it('resizes the root and the scenes on the old frame, and nothing else', () => {
+    const html = '<meta name="viewport" content="width=1080, height=1920"><style>html, body { margin: 0; width: 1080px; height: 1920px; }</style><div data-composition-id="main" data-width="1080" data-height="1920"><div data-composition-id="s1" data-width="1080" data-height="1920"></div><img data-width="400"></div>'
+    const out = V.resizeComposition(html, { width: 1080, height: 1920 }, { width: 1080, height: 1080 })
+    expect(out).toContain('content="width=1080, height=1080"')
+    expect(out).toContain('width: 1080px; height: 1080px;')
+    expect(out.match(/data-height="1080"/g)).toHaveLength(2)
+    expect(out).toContain('data-width="400"')
+  })
+
+  it('briefs the editor with the safe zone, the timing and the faces', () => {
+    const text = V.versionInstruction({ name: 'Spring Launch', aspect: '9:16', from: { width: 1920, height: 1080 }, to: { width: 1080, height: 1920 } })
+    expect(text).toContain('1080×1920 (it was 1920×1080)')
+    expect(text).toContain('safe zone: 11%–72% across and 44%–66% down')
+    expect(text).toMatch(/Keep every scene's timing/)
+    expect(text).toMatch(/Never crop through a face/)
+    expect(V.versionInstruction({ name: 'X', aspect: '1:1', from: { width: 1080, height: 1920 }, to: { width: 1080, height: 1080 } })).toContain('10%–90% across and 10%–90% down')
+  })
+
+  it('makes a linked copy at the new size, refuses duplicates, and links a version of a version to the original', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'msv-'))
+    const db = new Database(join(base, 'db.sqlite'))
+    const settings = new SettingsStore(db)
+    settings.set({ projectsRoot: join(base, 'projects') } as never)
+    const labels: string[] = []
+    const projects = new Projects(db, settings, { save: async (_i: string, _d: string, label: string) => { labels.push(label); return 'sha' } } as never)
+    const dir = join(base, 'projects', 'spring')
+    mkdirSync(join(dir, 'compositions'), { recursive: true })
+    writeFileSync(join(dir, 'index.html'), '<div data-composition-id="main" data-width="1080" data-height="1920"><div data-composition-src="compositions/a.html" data-width="1080" data-height="1920"></div></div>')
+    writeFileSync(join(dir, 'compositions', 'a.html'), '<template><div data-composition-id="a" data-width="1080" data-height="1920"></div></template>')
+    const now = new Date().toISOString()
+    const id = crypto.randomUUID()
+    db.run('INSERT INTO projects(id, dir, status, data, createdAt, updatedAt) VALUES(?,?,?,?,?,?)', id, dir, 'editing', JSON.stringify({ name: 'Spring', client: 'Northwind', type: 'Ad', description: '', brief: '', direction: '', brand: '', platform: 'tiktok', width: 1080, height: 1920, fps: 30, duration: 10, deadline: '', price: 400, clientId: '', styleId: '' }), now, now)
+
+    await expect(projects.makeVersion(id, '9:16')).rejects.toThrow('already Vertical 9:16')
+    const { project, instruction } = await projects.makeVersion(id, '1:1')
+    expect(project).toMatchObject({ name: 'Spring – 1x1', versionOf: id, width: 1080, height: 1080, platform: 'square', status: 'planning', client: 'Northwind' })
+    expect(readFileSync(join(project.dir, 'index.html'), 'utf8')).not.toContain('1920')
+    expect(readFileSync(join(project.dir, 'compositions', 'a.html'), 'utf8')).toContain('data-height="1080"')
+    expect(readFileSync(join(dir, 'index.html'), 'utf8')).toContain('data-height="1920"')
+    expect(instruction).toContain('Square 1:1 version of “Spring”')
+    expect(labels).toContain('Square 1:1 version of Spring')
+    await expect(projects.makeVersion(id, '1:1')).rejects.toThrow('already a Square 1:1 version: Spring – 1x1')
+    const wide = await projects.makeVersion(project.id, '16:9')
+    expect(wide.project).toMatchObject({ versionOf: id, name: 'Spring – 16x9', width: 1920, height: 1080, platform: 'youtube' })
+    // A plain duplicate is not a version.
+    expect((await projects.duplicate(project.id)).versionOf).toBe('')
+  })
+})
