@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Wand } from 'lucide-react'
 import { toast } from 'sonner'
-import type { RecordKind, RecordTypes } from '@shared/business'
+import { KIND_LABELS, type RecordKind, type RecordTypes } from '@shared/business'
 import { api, attempt, cx, useApp } from '../lib'
 import { Field, Input, Textarea, Tip } from '../ui'
 
@@ -31,7 +31,11 @@ export function useRecords<K extends RecordKind>(kind: K) {
   }, [kind])
   const remove = useCallback(async (id: string) => {
     const done = await attempt(() => api('records.remove', { kind, id }).then(() => true), 'Not deleted')
-    if (done) { setItems((list) => (list ?? []).filter((x) => x.id !== id)); changed(kind) }
+    if (done) {
+      setItems((list) => (list ?? []).filter((x) => x.id !== id)); changed(kind)
+      // Deleting moves it to the bin (Settings → Bin, 30 days); Undo puts it straight back.
+      toast(`${KIND_LABELS[kind]} moved to the bin`, { duration: 8000, action: { label: 'Undo', onClick: () => void attempt(() => api('records.restore', { kind, id }), 'Could not restore it').then(() => changed(kind)) } })
+    }
     return !!done
   }, [kind])
   /** Put a record the main process returned (for example after an editor filled it in) into the list. */

@@ -112,6 +112,8 @@ export const REQUIRED: Record<string, string[]> = {
   'qa.signOff': ['projectId'],
   'records.list': ['kind'],
   'records.remove': ['kind', 'id'],
+  'records.restore': ['kind', 'id'],
+  'records.purge': ['kind', 'id'],
   'records.save': ['kind', 'id', 'data'],
   'references.add': ['projectId', 'paths'],
   'references.list': ['projectId'],

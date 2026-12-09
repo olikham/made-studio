@@ -1,10 +1,10 @@
 /** Phase 3 records in SQLite, plus the finance, analysis and reminder views built from them. */
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import {
-  RECORDS, analyse, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders, styleFile,
-  type Analysis, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
+  RECORDS, analyse, purgeAt, recordLabel, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders, styleFile,
+  type Analysis, type BinEntry, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
 } from '@shared/business'
 import { clientFromProspect, prospectFromLead, type LeadSuggestion } from '@shared/outreach'
 import { balanceToInvoice, nextInvoiceNumber } from '@shared/invoice'
@@ -57,6 +57,8 @@ function decorateExample(e: StyleExample): StyleExample {
 export class Business {
   constructor(private db: Database, private projects: Projects, private settings: SettingsStore, private library: Library) {
     this.relativisePortfolio()
+    // The bin keeps deleted records for 30 days; older ones go for good, once per start.
+    try { this.purgeExpired() } catch { /* never block start-up */ }
   }
 
   /** Once per start: rewrite portfolio paths that are absolute (older records, or a moved data folder) as data-relative. */
@@ -90,14 +92,14 @@ export class Business {
   }
 
   list<K extends RecordKind>(kind: K): RecordTypes[K][] {
-    return this.db.all<Row>('SELECT * FROM records WHERE kind = ? ORDER BY updatedAt DESC', kind).flatMap((row) => {
+    return this.db.all<Row>('SELECT * FROM records WHERE kind = ? AND deletedAt IS NULL ORDER BY updatedAt DESC', kind).flatMap((row) => {
       // A record that no longer fits its schema is skipped rather than breaking the page.
       try { return [this.decorate(kind, row)] } catch { return [] }
     })
   }
 
   get<K extends RecordKind>(kind: K, id: string): RecordTypes[K] {
-    const row = this.db.get<Row>('SELECT * FROM records WHERE kind = ? AND id = ?', kind, id)
+    const row = this.db.get<Row>('SELECT * FROM records WHERE kind = ? AND id = ? AND deletedAt IS NULL', kind, id)
     if (!row) throw new Error('That record no longer exists.')
     return this.decorate(kind, row)
   }
@@ -111,7 +113,7 @@ export class Business {
     const clientId = String(data.clientId ?? '')
     const projectId = String(data.projectId ?? '')
     if (id) {
-      if (!this.db.get('SELECT 1 FROM records WHERE kind = ? AND id = ?', kind, id)) throw new Error('That record no longer exists.')
+      if (!this.db.get('SELECT 1 FROM records WHERE kind = ? AND id = ? AND deletedAt IS NULL', kind, id)) throw new Error('That record no longer exists.')
       this.db.run('UPDATE records SET data = ?, clientId = ?, projectId = ?, updatedAt = ? WHERE kind = ? AND id = ?', JSON.stringify(data), clientId, projectId, now, kind, id)
       return this.get(kind, id)
     }
@@ -120,14 +122,70 @@ export class Business {
     return this.get(kind, fresh)
   }
 
+  /**
+   * Moves a record to the bin (W5): it leaves every list and figure at once, and can be restored for
+   * BIN_DAYS. A portfolio piece's or style's files move to the bin folder with it. Payments that pointed
+   * at a binned invoice count as plain money received until it is restored, when they are linked again.
+   */
   remove(kind: RecordKind, id: string): void {
-    this.db.run('DELETE FROM records WHERE kind = ? AND id = ?', kind, id)
-    if (kind === 'portfolio') rmSync(join(dirs.portfolio, id), { recursive: true, force: true })
-    if (kind === 'styles') rmSync(join(dirs.styles, id), { recursive: true, force: true })
-    // Payments point at invoices; an invoice that is gone leaves the payment as plain money received.
+    this.get(kind, id)
+    const note: { payments?: string[] } = {}
     if (kind === 'invoices') {
-      for (const p of this.list('payments').filter((x) => x.invoiceId === id)) this.save('payments', p.id, { ...p, invoiceId: '' })
+      const linked = this.list('payments').filter((x) => x.invoiceId === id)
+      for (const p of linked) this.save('payments', p.id, { ...p, invoiceId: '' })
+      note.payments = linked.map((p) => p.id)
     }
+    const folder = this.recordFolder(kind, id)
+    if (folder && existsSync(folder)) {
+      mkdirSync(dirs.deleted, { recursive: true })
+      rmSync(this.binFolder(kind, id), { recursive: true, force: true })
+      renameSync(folder, this.binFolder(kind, id))
+    }
+    this.db.run('UPDATE records SET deletedAt = ?, binNote = ? WHERE kind = ? AND id = ?', new Date().toISOString(), JSON.stringify(note), kind, id)
+  }
+
+  private recordFolder = (kind: RecordKind, id: string) => (kind === 'portfolio' ? join(dirs.portfolio, id) : kind === 'styles' ? join(dirs.styles, id) : null)
+  private binFolder = (kind: RecordKind, id: string) => join(dirs.deleted, `${kind}-${id.replace(/[^a-z0-9-]/gi, '')}`)
+
+  /** Everything in the bin, newest first. */
+  bin(): BinEntry[] {
+    return this.db.all<Row & { deletedAt: string }>('SELECT * FROM records WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC').map((row) => {
+      const kind = row.kind as RecordKind
+      let data: Record<string, unknown> = {}
+      try { data = JSON.parse(row.data) as Record<string, unknown> } catch { /* still listed, by kind */ }
+      return { kind, id: row.id, label: recordLabel(kind, data), deletedAt: row.deletedAt, purgeAt: purgeAt(row.deletedAt) }
+    })
+  }
+
+  /** Puts a binned record back, with its files and its payment links. */
+  restore(kind: RecordKind, id: string): void {
+    const row = this.db.get<Row & { binNote: string }>('SELECT * FROM records WHERE kind = ? AND id = ? AND deletedAt IS NOT NULL', kind, id)
+    if (!row) throw new Error('That record is not in the bin.')
+    const folder = this.recordFolder(kind, id)
+    if (folder && existsSync(this.binFolder(kind, id)) && !existsSync(folder)) renameSync(this.binFolder(kind, id), folder)
+    this.db.run('UPDATE records SET deletedAt = NULL, binNote = ? WHERE kind = ? AND id = ?', '', kind, id)
+    let note: { payments?: string[] } = {}
+    try { note = JSON.parse(row.binNote || '{}') } catch { /* nothing to relink */ }
+    for (const pid of note.payments ?? []) {
+      try {
+        const p = this.get('payments', pid)
+        if (!p.invoiceId) this.save('payments', pid, { ...p, invoiceId: id })
+      } catch { /* that payment was deleted since */ }
+    }
+  }
+
+  /** Removes a binned record for good, with its files. */
+  purge(kind: RecordKind, id: string): void {
+    if (!this.db.get('SELECT 1 FROM records WHERE kind = ? AND id = ? AND deletedAt IS NOT NULL', kind, id)) throw new Error('That record is not in the bin.')
+    this.db.run('DELETE FROM records WHERE kind = ? AND id = ?', kind, id)
+    rmSync(this.binFolder(kind, id), { recursive: true, force: true })
+  }
+
+  /** Records binned more than BIN_DAYS ago are removed for good (once per start). Returns how many. */
+  purgeExpired(now = new Date()): number {
+    const old = this.bin().filter((e) => e.purgeAt <= now.toISOString())
+    for (const e of old) this.purge(e.kind, e.id)
+    return old.length
   }
 
   // ------------------------------------------------------------ styles

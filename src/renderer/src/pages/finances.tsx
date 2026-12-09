@@ -124,7 +124,8 @@ function Ledger({ s, month }: { s: FinanceSummary; month: string }) {
   const name = (clientId: string, projectId: string) => clients.find((c) => c.id === clientId)?.name ?? projects.find((p) => p.id === projectId)?.client ?? ''
   const project = (id: string) => projects.find((p) => p.id === id)?.name ?? ''
   const states = invoiceStates(invoices.items ?? [], payments.items ?? [], today())
-  const del = (fn: () => void, what: string) => { if (confirm(`Delete this ${what}? This cannot be undone.`)) fn() }
+  // Deleting moves the record to the bin with an Undo toast, so there is no extra question.
+  const del = (fn: () => void, _what: string) => fn()
   const row = 'flex h-9 items-center gap-3 border-b border-line px-4 text-xs'
 
   const body = {

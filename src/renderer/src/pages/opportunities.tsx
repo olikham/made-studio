@@ -176,7 +176,7 @@ function Listings({ ready }: { ready: boolean }) {
         </div>
       </>}
       detail={current && <Detail key={current.id} o={current} ready={ready} save={(id, data) => save(id, data)}
-        remove={() => { if (confirm(`Delete “${current.title}”?`)) void remove(current.id) }} />} />
+        remove={() => void remove(current.id)} />} />
   )
 }
 

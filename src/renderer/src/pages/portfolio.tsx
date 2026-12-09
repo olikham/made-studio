@@ -147,7 +147,7 @@ export function Portfolio() {
           {current && (
             <div className="min-h-0 overflow-auto border-l border-line">
               <Detail key={current.id} p={current} save={(id, data) => save(id, data, 'Not saved')}
-                remove={() => { if (confirm(`Remove “${current.title}” from the portfolio? The project and its renders are kept.`)) { void remove(current.id); setSelected(null) } }} />
+                remove={() => { void remove(current.id); setSelected(null) }} />
             </div>
           )}
         </div>

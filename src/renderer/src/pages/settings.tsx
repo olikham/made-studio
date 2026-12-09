@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { comboOf, keyLabel, SHORTCUTS, shortcutProblem, type ShortcutId } from '@shared/shortcuts'
 import { api, attempt, cx, useApp, useShortcuts } from '../lib'
 import { EditorsManager, MANUAL } from '../editors'
-import { Button, Field, Input, Page, Segmented, Select, Switch, Textarea } from '../ui'
+import { Button, Dialog, Field, Input, Page, Segmented, Select, Switch, Textarea } from '../ui'
+import { BIN_DAYS, KIND_LABELS, type BinEntry } from '@shared/business'
 
 const slug = (title: string) => `settings-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
 
@@ -192,6 +193,45 @@ function Backups() {
   )
 }
 
+/** Deleted business records, kept for 30 days (W5). */
+function Bin() {
+  const [items, setItems] = useState<BinEntry[] | null>(null)
+  const [confirm, setConfirm] = useState<BinEntry | null>(null)
+  const load = () => void api('records.bin').then(setItems, () => setItems([]))
+  useEffect(() => {
+    load()
+    const on = () => load()
+    window.addEventListener('studio:records', on)
+    return () => window.removeEventListener('studio:records', on)
+  }, [])
+  const changed = (kind: string) => window.dispatchEvent(new CustomEvent('studio:records', { detail: kind }))
+  const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return (
+    <Group title="Bin">
+      <p className="text-xs text-fg-3">Deleted clients, invoices, proposals and other business records stay here for {BIN_DAYS} days, out of every list and figure. Restore puts them back as they were, payment links included.</p>
+      {items === null ? null : !items.length ? <p className="text-xs text-fg-3" role="status">The bin is empty.</p> : (
+        <ul className="divide-y divide-line rounded-md border border-line" data-testid="bin-list">
+          {items.map((e) => (
+            <li key={`${e.kind}-${e.id}`} className="flex items-center gap-3 px-3 py-2 text-xs">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate" title={e.label}>{e.label}</span>
+                <span className="tnum block text-2xs text-fg-3" title={`Deleted ${new Date(e.deletedAt).toLocaleString('en-GB')}`}>{KIND_LABELS[e.kind]} · gone for good {day(e.purgeAt)}</span>
+              </span>
+              <Button size="sm" icon={RotateCcw} onClick={async () => { if (await attempt(() => api('records.restore', { kind: e.kind, id: e.id }).then(() => true), 'Could not restore it')) { toast.success(`${KIND_LABELS[e.kind]} restored`); changed(e.kind) } }}>Restore</Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirm(e)}>Delete for good</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Dialog open={!!confirm} onClose={() => setConfirm(null)} title="Delete for good?" description={confirm ? `${KIND_LABELS[confirm.kind]}: ${confirm.label}. This cannot be undone.` : ''}
+        footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>Keep it</Button><Button variant="danger" onClick={async () => {
+          const e = confirm!; setConfirm(null)
+          if (await attempt(() => api('records.purge', { kind: e.kind, id: e.id }).then(() => true), 'Could not delete it')) { toast.success('Deleted for good'); load() }
+        }}>Delete for good</Button></>}>{null}</Dialog>
+    </Group>
+  )
+}
+
 /** Jump list beside the settings, with a filter that hides sections that do not mention the words typed. */
 function SettingsIndex({ root }: { root: React.RefObject<HTMLDivElement | null> }) {
   const [sections, setSections] = useState<string[]>([])
@@ -312,6 +352,7 @@ export function SettingsPage() {
         <Saved name="monthlyProfitGoal" label="Monthly profit goal (£)" type="number" hint="For every other month. 0 means no goal." />
         <Saved name="monthlyRevenueGoal" label="Monthly revenue goal (£)" type="number" hint="Money received in a month. 0 means no goal." />
       </Group>
+      <Bin />
       <Health />
       <Group title="About">
         {info && <dl className="selectable grid grid-cols-[160px_1fr] gap-y-1 text-xs">

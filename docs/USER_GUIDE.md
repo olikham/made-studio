@@ -123,6 +123,12 @@ compositions you trust.
 per brand; choosing that client and brand in **New video** copies the kit into the brief. A client's
 page lists its projects, invoices and payments.
 
+## Deleting and the bin
+Deleting a client, invoice, payment, expense, time entry, proposal, job listing, prospect, portfolio
+piece or style moves it to the bin straight away: it leaves every list and figure, and a toast offers
+**Undo** for a few seconds. **Settings → Bin** keeps it for 30 days with **Restore** (files and payment
+links come back too) and **Delete for good**, which asks first. After 30 days it goes for good.
+
 ## Opportunities and analysis
 Paste a listing with **Add opportunity**. "Read it with an editor" fills the empty fields; values
 marked **AI** are the editor's reading, and editing a field confirms it. **Draft reply** writes an

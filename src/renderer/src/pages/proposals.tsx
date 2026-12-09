@@ -279,7 +279,7 @@ export function Proposals({ focus, onFocused }: { focus: string | null; onFocuse
           </div>
         </>}
         detail={current && <ProposalDetail key={current.id} p={current} ready={ready} lead={(leads ?? []).find((l) => l.id === current.prospectId) ?? null}
-          save={(id, data) => save(id, data)} remove={() => { if (confirm(`Delete “${current.title}”?`)) void remove(current.id) }} />} />
+          save={(id, data) => save(id, data)} remove={() => void remove(current.id)} />} />
       <NewProposal open={creating} onClose={() => setCreating(false)} onMade={(id) => { setSelected(id); setFilter('all') }} card={settings?.rateCard} />
     </>
   )

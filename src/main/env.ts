@@ -16,6 +16,8 @@ export const dirs = {
   frames: join(dataDir, 'cache', 'frames'),
   bin: join(dataDir, 'bin'),
   backups: join(dataDir, 'backups'),
+  /** Deleted business records' files, kept for 30 days (W5). */
+  deleted: join(dataDir, 'deleted'),
   chromium: join(dataDir, 'chromium'),
   /** One sign-in folder per editor (CLAUDE_CONFIG_DIR / CODEX_HOME). */
   editors: join(dataDir, 'editors'),

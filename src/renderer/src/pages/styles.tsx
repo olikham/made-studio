@@ -180,7 +180,7 @@ export function Styles() {
             </div>
           </>}
           detail={style && <StyleDetail key={style.id} style={style} save={(id, data) => save(id, data)} put={put}
-            remove={() => { if (confirm(`Delete the style ${style.name} and its example files? Videos that use it keep their own copy.`)) void remove(style.id) }} />} />
+            remove={() => void remove(style.id)} />} />
       )}
     </Page>
   )

@@ -685,3 +685,25 @@ export function needsAdobe(o: Pick<Opportunity, 'skills' | 'title'>): boolean {
   const adobe = /after ?effects|premiere|adobe/i
   return o.skills.some((x) => adobe.test(x) || ['ae', 'pr', 'aep'].includes(x.trim().toLowerCase())) || adobe.test(o.title)
 }
+
+// ---------------------------------------------------------------- bin (W5)
+
+export const BIN_DAYS = 30
+export const KIND_LABELS: Record<RecordKind, string> = {
+  clients: 'Client', opportunities: 'Job listing', prospects: 'Prospect', portfolio: 'Portfolio piece', invoices: 'Invoice',
+  payments: 'Payment', expenses: 'Expense', time: 'Time entry', styles: 'Style', proposals: 'Proposal'
+}
+export interface BinEntry { kind: RecordKind; id: string; label: string; deletedAt: string; purgeAt: string }
+
+/** A short human name for any record, for the bin and the Undo toast. */
+export function recordLabel(kind: RecordKind, data: Record<string, unknown>): string {
+  const pick = (...keys: string[]) => keys.map((k) => data[k]).find((v) => typeof v === 'string' && v.trim()) as string | undefined
+  const money = typeof data.amount === 'number' ? ` · £${(data.amount as number).toFixed(2)}` : ''
+  if (kind === 'invoices') return `Invoice ${pick('number') ?? ''}${money}`.trim()
+  if (kind === 'payments') return `Payment${money}${pick('date') ? ` on ${pick('date')}` : ''}`
+  if (kind === 'time') return `${typeof data.minutes === 'number' ? `${data.minutes} min` : 'Time'}${pick('note') ? ` · ${pick('note')}` : ''}`
+  return `${pick('name', 'title', 'company', 'description', 'note') ?? KIND_LABELS[kind]}${money}`.slice(0, 160)
+}
+
+/** When a binned record is removed for good. */
+export const purgeAt = (deletedAt: string, days = BIN_DAYS): string => new Date(new Date(deletedAt).getTime() + days * 86_400_000).toISOString()

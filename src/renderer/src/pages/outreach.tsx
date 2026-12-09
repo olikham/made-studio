@@ -518,7 +518,7 @@ export function Outreach() {
                   </div>
                 </>}
                 detail={current && <Detail key={current.id} p={current} ready={ready} onProposal={showProposal} save={(id, data) => save(id, data)}
-                  remove={() => { if (confirm(`Delete ${current.company}?`)) void remove(current.id) }} />} />
+                  remove={() => void remove(current.id)} />} />
             )}
           </div>
         </div>

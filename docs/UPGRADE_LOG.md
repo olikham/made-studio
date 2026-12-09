@@ -229,3 +229,13 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 - Ctrl+K: three or more letters add **Said in footage**: every logged clip in every project where the phrase is spoken (case, punctuation and curly apostrophes ignored; the last word may be a prefix while you type), the current project first, with the match highlighted. Choosing one opens the project, switches the left panel to this project's assets, opens the clip's footage log with the line picked and scrolled to, and seeks the preview when the line is in the cut.
 - Each clip's words are normalised once and kept in memory until its log changes.
 - **Tested:** unit tests (punctuation, prefix, highlight, ranking, and 1,000 logged minutes searched in under 50 ms). e2e: "thousand quiet" found and landed on its line.
+
+## W0 — Regression check and commit
+- Full e2e regression before committing U16–U20 and V1–V7: smoke, phase 2–4, layout, editing, assembly, timeline and delivery all pass. One editing failure (quick-edit range chips) did not repeat on a solo rerun (8/8). Committed as `f30b4dc`.
+
+## W5 — A bin for business records
+- Deleting any business record now sets `deletedAt` (migration 9) instead of removing the row. Lists, `get`, saves and every figure skip binned records. A portfolio piece's or style's files move to `deleted\` in the data folder and come back on restore.
+- An invoice's payments are unlinked while it is binned (so they count as plain money received, as before) and the ids are kept in `binNote`, so **Restore** links them again unless a payment was changed meanwhile.
+- A toast with **Undo** replaces the "This cannot be undone" questions on business pages. **Settings → Bin** lists everything with its purge date, **Restore** and **Delete for good** (asks first). Records older than 30 days are removed for good once per start.
+- **Found on the way:** `dirs.bin` already holds the helper commands on PATH, so the bin's files use `deleted\` instead.
+- **Tested:** unit tests (invoice with a payment, restore relinks; no edits while binned; purge only from the bin; portfolio files move and come back; 30-day expiry; labels). e2e (`w-series`): Undo from the toast, restore from Settings relinks the payment, Delete for good asks first. Phase 3, outreach and proposals still pass.

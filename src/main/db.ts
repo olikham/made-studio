@@ -65,7 +65,11 @@ export const MIGRATIONS = [
      width INTEGER, height INTEGER, duration REAL, fingerprint TEXT NOT NULL, probed INTEGER NOT NULL DEFAULT 0,
      favourite INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '', licence TEXT NOT NULL DEFAULT '',
      sourcePath TEXT NOT NULL DEFAULT '', createdAt TEXT NOT NULL);
-   CREATE INDEX library_fingerprint ON library_items(fingerprint);`
+   CREATE INDEX library_fingerprint ON library_items(fingerprint);`,
+  // W5: deleting a business record moves it to a bin for 30 days. binNote keeps what restoring needs.
+  `ALTER TABLE records ADD COLUMN deletedAt TEXT;
+   ALTER TABLE records ADD COLUMN binNote TEXT NOT NULL DEFAULT '';
+   CREATE INDEX records_deleted ON records(deletedAt);`
 ]
 
 type Row = Record<string, unknown>

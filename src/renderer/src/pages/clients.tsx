@@ -185,7 +185,7 @@ export function Clients() {
             </div>
           </>}
           detail={client && <ClientDetail key={client.id} client={client} save={(id, data) => save(id, data)}
-            remove={() => { if (confirm(`Delete ${client.name}? Their projects, invoices and payments are kept.`)) void remove(client.id) }} />} />
+            remove={() => void remove(client.id)} />} />
       )}
     </Page>
   )

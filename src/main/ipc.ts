@@ -534,6 +534,9 @@ export function createHandlers(
       return business.save(recordKind, rid === null ? null : id.parse(rid), data)
     },
     'records.remove': ({ kind: k, id: rid }) => business.remove(kind.parse(k), id.parse(rid)),
+    'records.bin': () => business.bin(),
+    'records.restore': ({ kind: k, id: rid }) => business.restore(kind.parse(k), id.parse(rid)),
+    'records.purge': ({ kind: k, id: rid }) => business.purge(kind.parse(k), id.parse(rid)),
     'business.finance': ({ month }) => business.finance(z.string().regex(/^\d{4}-\d{2}$/).parse(month), durations()),
     'business.analysis': () => business.analysis(),
     'business.reminders': ({ days }) => business.reminders(z.number().int().min(0).max(60).parse(days)),
