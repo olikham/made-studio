@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Images, Layers, LoaderCircle, Paperclip, ScrollText, SlidersHorizontal, Upload } from 'lucide-react'
 import type { FootageLog } from '@shared/footage'
-import { FootageBadge, FootageDialog } from './footage'
+import { FOOTAGE_FOCUS, FootageBadge, FootageDialog, footageFocus } from './footage'
 import type { Project, ProjectInput } from '@shared/types'
 import { api, attempt, bytes, cx, timecode, useApp } from '../lib'
 import { Button, ContextMenu, Empty, Field, IconButton, Input, Segmented, Select, Textarea } from '../ui'
@@ -17,6 +17,25 @@ function AssetList({ project }: { project: Project }) {
   const [over, setOver] = useState(false)
   const [log, setLog] = useState<FootageLog | null>(null)
   const footage = useWork((s) => s.footage)
+  // A spoken moment picked in the command menu: open its clip's log at the line, and play it if it is in the cut.
+  const [focusLine, setFocusLine] = useState<number | null>(null)
+  useEffect(() => {
+    const take = () => {
+      const want = footageFocus.current
+      const found = want && want.projectId === project.id ? footage?.logs.find((l) => l.relPath === want.relPath) : null
+      if (!want || !found) return
+      footageFocus.current = null
+      setFocusLine(want.lineIndex)
+      setLog(found)
+      const text = found.lines[want.lineIndex]?.text
+      const placed = footage?.film.find((f) => f.file === found.relPath && f.text === text)
+      if (placed) seek(placed.start)
+    }
+    take()
+    window.addEventListener(FOOTAGE_FOCUS, take)
+    return () => window.removeEventListener(FOOTAGE_FOCUS, take)
+  }, [footage, project.id])
+
   // New files arrive with the footage log: reload the list when logging ends so badges appear.
   useEffect(() => { if (footage && !footage.running) reload() }, [footage?.running])
   return (
@@ -64,7 +83,7 @@ function AssetList({ project }: { project: Project }) {
           )
         })}
       </div>
-      <FootageDialog log={log} dir={project.dir} onClose={() => setLog(null)} />
+      <FootageDialog log={log} dir={project.dir} focus={focusLine} onClose={() => { setLog(null); setFocusLine(null) }} />
     </div>
   )
 }
@@ -73,6 +92,12 @@ function AssetList({ project }: { project: Project }) {
 function AssetsTab({ project }: { project: Project }) {
   const [source, setSource] = useState<'project' | 'library'>(() => (localStorage.getItem('editor:assets') as 'library' | null) ?? 'project')
   const choose = (next: 'project' | 'library') => { setSource(next); localStorage.setItem('editor:assets', next) }
+  useEffect(() => {
+    const show = () => { if (footageFocus.current?.projectId === project.id) setSource('project') }
+    show()
+    window.addEventListener(FOOTAGE_FOCUS, show)
+    return () => window.removeEventListener(FOOTAGE_FOCUS, show)
+  }, [project.id])
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 px-3 pt-2 pb-1">
@@ -153,6 +178,13 @@ function Brief({ project }: { project: Project }) {
 export function LeftPanel({ project }: { project: Project }) {
   const [tab, setTab] = useState<'assets' | 'scenes' | 'brief' | 'params'>('assets')
   const busy = useWork((s) => s.busy)
+  // A spoken moment from the command menu lands on the assets list, where the footage logs open.
+  useEffect(() => {
+    const show = () => { if (footageFocus.current?.projectId === project.id) setTab('assets') }
+    show()
+    window.addEventListener(FOOTAGE_FOCUS, show)
+    return () => window.removeEventListener(FOOTAGE_FOCUS, show)
+  }, [project.id])
   // The four words need about 300px; a narrower panel shows the tabs as named icons instead of clipping them.
   const header = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)

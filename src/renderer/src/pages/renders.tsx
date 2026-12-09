@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { money } from '@shared/invoice'
 import NumberFlow from '@number-flow/react'
 import { toast } from 'sonner'
-import { CircleCheck, CircleAlert, CircleX, FileText, Film, FolderOpen, PackageCheck, Play, RotateCcw, Square } from 'lucide-react'
+import { CircleCheck, CircleAlert, CircleX, FileText, Film, FolderOpen, Columns2, Ellipsis, ImageIcon, MessageSquareText, PackageCheck, Play, RotateCcw, Square } from 'lucide-react'
 import { FORMATS, type RenderJob } from '@shared/types'
 import { ago, api, attempt, bytes, cx, duration, useApp } from '../lib'
-import { Button, Dialog, Empty, Page, Progress, Switch } from '../ui'
+import { Button, Dialog, Empty, Menu, Page, Progress, Spinner, Switch } from '../ui'
+import { CompareDialog } from './compare'
 
 const QA_ICON = { pass: [CircleCheck, 'text-ok', 'Passed'], warn: [CircleAlert, 'text-warn', 'Warning'], fail: [CircleX, 'text-bad', 'Failed'] } as const
 
@@ -22,11 +23,83 @@ function Elapsed({ job }: { job: RenderJob }) {
   return <span>{duration((job.finishedAt ? new Date(job.finishedAt).getTime() : now) - new Date(job.startedAt).getTime())}</span>
 }
 
+/** Pick a cover from moments of the render (black frames and repeats left out), or type a moment. */
+export function CoverDialog({ job, open, onClose }: { job: RenderJob; open: boolean; onClose: () => void }) {
+  const [frames, setFrames] = useState<{ time: number; url: string }[] | null>(null)
+  const [chosen, setChosen] = useState<number | null>(null)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    setFrames(null); setChosen(null); setTyped('')
+    void attempt(() => api('covers.candidates', { id: job.id }), 'Could not read frames from the render').then((list) => setFrames(list ?? []))
+  }, [open, job.id])
+  const time = typed.trim() ? Number(typed) : chosen
+  return (
+    <Dialog open={open} onClose={onClose} title="Choose a cover" width={860} description="Saved beside the render as a full-size PNG and a 1280-pixel JPEG. It goes in the delivery folder and becomes the portfolio thumbnail."
+      footer={<>
+        <label className="mr-auto flex items-center gap-2 text-xs text-fg-3">Or a moment
+          <input aria-label="Cover moment in seconds" inputMode="decimal" value={typed} onChange={(e) => setTyped(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="seconds" className="tnum h-7 w-20 rounded-sm border border-line bg-field px-2 text-fg" />
+        </label>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" busy={busy} disabled={time === null || !Number.isFinite(time)} onClick={async () => {
+          setBusy(true)
+          const done = await attempt(() => api('covers.choose', { id: job.id, time: time! }), 'Could not save the cover')
+          setBusy(false)
+          if (done) { onClose(); toast.success('Cover saved', { action: { label: 'Show', onClick: () => void api('shell.reveal', { path: done.cover! }) } }) }
+        }}>Use as cover</Button>
+      </>}>
+      {frames === null ? <div className="flex h-48 items-center justify-center gap-2 text-xs text-fg-3"><Spinner label="Finding moments" /> Finding moments…</div>
+        : !frames.length ? <Empty icon={ImageIcon} title="No usable frames">Type a moment in seconds instead.</Empty>
+        : <div className="grid max-h-[60vh] grid-cols-4 gap-2 overflow-auto" role="listbox" aria-label="Cover moments">
+            {frames.map((f) => (
+              <button key={f.time} type="button" role="option" aria-selected={chosen === f.time && !typed} data-testid="cover-option"
+                onClick={() => { setChosen(f.time); setTyped('') }}
+                className={cx('group relative overflow-hidden rounded-sm bg-stage outline-offset-2', chosen === f.time && !typed ? 'outline-2 outline-(--accent)' : 'hover:opacity-90')}>
+                <img src={f.url} alt={`Frame at ${f.time.toFixed(1)} seconds`} className="aspect-video w-full object-contain" />
+                <span className="tnum absolute right-1 bottom-1 rounded-sm bg-black/60 px-1 font-mono text-2xs text-white">{f.time.toFixed(1)}s</span>
+              </button>
+            ))}
+          </div>}
+    </Dialog>
+  )
+}
+
+/** Makes the offline review page for a render and shows the folder. */
+function ReviewDialog({ job, open, onClose }: { job: RenderJob; open: boolean; onClose: () => void }) {
+  const [zip, setZip] = useState(true)
+  const [busy, setBusy] = useState(false)
+  return (
+    <Dialog open={open} onClose={onClose} title="Make a review page"
+      description="A folder with this video and a page the client opens in any browser. They pause, write notes at moments and copy them back to you. Nothing is uploaded or sent: you send the folder or zip yourself."
+      footer={<>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" busy={busy} onClick={async () => {
+          setBusy(true)
+          const made = await attempt(() => api('review.make', { id: job.id, zip }), 'Could not make the review page')
+          setBusy(false)
+          if (!made) return
+          onClose()
+          toast.success('Review page ready', { description: 'When the notes come back, paste them into QA → Client notes.', action: { label: 'Show', onClick: () => void api('shell.reveal', { path: made.zip ?? made.page }) } })
+        }}>Make review page</Button>
+      </>}>
+      <Switch checked={zip} onChange={setZip} label="Also make a .zip" hint="One file to attach or upload yourself. The folder stays too." />
+      {job.settings.format === 'mov' && <p className="mt-3 text-xs text-bad">Browsers cannot play ProRes MOV. Render an MP4 for review.</p>}
+    </Dialog>
+  )
+}
+
 export function RenderRow({ job }: { job: RenderJob }) {
+  const [cover, setCover] = useState(false)
+  const [review, setReview] = useState(false)
+  const [compare, setCompare] = useState<RenderJob | null>(null)
+  const all = useApp((st) => st.renders)
+  const others = useMemo(() => all.filter((r) => r.projectId === job.projectId && r.id !== job.id && r.status === 'completed' && r.url && r.settings.format !== 'mov').slice(0, 6), [all, job.projectId, job.id])
   const [log, setLog] = useState<string | null>(null)
   const [watch, setWatch] = useState(false)
   const [deliver, setDeliver] = useState(false)
   const [source, setSource] = useState(false)
+  const [zip, setZip] = useState(false)
   const [seen, setSeen] = useState<string[]>([])
   const [balance, setBalance] = useState<{ amount: number } | null>(null)
   const [invoice, setInvoice] = useState(true)
@@ -49,6 +122,12 @@ export function RenderRow({ job }: { job: RenderJob }) {
           {['failed', 'cancelled', 'interrupted'].includes(job.status) && <Button size="sm" icon={RotateCcw} onClick={() => void attempt(() => api('render.retry', { id: job.id }), 'Could not retry')}>Retry</Button>}
           {job.url && <>
             <Button size="sm" icon={Play} onClick={() => setWatch(true)}>Preview</Button>
+            <Menu trigger={<button type="button" aria-label="More for this render" data-testid="render-more" className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs text-fg-2 hover:bg-hover hover:text-fg"><Ellipsis size={14} />More</button>}
+              items={[
+                { label: job.cover ? 'Change cover…' : 'Choose cover…', icon: ImageIcon, onSelect: () => setCover(true) },
+                { label: 'Make review page…', icon: MessageSquareText, onSelect: () => setReview(true) },
+                ...(others.length ? ['separator' as const, ...others.map((o) => ({ label: `Compare with ${o.settings.quality}, ${ago(o.finishedAt ?? o.createdAt)}`, icon: Columns2, onSelect: () => setCompare(o) }))] : [])
+              ]} />
             <Button size="sm" icon={PackageCheck} onClick={() => {
               setSeen([]); setBalance(null); setInvoice(true); setDeliver(true)
               void api('invoices.balance', { projectId: job.projectId }).then(setBalance, () => setBalance(null))
@@ -77,6 +156,9 @@ export function RenderRow({ job }: { job: RenderJob }) {
           </ul>
         </details>
       )}
+      {job.url && <CoverDialog job={job} open={cover} onClose={() => setCover(false)} />}
+      {job.url && <ReviewDialog job={job} open={review} onClose={() => setReview(false)} />}
+      {compare && <CompareDialog a={compare} b={job} open onClose={() => setCompare(null)} />}
       <Dialog open={log !== null} onClose={() => setLog(null)} title="Render log" width={820}>
         <pre className="selectable font-mono text-2xs whitespace-pre-wrap text-fg-2">{log}</pre>
       </Dialog>
@@ -84,11 +166,11 @@ export function RenderRow({ job }: { job: RenderJob }) {
         {job.url && <video src={job.url} controls autoPlay className="max-h-[70vh] w-full rounded-md bg-stage" />}
         <p className="mt-2 text-xs text-fg-3">{job.settings.format === 'mov' ? 'MOV (ProRes) may not play here. Open the folder to play it in a desktop player.' : ''}</p>
       </Dialog>
-      <Dialog open={deliver} onClose={() => setDeliver(false)} title="Deliver this render" description="Copies the video into a new versioned folder under your export directory. Nothing is sent to anyone."
+      <Dialog open={deliver} onClose={() => setDeliver(false)} title="Deliver this render" description="Makes a new versioned folder under your export directory: the video, captions from the logged speech, the cover if you chose one, and a README for the client. Nothing is sent to anyone."
         footer={<>
           <Button variant="ghost" onClick={() => setDeliver(false)}>Cancel</Button>
           <Button variant="primary" disabled={seen.length < VISUAL_CHECKS.length || worst === 'fail'} onClick={async () => {
-            const folder = await attempt(() => api('render.deliver', { id: job.id, includeSource: source }), 'Delivery failed')
+            const folder = await attempt(() => api('render.deliver', { id: job.id, includeSource: source, zip }), 'Delivery failed')
             if (!folder) return
             setDeliver(false)
             toast.success('Delivery folder created', { description: folder, action: { label: 'Open', onClick: () => void api('shell.openPath', { path: folder }) } })
@@ -104,7 +186,11 @@ export function RenderRow({ job }: { job: RenderJob }) {
             <label key={c} className="flex items-center gap-2"><input type="checkbox" className="accent-(--accent)" checked={seen.includes(c)} onChange={(e) => setSeen(e.target.checked ? [...seen, c] : seen.filter((x) => x !== c))} />{c}</label>
           ))}
         </fieldset>
-        <div className="mt-4 border-t border-line pt-3"><Switch checked={source} onChange={setSource} label="Include project source files" hint="Only if the client requires them. Agent files and notes are left out." /></div>
+        <div className="mt-4 space-y-3 border-t border-line pt-3">
+          <Switch checked={source} onChange={setSource} label="Include project source files" hint="Only if the client requires them. Agent files and notes are left out." />
+          <Switch checked={zip} onChange={setZip} label="Also make a .zip" hint="One file beside the folder, ready to attach or upload yourself." />
+          {!job.cover && <p className="text-2xs text-fg-3">No cover chosen yet. Close this and choose Cover to include one.</p>}
+        </div>
         {balance && <div className="mt-3 border-t border-line pt-3" data-testid="balance-invoice"><Switch checked={invoice} onChange={setInvoice} label={`Create a draft balance invoice of ${gbp(balance.amount)}`} hint="What is left of the project price after invoices already raised. Due in 14 days, saved as a draft in Finances. Nothing is sent." /></div>}
         {worst === 'fail' && <p className="mt-3 text-xs text-bad">An automated check failed. Fix it and render again.</p>}
       </Dialog>

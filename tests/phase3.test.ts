@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import * as B from '../src/shared/business'
 import { DEFAULT_PROFILE } from '../src/shared/outreach'
@@ -11,7 +12,7 @@ const sandbox = vi.hoisted(() => {
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: () => {} }, shell: { trashItem: async () => {} } }))
 
 const { askArgs, readClaudeAnswer, mergeListing, readApplication, listingPrompt, applicationPrompt, outreachPrompt, vocabulary } = await import('../src/main/agents/ask')
-const { Business, aspect } = await import('../src/main/business')
+const { Business, aspect, resolveDataPath, storeDataPath } = await import('../src/main/business')
 const { Database, MIGRATIONS } = await import('../src/main/db')
 const { SettingsStore } = await import('../src/main/settings')
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
@@ -230,5 +231,35 @@ describe('records store', () => {
     expect(business.list('clients')).toHaveLength(1)
     expect(business.importProspects('Company,Email\nAcme,a@acme.com\n')).toMatchObject({ added: 1, duplicates: 0 })
     expect(business.importProspects('Company,Email\nAcme Ltd,A@acme.com\nBeta,b@beta.io\n')).toMatchObject({ added: 1, duplicates: 1 })
+  })
+})
+
+describe('portfolio files survive a moved data folder (U18)', () => {
+  const oldRoot = join(sandbox, 'old-drive', 'Made Studio Data')
+  const newRoot = join(sandbox, 'new-drive', 'Made Studio Data')
+  const thumb = (root: string) => join(root, 'portfolio', 'piece-1', 'thumb.png')
+  for (const root of [oldRoot, newRoot]) { mkdirSync(join(root, 'portfolio', 'piece-1'), { recursive: true }) }
+  writeFileSync(thumb(newRoot), 'png')
+
+  it('stores a file inside the data folder relative to it', () => {
+    expect(storeDataPath(thumb(oldRoot), oldRoot)).toBe('portfolio/piece-1/thumb.png')
+    expect(storeDataPath('', oldRoot)).toBe('')
+  })
+  it('leaves files outside the data folder (a project render) absolute', () => {
+    const render = join(sandbox, 'projects', 'a', 'renders', 'final.mp4')
+    expect(storeDataPath(render, oldRoot)).toBe(render)
+    expect(resolveDataPath(render, newRoot)).toBe(render)
+  })
+  it('resolves a stored path against the current data folder', () => {
+    expect(resolveDataPath('portfolio/piece-1/thumb.png', newRoot)).toBe(thumb(newRoot))
+  })
+  it('finds an old absolute path again after the data folder moved', () => {
+    // The record was written on the old drive; the data folder now lives on the new one.
+    expect(resolveDataPath(thumb(oldRoot), newRoot)).toBe(thumb(newRoot))
+    expect(storeDataPath(resolveDataPath(thumb(oldRoot), newRoot), newRoot)).toBe('portfolio/piece-1/thumb.png')
+  })
+  it('keeps an old path that cannot be found, so nothing is silently lost', () => {
+    const gone = join(oldRoot, 'portfolio', 'piece-9', 'thumb.png')
+    expect(resolveDataPath(gone, newRoot)).toBe(gone)
   })
 })

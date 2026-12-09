@@ -362,6 +362,8 @@ export interface RenderSettings {
   fps: number
   resolution: 'native' | 'double'
   gpu: boolean
+  /** Bring the mix to the platform loudness after rendering. Defaults to on for delivery quality. */
+  loudness?: 'off' | 'platform'
 }
 export interface QaItem { label: string; status: 'pass' | 'warn' | 'fail'; detail: string }
 export interface RenderJob {
@@ -381,6 +383,8 @@ export interface RenderJob {
   qa: QaItem[]
   url: string | null
   delivered: string | null
+  /** The chosen cover image beside the render (full size PNG), when one was picked. */
+  cover?: string | null
 }
 
 export interface Settings {
@@ -540,6 +544,8 @@ export interface Api {
   'beats.get': [{ projectId: string }, import('./beats').BeatMap | null]
   'footage.get': [{ projectId: string }, { logs: import('./footage').FootageLog[]; film: import('./footage').FilmLine[]; running: boolean; pending: number }]
   'assembly.build': [{ projectId: string }, import('../main/assembly').AssemblyResult & { before: string | null }]
+  'captions.export': [{ projectId: string }, { srt: string; vtt: string; cues: number } | null]
+  'transcripts.search': [{ query: string; projectId: string | null }, import('./transcript-search').SpokenHit[]]
   'footage.log': [{ projectId: string }, { logs: import('./footage').FootageLog[]; film: import('./footage').FilmLine[] }]
   'studio.progress': [{ projectId: string }, StudioProgress]
   'markers.add': [{ projectId: string; time: number; label: string }, Marker]
@@ -563,7 +569,10 @@ export interface Api {
   'render.cancel': [{ id: string }, void]
   'render.retry': [{ id: string }, RenderJob]
   'render.log': [{ id: string }, string]
-  'render.deliver': [{ id: string; includeSource: boolean }, string]
+  'covers.candidates': [{ id: string }, { time: number; url: string }[]]
+  'covers.choose': [{ id: string; time: number }, RenderJob]
+  'review.make': [{ id: string; zip?: boolean }, { folder: string; page: string; zip: string | null }]
+  'render.deliver': [{ id: string; includeSource: boolean; zip?: boolean }, string]
   'editors.list': [void, Editor[]]
   'editors.create': [EditorInput, Editor]
   'editors.update': [{ id: string; name?: string; model?: string; effort?: string; role?: RoleId }, Editor]

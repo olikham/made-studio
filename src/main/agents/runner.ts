@@ -239,9 +239,16 @@ export class AgentRunner {
     const started = Date.now()
     const entry: Running = { sessionId, editorId: editor.id, child: null, cancelled: false, done: Promise.resolve() }
     this.running.set(project.id, entry)
-    this.db.run(
-      'INSERT INTO sessions(id,projectId,agent,editorId,model,effort,role,prompt,status,startedAt) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      sessionId, project.id, agent, editor.id, req.model, req.effort, req.role, req.text, 'running', new Date().toISOString())
+    try {
+      this.db.run(
+        'INSERT INTO sessions(id,projectId,agent,editorId,model,effort,role,prompt,status,startedAt) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        sessionId, project.id, agent, editor.id, req.model, req.effort, req.role, req.text, 'running', new Date().toISOString())
+    } catch (error) {
+      // Nothing has started: free the project so it is not stuck as busy.
+      if (this.running.get(project.id) === entry) this.running.delete(project.id)
+      release()
+      throw error
+    }
     this.send({ type: 'editors-changed' })
     const emit = (event: AgentEvent, live = false) => {
       if (!live) this.store(sessionId, event)

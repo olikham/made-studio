@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
@@ -9,7 +9,7 @@ import type { Checkpoints } from './checkpoints'
 import { gsapFile, hyperframesSkills } from './env'
 import { hf } from './hyperframes'
 import { AGENT_INSTRUCTIONS, NOTES_TEMPLATE } from './instructions'
-import { slugify } from './paths'
+import { slugify, writeFileAtomic } from './paths'
 import type { SettingsStore } from './settings'
 
 const text = z.string().max(20_000)
@@ -98,14 +98,14 @@ export class Projects {
     const assets = this.db.all('SELECT relPath, kind, sourcePath, fingerprint, licence FROM assets WHERE projectId = ?', project.id)
     mkdirSync(join(project.dir, 'studio'), { recursive: true })
     const { dir: _dir, ...config } = project
-    writeFileSync(join(project.dir, 'studio', 'project.json'), JSON.stringify({ schema: 1, ...config, media: assets }, null, 2))
+    writeFileAtomic(join(project.dir, 'studio', 'project.json'), JSON.stringify({ schema: 1, ...config, media: assets }, null, 2))
   }
 
   /** Agent instructions and official HyperFrames skills. Existing files are never overwritten. */
   private async equip(dir: string): Promise<void> {
     mkdirSync(join(dir, 'studio'), { recursive: true })
     const notes = join(dir, 'studio', 'NOTES.md')
-    if (!existsSync(notes)) writeFileSync(notes, NOTES_TEMPLATE)
+    if (!existsSync(notes)) writeFileAtomic(notes, NOTES_TEMPLATE)
     for (const base of ['.claude', '.agents']) {
       const target = join(dir, base, 'skills')
       if (!existsSync(join(target, 'hyperframes'))) await cp(hyperframesSkills, target, { recursive: true, force: false })
@@ -129,14 +129,14 @@ export class Projects {
       mkdirSync(join(dir, folder), { recursive: true })
     }
     copyFileSync(gsapFile, join(dir, 'assets', 'vendor', 'gsap.min.js'))
-    writeFileSync(index, adaptStarter(readFileSync(index, 'utf8'), input))
+    writeFileAtomic(index, adaptStarter(readFileSync(index, 'utf8'), input))
     if (this.settings.get().automation.briefFile) {
       mkdirSync(join(dir, 'studio'), { recursive: true })
-      writeFileSync(join(dir, 'studio', 'BRIEF.md'), briefFile(input))
+      writeFileAtomic(join(dir, 'studio', 'BRIEF.md'), briefFile(input))
     }
     if (template) await template(dir)
-    writeFileSync(join(dir, 'CLAUDE.md'), AGENT_INSTRUCTIONS)
-    writeFileSync(join(dir, 'AGENTS.md'), AGENT_INSTRUCTIONS)
+    writeFileAtomic(join(dir, 'CLAUDE.md'), AGENT_INSTRUCTIONS)
+    writeFileAtomic(join(dir, 'AGENTS.md'), AGENT_INSTRUCTIONS)
     await this.equip(dir)
     const project = this.insert(dir, input, 'brief')
     await this.checkpoints.save(project.id, dir, template ? 'Project created from a template' : 'Project created')
@@ -154,7 +154,7 @@ export class Projects {
     if (this.db.get('SELECT 1 FROM projects WHERE lower(dir) = lower(?)', dir)) throw new Error('That project is already in Made Studio.')
     const attr = (name: string, fallback: number) => Number(new RegExp(`${name}="([\\d.]+)"`).exec(root)?.[1] ?? fallback)
     for (const file of ['CLAUDE.md', 'AGENTS.md']) {
-      if (!existsSync(join(dir, file))) writeFileSync(join(dir, file), AGENT_INSTRUCTIONS)
+      if (!existsSync(join(dir, file))) writeFileAtomic(join(dir, file), AGENT_INSTRUCTIONS)
     }
     await this.equip(dir)
     const project = this.insert(dir, {

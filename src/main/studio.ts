@@ -1,5 +1,5 @@
 /** Storyboard and QA workflow, stored as plain files in the project's studio folder. */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { QA_MANUAL, SCENE_STATUSES, type Project, type QaState, type Storyboard, type ValidationReport } from '@shared/types'
@@ -10,6 +10,7 @@ import type { Checkpoints } from './checkpoints'
 import type { Database } from './db'
 import type { Projects } from './projects'
 import type { RenderQueue } from './render'
+import { writeFileAtomic } from './paths'
 
 const sceneSchema = z.object({
   id: z.string().max(40), title: z.string().max(200), start: z.number().min(0).max(36_000), end: z.number().min(0).max(36_000),
@@ -41,7 +42,7 @@ export class Studio {
     const board = boardSchema.parse(raw)
     const project = this.projects.require(projectId)
     mkdirSync(join(project.dir, 'studio'), { recursive: true })
-    writeFileSync(this.file(project, 'STORYBOARD.md'), serializeStoryboard(board))
+    writeFileAtomic(this.file(project, 'STORYBOARD.md'), serializeStoryboard(board))
     return this.storyboard(projectId)
   }
 
@@ -82,7 +83,7 @@ export class Studio {
   setIssue(projectId: string, id: string, done: boolean): QaState {
     const project = this.projects.require(projectId)
     const path = this.file(project, 'QA.md')
-    writeFileSync(path, setQaDone(readText(path), z.string().max(40).parse(id), done))
+    writeFileAtomic(path, setQaDone(readText(path), z.string().max(40).parse(id), done))
     return this.qa(projectId)
   }
 
@@ -91,7 +92,7 @@ export class Studio {
     const clean = z.string().trim().min(1, 'Describe the problem').max(600).parse(text)
     mkdirSync(join(project.dir, 'studio'), { recursive: true })
     const path = this.file(project, 'QA.md')
-    writeFileSync(path, appendQa(readText(path), clean, time === null ? null : z.number().min(0).parse(time)))
+    writeFileAtomic(path, appendQa(readText(path), clean, time === null ? null : z.number().min(0).parse(time)))
     this.clearSignOff(projectId)
     return this.qa(projectId)
   }
@@ -116,9 +117,9 @@ export class Studio {
     const path = this.file(project, 'QA.md')
     let markdown = readText(path)
     for (const n of notes) markdown = appendQa(markdown, `Client: ${n.text}`, n.time)
-    writeFileSync(path, markdown)
+    writeFileAtomic(path, markdown)
     mkdirSync(join(project.dir, '.studio'), { recursive: true })
-    writeFileSync(this.roundsPath(project), JSON.stringify([...this.rounds(project), { at: new Date().toISOString(), notes: notes.length }]))
+    writeFileAtomic(this.roundsPath(project), JSON.stringify([...this.rounds(project), { at: new Date().toISOString(), notes: notes.length }]))
     this.clearSignOff(projectId)
     if (['client-review', 'delivered', 'approved'].includes(project.status)) this.projects.update(projectId, { status: 'revisions' })
     return this.qa(projectId)

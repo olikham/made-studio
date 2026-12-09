@@ -24,17 +24,21 @@ import type { Database } from './db'
 import { appRoot, dataDir, dirs, log } from './env'
 import { beatMap } from './beats'
 import { buildAssembly } from './assembly'
+import { writeCaptions } from './captions'
+import { searchSpoken } from './transcript-search'
+import { coverCandidates, saveCover } from './covers'
 import { cachedFootage, footageRunning, loggable } from './footage'
 import { health } from './health'
 import { PreviewServers, snapshot, timeline, validate } from './hyperframes'
 import { Locks } from './locks'
-import { waveform } from './media'
-import { isInside, mediaUrl, within } from './paths'
+import { probe, waveform } from './media'
+import { isInside, mediaUrl, slugify, within } from './paths'
 import { Projects } from './projects'
 import { RenderQueue } from './render'
 import { SettingsStore } from './settings'
 import { houseSkills } from './skills'
 import { addReferences, listReferences, removeReference } from './references'
+import { checkInput } from './ipc-input'
 
 export function createServices(db: Database, window: () => BrowserWindow | null, notify: (title: string, body: string) => void) {
   const send = (event: unknown) => window()?.webContents.send('studio:event', event)
@@ -256,6 +260,12 @@ export function createHandlers(
       return { logs, film, running: footageRunning(dir), pending: loggable(dir, list).length - logs.length }
     },
     'footage.log': ({ projectId }) => agents.logFootage(projectId),
+    'transcripts.search': ({ query, projectId }) => searchSpoken(
+      projects.list(), (p) => cachedFootage(p.dir, assets.list(p.id)).logs, z.string().max(200).parse(query), projectId ?? null),
+    'captions.export': async ({ projectId }) => {
+      const project = projects.require(projectId)
+      return writeCaptions(project.dir, assets.list(projectId), join(project.dir, 'renders'), `${slugify(project.name)}-captions`)
+    },
     'assembly.build': async ({ projectId }) => {
       const dir = projects.require(id.parse(projectId)).dir
       const release = locks.acquire(projectId, 'checkpoint')
@@ -340,7 +350,30 @@ export function createHandlers(
     'render.cancel': ({ id: rid }) => renders.cancel(rid),
     'render.retry': ({ id: rid }) => renders.retry(rid),
     'render.log': ({ id: rid }) => renders.readLog(rid),
-    'render.deliver': ({ id: rid, includeSource }) => renders.deliver(rid, !!includeSource),
+    'covers.candidates': async ({ id: rid }) => {
+      const job = renders.get(rid)
+      if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render has a cover to choose.')
+      // The file's own length: the project's stored duration can be out of date after an edit.
+      const length = (await probe(job.output).catch(() => null))?.duration ?? projects.require(job.projectId).duration
+      const scenes = (() => { try { return studio.storyboard(job.projectId).scenes.map((s) => s.start) } catch { return [] } })()
+      return coverCandidates(job.id, job.output, length, scenes)
+    },
+    'covers.choose': async ({ id: rid, time }) => {
+      const job = renders.get(rid)
+      if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render has a cover to choose.')
+      const { png } = await saveCover(job.output, z.number().finite().min(0).max(24 * 3600).parse(time))
+      return renders.setCover(rid, png)
+    },
+    'review.make': ({ id: rid, zip }) => renders.reviewPage(rid, !!zip),
+    'render.deliver': ({ id: rid, includeSource, zip }) => {
+      const job = renders.get(rid)
+      const project = projects.require(job.projectId)
+      return renders.deliver(rid, !!includeSource, {
+        zip: !!zip,
+        captions: (folder) => writeCaptions(project.dir, assets.list(job.projectId), folder),
+        closedIssues: () => { try { return studio.qa(job.projectId).issues.filter((i) => i.done) } catch { return [] } }
+      })
+    },
 
     'editors.list': () => editors.list(),
     'editors.create': (input) => editors.create(input),
@@ -620,6 +653,12 @@ export function createHandlers(
       const answer = await asker.ask(proposalPrompt(current, { prospect, client, listing }, settings.get().outreach, businessInfo()))
       return { record: business.save('proposals', current.id, readProposal(current, answer.text)), editor: answer.editor }
     }
+  }
+  // Every call is checked at the door before its handler runs (see ipc-input.ts).
+  const checked = handlers as Record<string, (input: unknown) => unknown>
+  for (const channel of Object.keys(checked)) {
+    const handle = checked[channel]
+    checked[channel] = (input) => handle(checkInput(channel, input))
   }
   return handlers
 }

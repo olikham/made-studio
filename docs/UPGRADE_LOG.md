@@ -179,3 +179,53 @@ change was checked. Branch `upgrade/major-2026-12`, one commit per upgrade, noth
 **Tested:** typecheck, unit tests (3 new), new tests/e2e/timeline.mjs 6/6 (six named lanes, none clipped, a 0.05 s clip with no text but a name, a Shift+Z hint when nothing is selected, Shift+Z zooming a clip to fill the view, the menu item with its key, and the preview loading this composition), layout 6/6 and editing 8/8. I checked the screenshots t-lanes and t-zoomed.
 
 **Not done:** the plan's fps check on the 454-clip audit project. The audit data (`.e2e/audit-many`) is gone, and zoom is a single re-layout with no animation, so there is no frame loop to measure.
+
+## U16–U20 — Safety and start-up (finished 8 December, as V0 of plan V)
+
+**What changed**
+- **U16:** project and user documents are written with `writeFileAtomic` (temporary file, flush, rename; Windows rename retried while a scanner holds the file). The backup also runs hourly, so an app left open for days still backs up once a day.
+- **U17:** every IPC call is checked in `src/main/ipc-input.ts` before its handler runs: the input must be an object, a channel's required fields must be there, and known fields must have the right type. A bad call fails with a clear message.
+- **U18:** portfolio images are stored relative to the data folder and resolved on read, so moving the data drive or restoring a backup keeps them.
+- **U19:** a failed agent start releases its project lock; a crashing window reloads at most three times a minute, then asks; the render log is one stream per job and progress writes are throttled to one every 250 ms; HyperFrames warm-check daemons are ended on quit.
+- **U20:** the player, graph and editors page load on demand, and the renderer bundle is minified. Main chunk 2.38 MB → 0.99 MB, with no mixed-import warning.
+
+**Found on the way:** the plan's lazy-loading alone left the main chunk at 2.15 MB. The rest was the renderer bundle not being minified at all (electron-vite's renderer default); `build.minify: 'esbuild'` took it under the 1.2 MB target.
+
+**Tested:** typecheck, 224 unit tests, build, smoke (no console errors), phase3 11/11, phase4 11/11, startup (window usable in about 3.7 s, harness included).
+
+## V1 — Loudness finish on delivery renders
+- New render setting `loudness: 'off' | 'platform'`, on by default for delivery quality, with a switch in the Render dialog. After the render, FFmpeg's `loudnorm` measures the file, then applies one linear gain to −14 LUFS with peaks under −1 dBTP. The picture is stream-copied; the result replaces the render only once it is complete. Silence (below −50 LUFS) and mixes already within 0.5 LU are left alone.
+- QA gets a "Loudness finish" row saying what was done, and the loudness check measures the finished file.
+- **Tested:** unit tests for the filter, the pass-1 parse, the decision and the arguments, plus a real FFmpeg round trip (a −26 dB tone lands within 1 LU of −14). e2e: a draft of the assembled talk went from −17.5 to −14 and HyperFrames then measured −14.8 LUFS, a pass.
+
+## V2 — Captions files
+- `src/shared/captions.ts` places each logged clip's words where the clip plays on the timeline (file offset and speed from HyperFrames, as the footage log already did for lines), drops the fillers the log found and overlapping words from a second take, groups them by the house rule (2–5 words, break at 0.3 s pauses and sentence ends, at most 42 characters, at least 0.7 s on screen) and writes SRT (CRLF) and WebVTT.
+- Project menu → **Export captions (SRT, VTT)**; the delivery pack includes them automatically.
+- **Limit:** voiceover made inside the composition has no transcript, so it is not captioned.
+- **Tested:** unit tests (placement, speed, fillers, overlaps, grouping, formats). e2e on the assembled talk: more than five cues, the first one is "everyone…", no "um" or "uh", no cue over five words.
+
+## V3 — Cover picker
+- **More → Choose cover…** on a completed render. FFmpeg grabs a frame every 2 s plus one into each storyboard scene (four at a time), with a 16×16 greyscale signature of each. Near-black frames and repeats of a held shot are left out, but at least six bright moments are always offered. Up to 24 are offered. You can also type any moment.
+- Saved as `<render>-cover.png` and `<render>-cover-1280.jpg`; recorded on the job; used by the delivery pack and as the portfolio thumbnail when a piece is made from the project.
+- **Found on the way:** the project's stored duration can lag behind an edit (the smoke project said 6 s; the assembled render was 24 s), so candidates use the render file's probed length.
+- **Tested:** unit tests (times, black, repeats, the minimum, spreading). e2e: the picker shows the frames and saving the third one writes both files.
+
+## V4 — Delivery pack
+- Deliver now writes the video, captions, cover, a plain `README.txt` for the client (size, format, length, platform, sound level, what is in the folder, and from v2 on, the QA issues closed since the last delivery) and `delivery.json`. **Also make a .zip** writes one archive beside the folder with a small built-in ZIP writer (stored entries, streamed in 1 MB pieces, refuses over 4 GB). Nothing is sent.
+- **Tested:** unit tests for the README and for the zip (extracted with Windows' own `tar.exe` and compared byte for byte). e2e: all six files and the zip; a second delivery after ticking "Make the logo bigger" lists it under "Changed since the last version".
+
+## V5 — Offline client review page
+- **More → Make review page…** writes `review-vN\` with the video, a single `review.html` and a README, optionally zipped. The page has a strict CSP: only its own script by hash, its own styles and the video beside it; no network. The client adds notes at moments (or general notes), edits or deletes them, then copies or downloads them. The text is in exactly the form **QA → Client notes** already reads. The page's time and text functions are the same TypeScript functions the unit tests check, embedded with `toString()`.
+- MOV (ProRes) is refused with a reason, because browsers cannot play it.
+- **Tested:** unit tests (moment format, round trip through `parseClientNotes`, escaping, CSP hash matches the script). e2e: the page opened in a real Chromium window with no console errors, two timed notes and one general note, Copy, then pasted into QA as two timed issues.
+
+## V6 — Compare two renders
+- **More → Compare with…** opens two renders of the same project in one player: side by side or a draggable wipe, one transport (the newer render leads and the older follows within a frame), frame steps, J/K/L, a choice of which one you hear, and the project's timed QA notes as marks on the bar.
+- Cover, review page and compare sit in a **More** menu so the row still fits at 1100×700.
+- **Found on the way:** a Zustand selector that filtered the renders list returned a new array every time and looped (React error 185). It now selects the list and filters in `useMemo`.
+- **Tested:** e2e: seeking puts both at 3.00 s; after playing they stay within a frame; the wipe drags; screenshots v-04 and v-05.
+
+## V7 — Find any spoken moment
+- Ctrl+K: three or more letters add **Said in footage**: every logged clip in every project where the phrase is spoken (case, punctuation and curly apostrophes ignored; the last word may be a prefix while you type), the current project first, with the match highlighted. Choosing one opens the project, switches the left panel to this project's assets, opens the clip's footage log with the line picked and scrolled to, and seeks the preview when the line is in the cut.
+- Each clip's words are normalised once and kept in memory until its log changes.
+- **Tested:** unit tests (punctuation, prefix, highlight, ranking, and 1,000 logged minutes searched in under 50 ms). e2e: "thousand quiet" found and landed on its line.

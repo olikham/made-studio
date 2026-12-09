@@ -1,6 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowRight, Bot, CalendarClock, CircleCheck, Clapperboard, Film, ImageOff, Link2, Network, Palette, Plus, Upload, Zap, type LucideIcon } from 'lucide-react'
-import { Constellation } from '../constellation'
 import type { Reminder, Style } from '@shared/business'
 import type { Project } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
@@ -9,8 +8,11 @@ import { Button, Cover, Empty, Kbd, Progress, Status } from '../ui'
 import { importFootage } from './actions'
 import { useAssets } from './assets'
 import { shortDate, useRecords } from './business-ui'
-import { AURA, Meter, useNow } from './editors'
+import { AURA, Meter, useNow } from './editor-usage'
 import { Monogram } from '../editors'
+
+// The 3D constellation and its physics load after Home has drawn.
+const Constellation = lazy(() => import('../constellation').then((m) => ({ default: m.Constellation })))
 
 /** A titled group on Home: a serif heading above a frosted panel. */
 function Group({ title, count, action, children, bare }: { title: string; count?: number; action?: ReactNode; children: ReactNode; bare?: boolean }) {
@@ -226,7 +228,7 @@ export function Home() {
       <header className="relative isolate h-[500px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_62%,transparent_98%)]">
         {/* The rim of a planet with light rising behind it, under the turning sky. */}
         <div aria-hidden className="horizon rise absolute top-[80%] left-[8%] aspect-square w-[130%] rounded-full" style={{ '--i': 2 } as CSSProperties} />
-        <Constellation className="absolute inset-y-0 right-0 left-[26%]" />
+        <Suspense fallback={null}><Constellation className="absolute inset-y-0 right-0 left-[26%]" /></Suspense>
         {[[62, 6, 7, 0.5], [84, 2, 9, 3.2], [48, 14, 11, 6], [96, 22, 8, 8.5]].map(([left, top, dur, delay], i) => (
           <span key={i} aria-hidden className="meteor" style={{ left: `${left}%`, top: `${top}%`, '--dur': `${dur}s`, '--delay': `${delay}s` } as CSSProperties} />
         ))}

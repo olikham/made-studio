@@ -34,5 +34,6 @@ export default defineConfig({
     resolve: { alias },
     build: { rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } } }
   },
-  renderer: { resolve: { alias }, plugins: [react(), tailwindcss(), csp()] }
+  // Minified: the renderer bundle is parsed on every start, and unminified it was 2.1 MB (U20).
+  renderer: { resolve: { alias }, plugins: [react(), tailwindcss(), csp()], build: { minify: 'esbuild' } }
 })

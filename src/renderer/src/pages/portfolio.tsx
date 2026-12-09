@@ -9,12 +9,18 @@ import { ListField, NumberField, SaveState, Section, TextField, copy, useAutosav
 
 const PUBLICATION = { draft: 'Draft', ready: 'Ready to use', published: 'Published' } as const
 
+/** A thumbnail that falls back to the piece's cover if the file cannot be shown, never a broken image. */
+function Thumb({ p }: { p: PortfolioPiece }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (!p.thumbUrl || failed === p.thumbUrl) return <Cover name={p.title} className="aspect-video"><Film size={20} className="relative opacity-70" /></Cover>
+  return <span className="flex aspect-video items-center justify-center bg-chrome"><img src={p.thumbUrl} alt="" onError={() => setFailed(p.thumbUrl)} className="h-full w-full object-contain" /></span>
+}
+
 function Card({ p, selected, onClick }: { p: PortfolioPiece; selected: boolean; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} aria-current={selected || undefined} data-piece={p.title}
       className={cx('lit-hover glass group flex flex-col overflow-hidden rounded-[16px] text-left transition-colors duration-150', selected ? '!border-accent/70 shadow-[0_0_0_1px_var(--accent),0_20px_50px_-24px_var(--accent)]' : 'hover:!border-line-strong')}>
-      {p.thumbUrl ? <span className="flex aspect-video items-center justify-center bg-chrome"><img src={p.thumbUrl} alt="" className="h-full w-full object-contain" /></span>
-        : <Cover name={p.title} className="aspect-video"><Film size={20} className="relative opacity-70" /></Cover>}
+      <Thumb p={p} />
       <span className="flex flex-col gap-0.5 p-2.5">
         <span className="truncate font-medium">{p.title}</span>
         <span className="truncate text-2xs text-fg-3">{[p.style, p.industry, p.aspect].filter(Boolean).join(' · ') || 'No style set'}</span>
@@ -49,7 +55,7 @@ function Detail({ p, save, remove }: { p: PortfolioPiece; save: (id: string, dat
       </header>
       {p.previewUrl
         ? <video src={p.previewUrl} poster={p.thumbUrl ?? undefined} controls className="aspect-video w-full bg-black" />
-        : p.thumbUrl ? <img src={p.thumbUrl} alt="" className="aspect-video w-full bg-chrome object-contain" /> : null}
+        : p.thumbUrl ? <img key={p.thumbUrl} src={p.thumbUrl} alt="" onError={(e) => { e.currentTarget.hidden = true }} className="aspect-video w-full bg-chrome object-contain" /> : null}
       <div className="flex gap-2 border-b border-line px-4 py-2">
         <Button size="sm" icon={ImageIcon} onClick={() => void attach('thumbnail')}>{p.thumbUrl ? 'Change thumbnail' : 'Add thumbnail'}</Button>
         <Button size="sm" icon={Film} onClick={() => void attach('preview')}>{p.previewUrl ? 'Change preview' : 'Add preview video'}</Button>

@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { realpathSync } from 'node:fs'
+import { closeSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, writeSync } from 'node:fs'
 
 /** True when `target` is `root` or lives inside it (symlinks resolved when the file exists). */
 export function isInside(root: string, target: string): boolean {
@@ -34,3 +34,40 @@ export function slugify(name: string): string {
 }
 
 export const mediaUrl = (path: string): string => `msmedia://file/?p=${encodeURIComponent(path)}`
+
+/**
+ * Write a file so a crash or power cut never leaves it half-written: write a temporary file beside it,
+ * flush it to disk, then rename it over the old one (atomic on the same volume). If anything fails, the
+ * old file is untouched and the temporary file is removed. For project and user documents; logs and
+ * caches use plain writes.
+ */
+export function writeFileAtomic(path: string, data: string | Uint8Array): void {
+  const temp = `${path}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
+  let fd: number | null = null
+  try {
+    fd = openSync(temp, 'w')
+    const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data
+    let written = 0
+    while (written < bytes.length) written += writeSync(fd, bytes, written, bytes.length - written)
+    fsyncSync(fd)
+    closeSync(fd)
+    fd = null
+    renameWithRetry(temp, path)
+  } catch (error) {
+    if (fd !== null) try { closeSync(fd) } catch { /* already closed */ }
+    rmSync(temp, { force: true })
+    throw error
+  }
+}
+
+/** Windows refuses a rename for a moment while a virus scanner or indexer has the target open. */
+export function renameWithRetry(from: string, to: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try { renameSync(from, to); return } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (attempt >= 4 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) throw error
+      const until = Date.now() + 25 * (attempt + 1)
+      while (Date.now() < until) { /* brief wait; this path is rare and the files are small */ }
+    }
+  }
+}

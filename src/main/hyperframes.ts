@@ -262,3 +262,31 @@ export class PreviewServers {
   stopFor(dir: string): void { this.stop(resolve(dir)) }
   stopAll(): void { for (const key of [...this.servers.keys()]) this.stop(key) }
 }
+
+/**
+ * Pure: the warm-check daemons that are ours to stop. HyperFrames starts one, detached, after each check so
+ * the next check is fast; it lives on after Made Studio quits. Ours run this install's warmCheck.js on one
+ * of our project folders, so other copies of the app (and other tools) are left alone.
+ */
+export function ownWarmChecks(processes: { ProcessId: number; CommandLine: string | null }[], warmScript: string, projectDirs: string[]): number[] {
+  const script = warmScript.toLowerCase()
+  const dirs = projectDirs.filter(Boolean).map((d) => d.toLowerCase().replace(/[\\/]+$/, ''))
+  return processes.filter((p) => {
+    const cmd = (p.CommandLine ?? '').toLowerCase()
+    return cmd.includes(script) && dirs.some((d) => cmd.includes(`"${d}"`) || cmd.includes(` ${d} `) || cmd.endsWith(` ${d}`) || cmd.includes(`${d}\\`) || cmd.includes(`${d}/`))
+  }).map((p) => p.ProcessId)
+}
+
+/** On quit: stop our warm-check daemons (and their browsers). Windows only; a few seconds at most. */
+export async function stopWarmChecks(projectDirs: string[]): Promise<number> {
+  if (process.platform !== 'win32' || !projectDirs.length) return 0
+  const query = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*warmCheck.js*' } | Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress"
+  const result = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { timeoutMs: 5_000 }).catch(() => null)
+  if (!result?.stdout.trim()) return 0
+  let list: { ProcessId: number; CommandLine: string | null }[]
+  try { const parsed = JSON.parse(result.stdout); list = Array.isArray(parsed) ? parsed : [parsed] } catch { return 0 }
+  const warmScript = join(resolve(hyperframesCli, '..', '..'), 'dist', 'warmCheck.js')
+  const pids = ownWarmChecks(list, warmScript, projectDirs)
+  await Promise.all(pids.map((pid) => run('taskkill', ['/pid', String(pid), '/T', '/F'], { timeoutMs: 3_000 }).catch(() => null)))
+  return pids.length
+}

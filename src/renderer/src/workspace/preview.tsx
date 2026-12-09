@@ -95,6 +95,12 @@ export function Preview({ project }: { project: Project }) {
   const [annotatedAt, setAnnotatedAt] = useState<number | null>(null)
   const [full, setFull] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
+  // The player (and its runtime) loads with the editor, not with the app.
+  const [playerLoaded, setPlayerLoaded] = useState(() => !!customElements.get('hyperframes-player'))
+  useEffect(() => {
+    if (playerLoaded) return
+    void import('@hyperframes/player').then(() => setPlayerLoaded(true), (error: Error) => useWork.setState({ previewError: `The player could not load: ${error.message}` }))
+  }, [playerLoaded])
   // Keep the last version's frame on screen while a reload loads, instead of flashing to black.
   const src = urls ? `${urls.playerUrl}?v=${version}` : null
   // Worked out during render (not in an effect) so the old player's key never leaves the list and React
@@ -137,7 +143,7 @@ export function Preview({ project }: { project: Project }) {
       <div ref={stage} data-testid="stage" className={cx('ws-stage relative flex min-h-0 flex-1', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : 'overflow-hidden')}>
         {mode === 'studio' ? (
           urls ? <iframe title="HyperFrames Studio" src={urls.studioUrl} className="h-full w-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups" /> : <Spinner label="Starting HyperFrames" />
-        ) : urls && !previewError ? (
+        ) : urls && !previewError && playerLoaded ? (
           <div className="relative m-auto shrink-0 overflow-hidden rounded-[3px] shadow-[0_0_0_1px_oklch(1_0_0/9%),0_30px_80px_-24px_oklch(0_0_0/90%)]" style={{ width: project.width * scale, height: project.height * scale }}>
             {/* Keyed siblings, so the previous player keeps its instance (and its frame) when it turns stale. */}
             {[stale, src].filter((u): u is string => !!u).map((u) => u === src
@@ -146,7 +152,7 @@ export function Preview({ project }: { project: Project }) {
             {!full && <Guides guide={guide} />}
           </div>
         ) : null}
-        {mode === 'preview' && !urls && !previewError && <Spinner label="Starting the HyperFrames preview" />}
+        {mode === 'preview' && (!urls || !playerLoaded) && !previewError && <Spinner label="Starting the HyperFrames preview" />}
         {mode === 'preview' && urls && !previewError && !ready && <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"><span role="status" className="rounded-md bg-raised px-2 py-1 text-xs text-fg-3 shadow-(--shadow)">Loading composition</span></div>}
         {mode === 'preview' && previewError && (
           <div role="alert" className="m-auto flex max-w-md flex-col items-center gap-2 p-6 text-center">

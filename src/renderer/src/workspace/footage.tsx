@@ -12,10 +12,17 @@ const fillersIn = (log: FootageLog, l: { start: number; end: number }) => (log.f
 const t = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 
 /** The editor's log of one clip: overview, shots and transcript. Lines can be picked for a paper edit. */
-export function FootageDialog({ log, dir, onClose }: { log: FootageLog | null; dir: string; onClose: () => void }) {
+/** A spoken moment chosen in the command menu, waiting for its project's footage to open (V7). */
+export const footageFocus: { current: { projectId: string; relPath: string; lineIndex: number } | null } = { current: null }
+export const FOOTAGE_FOCUS = 'studio:footage-focus'
+
+export function FootageDialog({ log, dir, onClose, focus = null }: { log: FootageLog | null; dir: string; onClose: () => void; focus?: number | null }) {
   const [picked, setPicked] = useState<number[]>([])
   const [sheet, setSheet] = useState(0)
-  useEffect(() => { setPicked([]); setSheet(0) }, [log?.relPath])
+  useEffect(() => {
+    setPicked(focus !== null && log?.lines[focus] ? [focus] : []); setSheet(0)
+    if (focus !== null) requestAnimationFrame(() => document.querySelector(`[data-line="${focus}"]`)?.scrollIntoView({ block: 'center' }))
+  }, [log?.relPath, focus])
   if (!log) return null
   const toggle = (i: number) => setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i].sort((a, b) => a - b)))
   const paperEdit = () => {
@@ -43,7 +50,7 @@ export function FootageDialog({ log, dir, onClose }: { log: FootageLog | null; d
             <h3 className="mb-1 text-2xs font-medium tracking-[0.03em] text-fg-3 uppercase">Transcript · {n(log.lines.length, 'line')} · {n(log.pauses.length, 'cuttable pause')} · {n(log.fillers?.length ?? 0, 'filler')} · {n(log.retakes?.length ?? 0, 'retake')}</h3>
             <ul className="selectable">
               {log.lines.map((l, i) => (
-                <li key={i}>
+                <li key={i} data-line={i}>
                   <button type="button" onClick={() => toggle(i)} aria-pressed={picked.includes(i)}
                     className={cx('flex w-full gap-3 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-hover', picked.includes(i) && 'bg-accent-soft text-fg')}>
                     <span className="tnum w-24 shrink-0 font-mono text-2xs text-fg-3">{t(l.start)}–{t(l.end)}</span>

@@ -1,6 +1,6 @@
 /** Reusable work: project templates, saved components and the official HyperFrames registry. */
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { shell } from 'electron'
@@ -8,7 +8,7 @@ import { z } from 'zod'
 import type { LibraryComponent, Project, RegistryItem, Template } from '@shared/types'
 import { dirs } from './env'
 import { hf, snapshot } from './hyperframes'
-import { isInside, mediaUrl, slugify, within } from './paths'
+import { isInside, mediaUrl, slugify, within, writeFileAtomic } from './paths'
 import { extractJson } from './proc'
 import { readParams, writeParams } from './parameters'
 
@@ -109,7 +109,7 @@ export class Library {
             version: 1, lastUsedAt: null, requiredAssets: [], bundled: true,
             params: readParams(files).map((p) => ({ ...p, enabled: p.group !== 'Timing' }))
           }
-          writeFileSync(join(dir, 'template.json'), JSON.stringify(template, null, 2))
+          writeFileAtomic(join(dir, 'template.json'), JSON.stringify(template, null, 2))
         } catch (error) {
           rmSync(dir, { recursive: true, force: true })
           throw error
@@ -118,7 +118,7 @@ export class Library {
       seeded.add(meta.id)
       added.push(meta.id)
     }
-    writeFileSync(marker, JSON.stringify([...seeded]))
+    writeFileAtomic(marker, JSON.stringify([...seeded]))
     return added
   }
 
@@ -155,7 +155,7 @@ export class Library {
         // Clip timing is easy to break by hand, so it starts switched off.
         params: readParams(files).map((p) => ({ ...p, enabled: p.group !== 'Timing' }))
       }
-      writeFileSync(join(dir, 'template.json'), JSON.stringify(template, null, 2))
+      writeFileAtomic(join(dir, 'template.json'), JSON.stringify(template, null, 2))
       // A poster frame helps pick templates at a glance. A failure here is not worth failing the save.
       try {
         const frame = await snapshot(project.dir, Math.max(0, project.duration * 0.4))
@@ -178,7 +178,7 @@ export class Library {
       ? current.params.map((p) => { const c = changes.find((x) => x.key === p.key); return c ? { ...p, label: c.label, enabled: c.enabled } : p })
       : current.params
     const next = { ...current, ...meta.partial().parse(rest), params: nextParams, version: current.version + 1 }
-    writeFileSync(path, JSON.stringify(next, null, 2))
+    writeFileAtomic(path, JSON.stringify(next, null, 2))
     return this.getTemplate(id)
   }
 
@@ -188,7 +188,7 @@ export class Library {
     const { thumbUrl: _thumb, ...current } = this.getTemplate(id)
     const old = new Map(current.params.map((p) => [p.key, p]))
     const params = readParams(join(dir, 'files')).map((p) => ({ ...p, label: old.get(p.key)?.label ?? p.label, enabled: old.get(p.key)?.enabled ?? p.group !== 'Timing' }))
-    writeFileSync(join(dir, 'template.json'), JSON.stringify({ ...current, params, version: current.version + 1 }, null, 2))
+    writeFileAtomic(join(dir, 'template.json'), JSON.stringify({ ...current, params, version: current.version + 1 }, null, 2))
     return this.getTemplate(id)
   }
 
@@ -208,7 +208,7 @@ export class Library {
     const chosen = Object.fromEntries(Object.entries(values).filter(([k]) => allowed.has(k)))
     if (Object.keys(chosen).length) writeParams(projectDir, chosen)
     const { thumbUrl: _thumb, ...data } = template
-    writeFileSync(join(dir, 'template.json'), JSON.stringify({ ...data, lastUsedAt: new Date().toISOString() }, null, 2))
+    writeFileAtomic(join(dir, 'template.json'), JSON.stringify({ ...data, lastUsedAt: new Date().toISOString() }, null, 2))
   }
 
   // ---- Components ---------------------------------------------------------------------------
@@ -246,7 +246,7 @@ export class Library {
     const component: LibraryComponent = {
       id, ...input, file: basename(file), assets, ...compositionMeta(html), createdAt: new Date().toISOString(), source: project.name
     }
-    writeFileSync(join(dirs.components, id, 'component.json'), JSON.stringify(component, null, 2))
+    writeFileAtomic(join(dirs.components, id, 'component.json'), JSON.stringify(component, null, 2))
     return component
   }
 

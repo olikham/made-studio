@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { SpokenHit } from '@shared/transcript-search'
 import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
 import {
-  Bot, Briefcase, ChevronRight, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, Network, Palette,
+  AudioLines, Bot, Briefcase, ChevronRight, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, Network, Palette,
   PanelLeft, Clock, FileText, Plus, PoundSterling, Radar, Receipt, Scan, Scissors, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
 import { keyLabel } from '@shared/shortcuts'
@@ -10,6 +11,7 @@ import { api, attempt, cx, roughAssembly, useApp, useShortcuts, type Page } from
 import { IconButton, Kbd, Tip } from './ui'
 import { importFootage } from './pages/actions'
 import { zoomToSelection } from './workspace/timeline'
+import { FOOTAGE_FOCUS, footageFocus } from './workspace/footage'
 import { openDialog } from './pages/money'
 import { useRecords } from './pages/business-ui'
 
@@ -161,6 +163,21 @@ export function CommandMenu() {
   const app = useApp.getState
   const current = projects.find((p) => p.id === projectId)
   const clients = useRecords('clients').items ?? []
+  // Spoken moments in every project's footage (V7), asked for once typing pauses.
+  const [search, setSearch] = useState('')
+  const [said, setSaid] = useState<{ query: string; hits: SpokenHit[] }>({ query: '', hits: [] })
+  useEffect(() => { if (!palette) setSearch('') }, [palette])
+  useEffect(() => {
+    const query = search.trim()
+    if (query.length < 3) { setSaid({ query, hits: [] }); return }
+    const timer = setTimeout(() => void api('transcripts.search', { query, projectId: projectId ?? null }).then((hits) => setSaid({ query, hits }), () => setSaid({ query, hits: [] })), 150)
+    return () => clearTimeout(timer)
+  }, [search, projectId])
+  const openMoment = (hit: SpokenHit) => {
+    footageFocus.current = { projectId: hit.projectId, relPath: hit.relPath, lineIndex: hit.lineIndex }
+    app().go('workspace', hit.projectId)
+    setTimeout(() => window.dispatchEvent(new Event(FOOTAGE_FOCUS)), 60)
+  }
   const entry = (label: string, icon: LucideIcon, work: () => unknown, hint?: string, value = label) => {
     const Icon = icon
     return (
@@ -177,9 +194,9 @@ export function CommandMenu() {
         <Dialog.Popup className="fixed top-[14vh] left-1/2 z-50 w-[min(600px,calc(100vw-48px))] -translate-x-1/2 overflow-hidden rounded-lg bg-panel shadow-(--shadow) outline-none">
           <Dialog.Title className="sr-only">Command menu</Dialog.Title>
           <Command label="Command menu" loop>
-            <Command.Input autoFocus placeholder="Search projects and commands" className="h-11 w-full border-b border-line bg-transparent px-4 text-base outline-none placeholder:text-fg-3" />
+            <Command.Input autoFocus value={search} onValueChange={setSearch} placeholder="Search projects, commands and what was said in footage" className="h-11 w-full border-b border-line bg-transparent px-4 text-base outline-none placeholder:text-fg-3" />
             <Command.List className="max-h-[52vh] overflow-auto p-1.5">
-              <Command.Empty className="px-3 py-8 text-center text-xs text-fg-3">No matching command or project.</Command.Empty>
+              <Command.Empty className="px-3 py-8 text-center text-xs text-fg-3">No matching command, project or spoken words.</Command.Empty>
               <Command.Group heading="Actions">
                 {entry('Create a video', Plus, () => useApp.setState({ newProject: true }), 'Ctrl N')}
                 {current && entry(`Continue ${current.name}`, Clapperboard, () => app().go('workspace', current.id), 'Ctrl 3')}
@@ -215,6 +232,20 @@ export function CommandMenu() {
               {clients.length > 0 && (
                 <Command.Group heading="Clients">
                   {clients.map((c) => entry(c.name, Users, () => { useApp.setState({ focus: c.id }); app().go('clients') }, c.company, `client ${c.name} ${c.company} ${c.id}`))}
+                </Command.Group>
+              )}
+              {said.hits.length > 0 && said.query === search.trim() && (
+                <Command.Group heading="Said in footage">
+                  {said.hits.map((h) => (
+                    <Command.Item key={`${h.projectId}|${h.relPath}|${h.time}`} value={`${search} said ${h.projectName} ${h.relPath} ${h.time}`} onSelect={run(() => openMoment(h))} data-testid="said-hit">
+                      <AudioLines size={14} strokeWidth={1.75} className="shrink-0 text-fg-3" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{h.highlight ? <>{h.line.slice(0, h.highlight[0])}<mark className="rounded-[3px] bg-accent-soft px-0.5 text-fg">{h.line.slice(h.highlight[0], h.highlight[1])}</mark>{h.line.slice(h.highlight[1])}</> : h.line}</span>
+                        <span className="block truncate text-2xs text-fg-3">{h.projectName} · {h.relPath.split('/').pop()}</span>
+                      </span>
+                      <span className="tnum shrink-0 font-mono text-2xs text-fg-3">{Math.floor(h.time / 60)}:{(h.time % 60).toFixed(1).padStart(4, '0')}</span>
+                    </Command.Item>
+                  ))}
                 </Command.Group>
               )}
               <Command.Group heading="Go to">

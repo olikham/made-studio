@@ -47,3 +47,19 @@ Single-key shortcuts are ignored while you type or a dialog or menu is open.
 | `Ctrl+Z` | Undo mark |
 | `Ctrl+Shift+Z` or `Ctrl+Y` | Redo mark |
 | `Enter` | Finish typing a note |
+
+## Compare versions (render queue)
+| Keys | Action |
+|---|---|
+| `Space` / `K` | Play or pause both |
+| `L` | Play |
+| `J` | Back one second |
+| `←` / `→` | One frame |
+| `W` | Switch between side by side and wipe |
+| `←` / `→` on the wipe handle | Move the wipe |
+
+## Review page (in the client's browser)
+| Keys | Action |
+|---|---|
+| `N` | Pause and start a note |
+| `Ctrl+Enter` | Add the note at this moment |

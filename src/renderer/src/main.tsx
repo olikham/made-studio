@@ -2,12 +2,10 @@ import { Component, lazy, StrictMode, Suspense, useEffect, useLayoutEffect, type
 import { createRoot } from 'react-dom/client'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Toaster } from 'sonner'
-import '@hyperframes/player'
 import './styles.css'
 import { api, attempt, cx, shortcutFor, useApp } from './lib'
 import { Button, Spinner } from './ui'
 import { CommandMenu, Sidebar, TitleBar, toggleSidebar } from './shell'
-import { GraphView } from './graph'
 import { Aurora } from './aurora'
 import { Intro } from './intro'
 import { Fx, installTransitions } from './fx'
@@ -31,6 +29,7 @@ const Portfolio = lazyPage(() => import('./pages/portfolio'), 'Portfolio')
 const Finances = lazyPage(() => import('./pages/finances'), 'Finances')
 const EditorsPage = lazyPage(() => import('./pages/editors'), 'EditorsPage')
 const Styles = lazyPage(() => import('./pages/styles'), 'Styles')
+const GraphView = lazyPage(() => import('./graph'), 'GraphView')
 
 class Boundary extends Component<{ children: ReactNode; page: string }, { error: Error | null }> {
   state = { error: null as Error | null }

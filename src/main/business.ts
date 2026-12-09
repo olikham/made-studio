@@ -1,7 +1,7 @@
 /** Phase 3 records in SQLite, plus the finance, analysis and reminder views built from them. */
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import {
   RECORDS, analyse, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders, styleFile,
   type Analysis, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
@@ -11,10 +11,10 @@ import { balanceToInvoice, nextInvoiceNumber } from '@shared/invoice'
 import { split } from '@shared/proposals'
 import type { Project } from '@shared/types'
 import type { Database } from './db'
-import { dirs } from './env'
+import { dataDir, dirs } from './env'
 import { snapshot } from './hyperframes'
 import type { Library } from './library'
-import { isInside, mediaUrl } from './paths'
+import { isInside, mediaUrl, writeFileAtomic } from './paths'
 import type { Projects } from './projects'
 import type { SettingsStore } from './settings'
 
@@ -24,6 +24,29 @@ const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:
 const VIDEO = ['.mp4', '.mov', '.webm', '.m4v']
 const IMAGE = ['.png', '.jpg', '.jpeg', '.webp']
 
+/**
+ * Portfolio files live in the data folder. They are stored relative to it ("portfolio/<id>/thumb.png"),
+ * so a data folder that moves drive or comes back from a backup still finds them. Paths outside the data
+ * folder (a render in a project) stay absolute.
+ */
+export function storeDataPath(path: string, root = dataDir): string {
+  if (!path || !isAbsolute(path) || !isInside(root, path)) return path
+  return relative(root, path).split(sep).join('/')
+}
+
+/** The file a stored portfolio path means today. An absolute path from an older data folder is found again by its portfolio/… tail. */
+export function resolveDataPath(stored: string, root = dataDir): string {
+  if (!stored) return ''
+  if (!isAbsolute(stored)) return join(root, ...stored.split('/'))
+  if (isInside(root, stored)) return stored
+  const tail = /[\\/]portfolio[\\/](.+)$/.exec(stored)
+  if (tail) {
+    const moved = join(root, 'portfolio', ...tail[1].split(/[\\/]/))
+    if (existsSync(moved)) return moved
+  }
+  return stored
+}
+
 /** What the interface needs to show an example: a playable or viewable address, and what it is. */
 function decorateExample(e: StyleExample): StyleExample {
   if (!e.path) return { ...e, url: null, kind: 'link' }
@@ -32,7 +55,26 @@ function decorateExample(e: StyleExample): StyleExample {
 }
 
 export class Business {
-  constructor(private db: Database, private projects: Projects, private settings: SettingsStore, private library: Library) {}
+  constructor(private db: Database, private projects: Projects, private settings: SettingsStore, private library: Library) {
+    this.relativisePortfolio()
+  }
+
+  /** Once per start: rewrite portfolio paths that are absolute (older records, or a moved data folder) as data-relative. */
+  private relativisePortfolio(): void {
+    for (const row of this.db.all<Row>("SELECT * FROM records WHERE kind = 'portfolio'")) {
+      try {
+        const data = JSON.parse(row.data) as Record<string, unknown>
+        let changed = false
+        for (const field of ['thumbnail', 'preview']) {
+          const value = data[field]
+          if (typeof value !== 'string' || !value) continue
+          const next = storeDataPath(resolveDataPath(value))
+          if (next !== value) { data[field] = next; changed = true }
+        }
+        if (changed) this.db.run('UPDATE records SET data = ? WHERE kind = ? AND id = ?', JSON.stringify(data), 'portfolio', row.id)
+      } catch { /* a record that does not parse is left as it is */ }
+    }
+  }
 
   private decorate<K extends RecordKind>(kind: K, row: Row): RecordTypes[K] {
     const record = { ...RECORDS[kind].parse(JSON.parse(row.data)), id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt }
@@ -42,8 +84,9 @@ export class Business {
     }
     if (kind !== 'portfolio') return record as RecordTypes[K]
     const p = record as unknown as PortfolioPiece
+    const thumbnail = resolveDataPath(p.thumbnail), preview = resolveDataPath(p.preview)
     const url = (path: string) => (path && existsSync(path) ? mediaUrl(path) : null)
-    return { ...p, thumbUrl: url(p.thumbnail), previewUrl: url(p.preview) } as RecordTypes[K]
+    return { ...p, thumbnail, preview, thumbUrl: url(thumbnail), previewUrl: url(preview) } as RecordTypes[K]
   }
 
   list<K extends RecordKind>(kind: K): RecordTypes[K][] {
@@ -61,6 +104,7 @@ export class Business {
 
   save<K extends RecordKind>(kind: K, id: string | null, input: unknown): RecordTypes[K] {
     const data = RECORDS[kind].parse(input) as Record<string, unknown>
+    if (kind === 'portfolio') for (const field of ['thumbnail', 'preview']) if (typeof data[field] === 'string') data[field] = storeDataPath(resolveDataPath(data[field] as string))
     // Example files are only ever copies Made Studio made itself, so a style cannot point anywhere else on disk.
     if (kind === 'styles') data.examples = (data as StyleInput).examples.map((e) => (e.path && !isInside(dirs.styles, e.path) ? { ...e, path: '' } : e))
     const now = new Date().toISOString()
@@ -133,14 +177,14 @@ export class Business {
     }
     // Examples removed from the style, or left by a style the project no longer uses, go too.
     for (const name of readdirSync(folder)) if (!wanted.has(name)) rmSync(join(folder, name), { force: true })
-    writeFileSync(file, styleFile({ ...style, examples: style.examples.filter((e) => !e.path || existsSync(e.path)) }))
+    writeFileAtomic(file, styleFile({ ...style, examples: style.examples.filter((e) => !e.path || existsSync(e.path)) }))
     return style.name
   }
 
   // ------------------------------------------------------------ portfolio
 
   /** A portfolio piece from a finished project: its latest completed render and a poster frame. */
-  async fromProject(projectId: string, renders: { projectId: string; status: string; output: string; finishedAt: string | null }[]): Promise<PortfolioPiece> {
+  async fromProject(projectId: string, renders: { projectId: string; status: string; output: string; finishedAt: string | null; cover?: string | null }[]): Promise<PortfolioPiece> {
     const project = this.projects.get(projectId)
     const render = renders.filter((r) => r.projectId === projectId && r.status === 'completed' && existsSync(r.output))
       .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
@@ -155,6 +199,8 @@ export class Business {
     mkdirSync(folder, { recursive: true })
     const thumb = join(folder, 'thumb.png')
     try {
+      // The cover chosen for the render wins; otherwise a frame 40% of the way in.
+      if (render?.cover && existsSync(render.cover)) { copyFileSync(render.cover, thumb); return this.save('portfolio', piece.id, { ...piece, thumbnail: thumb }) }
       const frame = await snapshot(project.dir, Math.max(0, project.duration * 0.4))
       copyFileSync(join(project.dir, frame), thumb)
       rmSync(dirname(join(project.dir, frame)), { recursive: true, force: true })

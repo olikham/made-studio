@@ -120,21 +120,38 @@ function upgrade(dir: string, entry: FootageLog): FootageLog {
 }
 
 /** Speech of every logged clip placed on the timeline, in film time. */
-async function placeSpeech(dir: string, t: Timeline | null, logs: FootageLog[]): Promise<FilmLine[]> {
+export interface Placement { start: number; end: number; mediaStart: number; playbackRate: number }
+
+/**
+ * Where each logged speech clip plays on the timeline: its film start and end, the point in the file it
+ * starts from and its speed (asked of HyperFrames; plain start and end when it cannot say).
+ */
+export async function speechPlacements(dir: string, t: Timeline | null, logs: FootageLog[], limit = 12): Promise<{ log: FootageLog; place: Placement }[]> {
   if (!t) return []
   const bySrc = new Map(logs.filter((l) => l.speech).map((l) => [l.relPath.toLowerCase(), l]))
   const clips = t.tracks.flatMap((track) => track.clips)
     .filter((c) => c.src && (c.tag === 'video' || c.tag === 'audio') && bySrc.has(c.src.replace(/^\.\//, '').toLowerCase()))
-    .slice(0, 12)
-  const lines: FilmLine[] = []
+    .slice(0, limit)
+  const out: { log: FootageLog; place: Placement }[] = []
   for (const clip of clips) {
     const log = bySrc.get(clip.src!.replace(/^\.\//, '').toLowerCase())!
     const ref = clip.ref ?? (clip.elementId ? `#${clip.elementId}` : null)
     const place = ref
       ? readPlacement(extractJson((await hf(['audio', '--dir', dir, '--element', ref, '--only', 'kind', '--quality', 'local', '--json'], { cwd: dir, timeoutMs: 60_000 })).stdout))
       : null
-    lines.push(...placeLines(log.lines, log.relPath, place ?? { start: clip.start, end: clip.end, mediaStart: 0, playbackRate: 1 }))
+    out.push({ log, place: place ?? { start: clip.start, end: clip.end, mediaStart: 0, playbackRate: 1 } })
   }
+  return out
+}
+
+/** Every word of a logged clip with its time in the file, or none when the word file is missing. */
+export function wordsOf(dir: string, log: FootageLog): ReturnType<typeof parseWords> {
+  const file = log.wordsFile ? join(dir, log.wordsFile) : join(root(dir), slug(log.relPath), 'transcript.json')
+  try { return parseWords(JSON.parse(readFileSync(file, 'utf8'))) } catch { return [] }
+}
+
+async function placeSpeech(dir: string, t: Timeline | null, logs: FootageLog[]): Promise<FilmLine[]> {
+  const lines = (await speechPlacements(dir, t, logs)).flatMap(({ log, place }) => placeLines(log.lines, log.relPath, place))
   return lines.sort((a, b) => a.start - b.start)
 }
 

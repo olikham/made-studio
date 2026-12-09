@@ -3,7 +3,7 @@ import { createReadStream, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, Menu, Notification, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell } from 'electron'
 import { ZodError } from 'zod'
 import type { Channel } from '@shared/types'
 import { Database } from './db'
@@ -11,6 +11,7 @@ import { dataDir, dirs, log, writeShims } from './env'
 import { createHandlers, createServices, type Services } from './ipc'
 import { isInside } from './paths'
 import { nodeBin } from './proc'
+import { stopWarmChecks } from './hyperframes'
 
 const __dir = import.meta.dirname
 
@@ -137,9 +138,20 @@ function createWindow(theme: 'dark' | 'light') {
     return { action: 'deny' }
   })
   contents.on('will-navigate', (event) => event.preventDefault())
+  // Reload a crashed window, but not in a loop: after 3 crashes in a minute, say so and stop.
+  const crashes: number[] = []
   contents.on('render-process-gone', (_e, details) => {
     log('error', 'renderer stopped', details)
-    if (details.reason !== 'clean-exit') contents.reload()
+    if (details.reason === 'clean-exit') return
+    const now = Date.now()
+    crashes.push(now)
+    while (crashes.length && now - crashes[0] > 60_000) crashes.shift()
+    if (crashes.length <= 3) { contents.reload(); return }
+    void dialog.showMessageBox({
+      type: 'error', title: 'Made Studio', buttons: ['Try again', 'Quit'], defaultId: 1,
+      message: 'The window keeps closing unexpectedly.',
+      detail: `It stopped ${crashes.length} times in the last minute (${details.reason}). Your projects are saved. The log is in ${dirs.logs}.`
+    }).then(({ response }) => { if (response === 0) { crashes.length = 0; contents.reload() } else app.quit() })
   })
   contents.on('console-message', (event) => { if (event.level === 'error') log('error', `renderer: ${event.message}`) })
   window.once('ready-to-show', () => window?.show())
@@ -165,7 +177,10 @@ if (!app.requestSingleInstanceLock()) {
       note.on('click', () => { window?.show(); window?.focus() })
       note.show()
     })
-    try { db.backup(dirs.backups, services.settings.get().backupKeep) } catch (error) { log('error', 'backup', error) }
+    // A daily backup at start, and an hourly look so an app left open for days still backs up each day.
+    const backup = () => { try { db.backup(dirs.backups, services.settings.get().backupKeep) } catch (error) { log('error', 'backup', error) } }
+    backup()
+    setInterval(backup, 60 * 60_000)
     // Reminders once shortly after start, then hourly; each item is shown at most once a day.
     setTimeout(() => { try { services.remind() } catch (error) { log('error', 'reminders', error) } }, 15_000)
     setInterval(() => { try { services.remind() } catch (error) { log('error', 'reminders', error) } }, 60 * 60_000)
@@ -206,7 +221,10 @@ if (!app.requestSingleInstanceLock()) {
       services.assetLibrary.close()
       services.previews.stopAll()
       services.editors.cancelAll()
-      void services.agents.stopAll().finally(() => setTimeout(() => app.quit(), 300))
+      // HyperFrames leaves a warm-check daemon running for each project after a check; end ours too.
+      const dirs = (() => { try { return services.projects.list().map((p) => p.dir) } catch { return [] } })()
+      void Promise.all([services.agents.stopAll(), stopWarmChecks(dirs).catch((error) => log('error', 'warm checks', error))])
+        .finally(() => setTimeout(() => app.quit(), 300))
     })
   })
   app.on('window-all-closed', () => app.quit())

@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beatsSection, type BeatMap } from '@shared/beats'
 import { footageSection, type FilmLine, type FootageLog } from '@shared/footage'
 import { STATUS_LABELS, type Asset, type Project, type Timeline } from '@shared/types'
+import { writeFileAtomic } from './paths'
 
 export interface ContextInput {
   project: Project
@@ -110,5 +111,5 @@ ${notes.replace(/^# Project notes\s*/, '').trim() || '(none recorded)'}
 export function writeContext(input: ContextInput): void {
   const notesPath = join(input.project.dir, 'studio', 'NOTES.md')
   const notes = existsSync(notesPath) ? readFileSync(notesPath, 'utf8').slice(0, 20_000) : ''
-  writeFileSync(join(input.project.dir, 'PROJECT_CONTEXT.md'), buildContext(input, notes))
+  writeFileAtomic(join(input.project.dir, 'PROJECT_CONTEXT.md'), buildContext(input, notes))
 }

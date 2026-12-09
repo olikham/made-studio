@@ -14,11 +14,11 @@ vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: ()
 const { isInside, within, slugify } = await import('../src/main/paths')
 const { childEnv, extractJson } = await import('../src/main/proc')
 const { claudeParser, codexParser, claudeArgs, codexArgs, suggestRule } = await import('../src/main/agents/adapters')
-const { composePrompt, agentRequest } = await import('../src/main/agents/runner')
+const { AgentRunner, composePrompt, agentRequest } = await import('../src/main/agents/runner')
 const { parseCatalog } = await import('../src/main/agents/detect')
 const { mergeEvent } = await import('../src/shared/types')
-const { parseProgress, resolveResolution, renderArgs, qualityChecks } = await import('../src/main/render')
-const { parseCheck, parseTimeline } = await import('../src/main/hyperframes')
+const { parseProgress, progressGate, resolveResolution, renderArgs, qualityChecks } = await import('../src/main/render')
+const { ownWarmChecks, parseCheck, parseTimeline } = await import('../src/main/hyperframes')
 const { adaptStarter, projectInput } = await import('../src/main/projects')
 const { Locks } = await import('../src/main/locks')
 const { addReferences, listReferences, removeReference } = await import('../src/main/references')
@@ -464,5 +464,45 @@ describe('edit routing', async () => {
     expect(preferredEditorId([{ ...gpt, signedIn: false }, { ...claude, signedIn: false }], null, '', 'manual')).toBe('c')
     expect(preferredEditorId([], null, '', 'manual')).toBe('manual')
     expect(preferredEditorId([claude], 'manual', '', 'manual')).toBe('manual')
+  })
+})
+
+describe('main-process hardening (U19)', () => {
+  it('frees the project when an edit cannot even be recorded', async () => {
+    const locks = new Locks()
+    const runner = new AgentRunner(
+      { run: () => { throw new Error('database is locked') }, all: () => [], get: () => undefined } as never,
+      { require: () => ({ id: '00000000-0000-4000-8000-0000000000a1', dir: sandbox }) } as never,
+      {} as never, {} as never,
+      { get: () => ({ consent: { codex: true, claude: true } }) } as never,
+      locks, () => {},
+      () => ({ resolve: () => ({ editor: { id: 'e1', provider: 'codex' } }) }) as never
+    )
+    await expect(runner.start({ projectId: '00000000-0000-4000-8000-0000000000a1', agent: 'codex', editorId: '00000000-0000-4000-8000-0000000000e1', model: '', effort: '', role: 'editor', text: 'Tighten the hook.', time: null, range: null, attachments: [], resume: false })).rejects.toThrow(/database is locked/)
+    expect(locks.get('00000000-0000-4000-8000-0000000000a1')).toBeNull()
+    expect(runner.working().size).toBe(0)
+  })
+
+  it('saves render progress at most every 250 ms, but every new stage at once', () => {
+    const gate = progressGate(250)
+    expect(gate(false, 1000)).toBe(true)
+    expect(gate(false, 1100)).toBe(false)
+    expect(gate(true, 1120)).toBe(true)
+    expect(gate(false, 1300)).toBe(false)
+    expect(gate(false, 1371)).toBe(true)
+  })
+
+  it('stops only our own warm-check daemons', () => {
+    const script = String.raw`E:\Made Studio\node_modules\hyperframes\dist\warmCheck.js`
+    const mine = String.raw`E:\Made Studio Projects\acme-launch`
+    const node = String.raw`"C:\Program Files\nodejs\node.exe"`
+    const list = [
+      { ProcessId: 1, CommandLine: `${node} "${script}" 300000 "${mine}" --json --no-cache` },
+      { ProcessId: 2, CommandLine: `${node} "${script}" 300000 "${String.raw`D:\Someone Else\project`}" --json` },
+      { ProcessId: 3, CommandLine: `${node} "${String.raw`D:\other-install\node_modules\hyperframes\dist\warmCheck.js`}" 300000 "${mine}"` },
+      { ProcessId: 4, CommandLine: `${node} "${script}" 300000 "${mine}-v2" --json` },
+      { ProcessId: 5, CommandLine: null }
+    ]
+    expect(ownWarmChecks(list, script, [mine])).toEqual([1])
   })
 })

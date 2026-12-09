@@ -2,13 +2,13 @@
  * Builds the rough assembly into a project's index.html from its footage log (see
  * src/shared/assembly.ts). The caller holds the project's checkpoint lock and saves checkpoints.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assemblyHtml, assemblyMarkdown, cutsOf, keptSegments, keptWords, layout } from '@shared/assembly'
 import { parseWords, type FootageLog } from '@shared/footage'
 import type { Asset } from '@shared/types'
 import { cachedFootage } from './footage'
-import { within } from './paths'
+import { within, writeFileAtomic } from './paths'
 
 export interface AssemblyResult { clips: number; total: number; source: string; sourceDuration: number | null; cut: number; music: string | null }
 
@@ -33,10 +33,10 @@ export function buildAssembly(dir: string, assets: Asset[]): AssemblyResult {
   const input = { video: speech.relPath, clips, total, music: music ? { src: music.relPath, duration: music.duration } : null }
   const index = join(dir, 'index.html')
   const html = assemblyHtml(readFileSync(index, 'utf8'), input)
-  writeFileSync(index, html)
+  writeFileAtomic(index, html)
   const scored = html.includes('id="assembly-music"')
   const cuts = cutsOf(segments, clips, speech.fillers ?? [], speech.retakes ?? [])
   mkdirSync(join(dir, 'studio'), { recursive: true })
-  writeFileSync(join(dir, 'studio', 'ASSEMBLY.md'), assemblyMarkdown({ ...input, music: scored ? input.music : null, sourceDuration: speech.duration, cuts, segments }))
+  writeFileAtomic(join(dir, 'studio', 'ASSEMBLY.md'), assemblyMarkdown({ ...input, music: scored ? input.music : null, sourceDuration: speech.duration, cuts, segments }))
   return { clips: clips.length, total, source: speech.relPath, sourceDuration: speech.duration, cut: cuts.reduce((s, c) => s + c.removed, 0), music: scored ? music!.relPath : null }
 }

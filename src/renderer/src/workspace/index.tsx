@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
-import { ArrowLeft, Redo2, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Redo2, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, Captions, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { api, attempt, cx, shortcutFor, timecode, useApp, useShortcuts } from '../lib'
@@ -49,6 +49,13 @@ function Validation({ open, onClose }: { open: boolean; onClose: () => void }) {
   )
 }
 
+/** Writes the captions files beside the renders and shows them in Explorer. */
+async function exportCaptions(projectId: string) {
+  const result = await attempt(() => api('captions.export', { projectId }), 'Could not make the captions')
+  if (result === null) toast.info('No captions to make', { description: 'Captions come from logged speech that plays on the timeline. Log the footage first.' })
+  else if (result) toast.success(`Captions saved · ${result.cues} ${result.cues === 1 ? 'cue' : 'cues'}`, { action: { label: 'Show', onClick: () => void api('shell.reveal', { path: result.srt }) } })
+}
+
 function RenderDialog({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
   const settings = useApp((s) => s.settings!)
   const [form, setForm] = useState<RenderSettings | null>(null)
@@ -76,6 +83,7 @@ function RenderDialog({ project, open, onClose }: { project: Project; open: bool
         <Field label="Format"><Select label="Format" value={form.format} onChange={(format) => set({ format })} options={[{ value: 'mp4', label: 'MP4 (H.264)' }, { value: 'webm', label: 'WebM' }, { value: 'mov', label: 'MOV (ProRes)' }]} /></Field>
         <Field label="Frame rate"><Select label="Frame rate" value={String(form.fps)} onChange={(v) => set({ fps: Number(v) })} options={[...new Set([project.fps, 24, 25, 30, 50, 60])].sort((a, b) => a - b).map((f) => ({ value: String(f), label: `${f} fps` }))} /></Field>
         <div className="flex items-end pb-1"><Switch checked={form.gpu && form.format === 'mp4'} onChange={(gpu) => set({ gpu })} label="GPU encode (NVENC)" hint="Encoding step only" /></div>
+        <div className="col-span-2"><Switch checked={(form.loudness ?? (form.quality === 'delivery' ? 'platform' : 'off')) === 'platform'} onChange={(on) => set({ loudness: on ? 'platform' : 'off' })} label="Finish loudness to −14 LUFS" hint="Measures the finished mix and sets one even gain, peaks under −1 dBTP. The picture is not re-encoded." /></div>
       </div>
     </Dialog>
   )
@@ -168,6 +176,7 @@ export function Workspace({ projectId }: { projectId: string }) {
             'separator',
             { label: 'Open storyboard', icon: Clapperboard, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'storyboard' })) },
             { label: 'Open QA', icon: ListChecks, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'qa' })) },
+            { label: 'Export captions (SRT, VTT)', icon: Captions, onSelect: () => void exportCaptions(project.id) },
             'separator',
             { label: 'Save as template', icon: LayoutTemplate, disabled: !!busy, onSelect: () => setSaving('template') },
             { label: 'Save a component', icon: Component, onSelect: () => setSaving('component') },

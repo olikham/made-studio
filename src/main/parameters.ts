@@ -1,7 +1,8 @@
 /** Reads and writes composition parameters across a project's composition files. */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { applyParams, detectParams, type Param } from '@shared/params'
+import { writeFileAtomic } from './paths'
 
 function compositionFiles(dir: string): string[] {
   const files = existsSync(join(dir, 'index.html')) ? ['index.html'] : []
@@ -37,7 +38,7 @@ export function writeParams(dir: string, values: Record<string, string>): { chan
   })
   const errors = results.flatMap((r) => r.errors)
   if (errors.length) throw new Error(errors.slice(0, 3).join(' '))
-  for (const r of results) if (r.html !== r.before) writeFileSync(r.path, r.html)
+  for (const r of results) if (r.html !== r.before) writeFileAtomic(r.path, r.html)
   const missing = [...results.flatMap((r) => r.missing), ...unknown.map((k) => k.split('|').pop() ?? k)]
   const differing = params.filter((p) => p.key in values && String(values[p.key]) !== p.value).length
   return { changed: Math.max(0, differing - results.flatMap((r) => r.missing).length), missing }

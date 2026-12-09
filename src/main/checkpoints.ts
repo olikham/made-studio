@@ -5,7 +5,7 @@ import { dataDir } from './env'
 import { run } from './proc'
 
 const EXCLUDE = [
-  'renders/', 'node_modules/', '.hyperframes/', '.studio/', '.git/', '.env*',
+  'renders/', 'node_modules/', '.hyperframes/', '.studio/', '.git/', '.env*', '*.tmp-*',
   ...['mp4', 'mov', 'webm', 'mkv', 'avi', 'mxf', 'wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg',
     'png', 'jpg', 'jpeg', 'webp', 'gif', 'tif', 'tiff', 'psd', 'zip']
     .flatMap((ext) => [`*.${ext}`, `*.${ext.toUpperCase()}`])

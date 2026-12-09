@@ -33,7 +33,7 @@ const nav = async (name) => {
 const dialog = () => page.getByRole('dialog')
 const openProject = async (name) => {
   await page.keyboard.press('Control+k')
-  await page.getByPlaceholder('Search projects and commands').fill(name)
+  await page.getByPlaceholder(/^Search projects, commands/).fill(name)
   await page.keyboard.press('Enter')
   await page.getByTestId('agent-panel').waitFor({ timeout: 60_000 })
 }

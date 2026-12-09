@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, appendFileSync, rmSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs'
 import { copyFile, cp } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
@@ -8,10 +8,14 @@ import { FORMATS, type FormatId, type Project, type QaItem, type RenderJob, type
 import type { Database } from './db'
 import { dirs, hyperframesCli, log } from './env'
 import { hf, timeline } from './hyperframes'
-import { flashItems, loudnessItems } from '@shared/platform-checks'
+import { flashItems, loudnessItems, loudnessPlan, loudnormArgs, loudnormFilter, parseLoudnorm } from '@shared/platform-checks'
 import type { Locks } from './locks'
 import { audioLevels, probe, thumbnail, type Probe } from './media'
-import { mediaUrl, slugify } from './paths'
+import { mediaUrl, renameWithRetry, slugify, writeFileAtomic } from './paths'
+import { coverPaths } from './covers'
+import { zipFolder } from './zip'
+import { writeReviewPage } from './review-page'
+import { deliveryNote } from '@shared/delivery'
 import { childEnv, extractJson, findExecutable, killTree, nodeBin, run } from './proc'
 import type { Projects } from './projects'
 import type { SettingsStore } from './settings'
@@ -22,7 +26,8 @@ export const renderSettings = z.object({
   quality: z.enum(['draft', 'looks', 'delivery']),
   fps: z.number().int().min(1).max(120),
   resolution: z.enum(['native', 'double']),
-  gpu: z.boolean()
+  gpu: z.boolean(),
+  loudness: z.enum(['off', 'platform']).optional()
 })
 
 /** The player renders at the composition's size, or an exact 2x upscale for 4K. */
@@ -49,6 +54,19 @@ export function renderArgs(dir: string, output: string, s: RenderSettings, p: { 
 const STAGES: Record<string, string> = {
   compile: 'Compiling composition', extract_video: 'Extracting video frames', process_audio: 'Processing audio',
   start_browsers: 'Starting capture', capture: 'Capturing frames', encode: 'Encoding', assemble: 'Assembling'
+}
+
+/**
+ * Pure: whether a progress update should be saved and sent. A new stage always is; the percentage within
+ * a stage at most once every `ms`, so a fast render does not write the database hundreds of times a second.
+ */
+export function progressGate(ms = 250): (stageChanged: boolean, now?: number) => boolean {
+  let last = -Infinity
+  return (stageChanged, now = Date.now()) => {
+    if (!stageChanged && now - last < ms) return false
+    last = now
+    return true
+  }
 }
 
 export function parseProgress(line: string): { progress: number; stage: string } | null {
@@ -123,6 +141,7 @@ export class RenderQueue {
     const project = this.projects.require(projectId)
     const settings = renderSettings.parse(raw)
     settings.resolution = resolveResolution(settings.preset, project)
+    settings.loudness ??= settings.quality === 'delivery' ? 'platform' : 'off'
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
     const id = randomUUID()
     const job: RenderJob = {
@@ -166,19 +185,24 @@ export class RenderQueue {
     this.save(current)
     const args = renderArgs(project.dir, job.output, job.settings, project, concurrency)
     writeFileSync(this.logPath(job.id), `hyperframes ${args.join(' ')}\n\n`)
+    // One open stream for the log, not a file open and close for every line HyperFrames prints.
+    const logFile = createWriteStream(this.logPath(job.id), { flags: 'a' })
+    logFile.on('error', (error) => log('error', 'render log', error))
+    const gate = progressGate()
     const result = await run(nodeBin(), [hyperframesCli, ...args], {
       cwd: project.dir, timeoutMs: 4 * 3600_000,
       env: childEnv(concurrency > 1 ? { HYPERFRAMES_RENDER_LOCK: 'off' } : {}),
       onSpawn: (child) => { handle.child = child; if (handle.cancelled) killTree(child) },
       onLine: (line) => {
-        appendFileSync(this.logPath(job.id), line + '\n')
+        logFile.write(line + '\n')
         const progress = parseProgress(line)
         if (progress && (progress.stage !== current.stage || progress.progress !== current.progress)) {
+          const stageChanged = progress.stage !== current.stage
           current = { ...current, ...progress }
-          this.save(current)
+          if (gate(stageChanged)) this.save(current)
         }
       }
-    })
+    }).finally(() => new Promise<void>((done) => logFile.end(done)))
     const finishedAt = new Date().toISOString()
     if (handle.cancelled) {
       rmSync(job.output, { force: true }) // only the partial file this job created
@@ -189,8 +213,17 @@ export class RenderQueue {
       const reason = text.split('\n').filter((l) => /✗|error|Fix:|failed/i.test(l) && !l.includes('[Render:trace]')).slice(-6).join('\n')
       return this.save({ ...current, status: 'failed', stage: 'Failed', finishedAt, error: reason.slice(0, 1500) || `HyperFrames exited with code ${result.code}. Open the log for details.` })
     }
+    let finish: QaItem | null = null
+    if (job.settings.loudness === 'platform') {
+      this.save((current = { ...current, stage: 'Finishing audio loudness', progress: 99 }))
+      finish = await this.finishLoudness(job, handle).catch((error: Error) => {
+        log('error', 'loudness finish', error)
+        return { label: 'Loudness finish', status: 'warn' as const, detail: `Not applied: ${error.message.slice(0, 200)}` }
+      })
+    }
     this.save((current = { ...current, stage: 'Verifying output', progress: 99 }))
     const qa = await this.verify(project, job, handle)
+    if (finish) qa.push(finish)
     // Cancel pressed while the file was being checked: the run is cancelled, like during the render.
     if (handle.cancelled) {
       rmSync(job.output, { force: true })
@@ -198,6 +231,38 @@ export class RenderQueue {
     }
     await thumbnail(job.output, join(dirs.cache, `render-${job.id}.jpg`), 0.5)
     this.save({ ...current, status: 'completed', stage: 'Completed', progress: 100, finishedAt, size: statSync(job.output).size, qa })
+  }
+
+  /**
+   * Bring the rendered mix to the platform loudness: FFmpeg's loudnorm measures the whole file, then applies
+   * one linear gain (peaks limited) in a second pass. The picture is stream-copied. The result replaces the
+   * render only once it is complete, so a failure or cancel leaves the original. Null for a silent video.
+   */
+  private async finishLoudness(job: RenderJob, handle: Handle): Promise<QaItem | null> {
+    const onSpawn = (child: ChildProcess) => {
+      handle.checks.add(child)
+      child.once('exit', () => handle.checks.delete(child))
+      if (handle.cancelled) killTree(child)
+    }
+    const info = await probe(job.output)
+    if (!info.audioCodec) return null
+    const ffmpeg = findExecutable('ffmpeg') ?? 'ffmpeg'
+    const pass1 = await run(ffmpeg, ['-hide_banner', '-nostdin', '-i', job.output, '-map', '0:a:0', '-af', loudnormFilter(), '-f', 'null', '-'], { timeoutMs: 1800_000, onSpawn })
+    if (handle.cancelled) return null
+    const measure = parseLoudnorm(pass1.stderr)
+    if (!measure) throw new Error('FFmpeg did not report the loudness')
+    const plan = loudnessPlan(measure)
+    if (!plan.apply) return { label: 'Loudness finish', status: 'pass', detail: plan.reason }
+    const temp = job.output.replace(/(\.[a-z0-9]+)$/i, '.loudness-tmp$1')
+    try {
+      const pass2 = await run(ffmpeg, loudnormArgs(job.output, temp, job.settings.format, measure), { timeoutMs: 1800_000, onSpawn })
+      if (handle.cancelled) return null
+      if (pass2.code !== 0 || !existsSync(temp) || statSync(temp).size === 0) {
+        throw new Error(pass2.stderr.trim().split('\n').slice(-2).join(' ') || `FFmpeg exited with code ${pass2.code}`)
+      }
+      renameWithRetry(temp, job.output)
+    } finally { rmSync(temp, { force: true }) }
+    return { label: 'Loudness finish', status: 'pass', detail: plan.reason }
   }
 
   /** The checks run side by side; each process is registered so Cancel stops them all. */
@@ -229,6 +294,32 @@ export class RenderQueue {
     return [...(loudness ? items.filter((i) => i.label !== 'Audio clipping') : items), ...(loudness ?? []), ...(flashes ?? [])]
   }
 
+  /**
+   * An offline review page for a render (V5) in a new `review-v<N>` folder beside the deliveries:
+   * a copy of the video, review.html and a README, optionally zipped. Nothing is sent.
+   */
+  async reviewPage(id: string, zip: boolean): Promise<{ folder: string; page: string; zip: string | null }> {
+    const job = this.get(id)
+    if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render can be reviewed.')
+    if (job.settings.format === 'mov') throw new Error('Browsers cannot play ProRes MOV. Render an MP4 (a Review quality render is enough) for the review page.')
+    const project = this.projects.require(job.projectId)
+    const root = join(this.settings.get().exportsDir, slugify(project.client || 'no-client'), slugify(project.name))
+    let version = 1
+    while (existsSync(join(root, `review-v${version}`))) version++
+    const folder = join(root, `review-v${version}`)
+    const page = await writeReviewPage(folder, job.output, { title: project.name, client: project.client, version, key: `${project.id}:${job.id}` })
+    const archive = zip ? `${folder}-${slugify(project.name)}.zip` : null
+    if (archive) await zipFolder(folder, archive)
+    return { folder, page, zip: archive }
+  }
+
+  /** Records the cover chosen for a render (the files are written by src/main/covers.ts). */
+  setCover(id: string, png: string): RenderJob {
+    const job = { ...this.get(id), cover: png }
+    this.save(job)
+    return this.get(id)
+  }
+
   cancel(id: string): void {
     const handle = this.active.get(id)
     if (handle) {
@@ -252,7 +343,16 @@ export class RenderQueue {
   }
 
   /** Copy an approved render into an organised delivery folder. Existing deliveries are never overwritten. */
-  async deliver(id: string, includeSource: boolean): Promise<string> {
+  /**
+   * The delivery pack (V4): the video, captions and cover when there are any, a plain-English README and
+   * delivery.json, optionally zipped beside the folder. `extras` gives what the queue does not know itself:
+   * the captions writer and the QA issues closed so far. Nothing is sent anywhere.
+   */
+  async deliver(id: string, includeSource: boolean, extras: {
+    zip?: boolean
+    captions?: (folder: string) => Promise<unknown | null>
+    closedIssues?: () => { id: string; text: string }[]
+  } = {}): Promise<string> {
     const job = this.get(id)
     if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render can be delivered.')
     if (job.qa.some((q) => q.status === 'fail')) throw new Error('This render failed a quality check. Fix it and render again before delivering.')
@@ -268,10 +368,36 @@ export class RenderQueue {
       const skip = new Set(['renders', '.hyperframes', '.studio', '.claude', '.agents', 'node_modules', 'studio', 'CLAUDE.md', 'AGENTS.md', 'PROJECT_CONTEXT.md'])
       await cp(project.dir, join(folder, 'source'), { recursive: true, filter: (from) => !skip.has(relative(project.dir, from).split(sep)[0]) })
     }
-    writeFileSync(join(folder, 'delivery.json'), JSON.stringify({
-      project: project.name, client: project.client, version, file: name, deliveredAt: new Date().toISOString(),
-      settings: job.settings, checks: job.qa, sourceIncluded: includeSource
+    const captions = extras.captions ? !!(await extras.captions(folder).catch((error: Error) => { log('error', 'delivery captions', error); return null })) : false
+    const covers = job.cover ? coverPaths(job.output) : null
+    const cover = !!covers && existsSync(covers.png)
+    if (covers && cover) {
+      await copyFile(covers.png, join(folder, 'cover.png'))
+      if (existsSync(covers.jpg)) await copyFile(covers.jpg, join(folder, 'cover-1280.jpg'))
+    }
+    // What changed: issues closed now that were still open at the last delivery of this project.
+    const closed = extras.closedIssues?.() ?? []
+    const before = version > 1 ? (() => {
+      // A delivery made before this was recorded says nothing about what was closed: list nothing then.
+      try {
+        const ids = (JSON.parse(readFileSync(join(root, `v${version - 1}`, 'delivery.json'), 'utf8')) as { closedIssues?: string[] }).closedIssues
+        return Array.isArray(ids) ? new Set(ids) : null
+      } catch { return null }
+    })() : null
+    const fixed = before ? closed.filter((i) => !before.has(i.id)).map((i) => i.text) : []
+    const info = await probe(join(folder, name)).catch(() => null)
+    const deliveredAt = new Date()
+    writeFileAtomic(join(folder, 'README.txt'), deliveryNote({
+      project: project.name, client: project.client, version, file: name, job,
+      width: info?.width ?? project.width, height: info?.height ?? project.height, duration: info?.duration ?? project.duration,
+      captions, cover, sourceIncluded: includeSource, fixed, deliveredAt
+    }))
+    writeFileAtomic(join(folder, 'delivery.json'), JSON.stringify({
+      project: project.name, client: project.client, version, file: name, deliveredAt: deliveredAt.toISOString(),
+      settings: job.settings, checks: job.qa, sourceIncluded: includeSource, captions, cover,
+      closedIssues: closed.map((i) => i.id)
     }, null, 2))
+    if (extras.zip) await zipFolder(folder, `${folder}-${slugify(project.name)}.zip`)
     this.save({ ...job, delivered: folder })
     return folder
   }

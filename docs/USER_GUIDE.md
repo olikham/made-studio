@@ -26,6 +26,12 @@ to the editor with the words spoken then, so "this bit" always means the same th
 - A quick edit fills the composer with a full professional brief. Nothing is sent until you press
   Send, so add any detail first.
 
+## Find what was said
+Type three or more letters in the command menu (`Ctrl+K`). Under **Said in footage** it lists every
+logged clip, in every project, where those words are spoken, the current project first. Choosing one
+opens the project, the clip's footage log at that line (picked, ready for a paper edit) and moves the
+preview there when the line is in the cut.
+
 ## Footage log
 - Every imported video and audio clip is logged on this computer: speech is transcribed with word
   timings (Parakeet, or Whisper if installed; never a cloud service), shots are found, and an
@@ -59,8 +65,30 @@ to the editor with the words spoken then, so "this bit" always means the same th
   loudness (target −14 LUFS, a warning outside −16 to −12), true peak (a warning above −1 dBTP) and
   single-frame flashes. These three are warnings, never failures, so they never block delivery. The
   **QA** tab lists every result of the latest render under "Latest render verification".
+- **Loudness finish.** Delivery-quality renders (and any render with "Finish loudness" on) are
+  measured once more after rendering and given one even gain to land at −14 LUFS with peaks under
+  −1 dBTP. The picture is copied, not re-encoded. Silence and mixes already on target are left alone.
+  The QA row "Loudness finish" says what was done.
+- **Captions.** Project menu (⋯) → **Export captions (SRT, VTT)** writes captions from the logged
+  speech, placed where each clip plays on the timeline: two to five words a caption, a new one at each
+  pause or sentence end, fillers left out. Voiceover made inside the composition is not included.
+- **Cover.** In the render queue, **More → Choose cover…** offers moments from the render (black
+  frames and repeats left out) or any moment you type. It is saved beside the render as a PNG and a
+  1280-pixel JPEG, goes into the delivery folder and becomes the portfolio thumbnail.
 - **Deliver** asks you to confirm the visual checklist, then creates
-  `Exports\client\project\v1\`. Source files are included only if you switch that on.
+  `Exports\client\project\v1\` with the video, `captions.srt` and `captions.vtt` (when there is
+  logged speech), the cover (when chosen), a plain `README.txt` for the client and `delivery.json`.
+  From the second delivery on, the README lists the QA issues closed since the last one. **Also make
+  a .zip** puts one archive beside the folder. Source files are included only if you switch that on.
+  Nothing is sent: attach the folder or zip yourself.
+- **Review page.** **More → Make review page…** creates `review-v1\` with the video and
+  `review.html`. The client opens it in any browser, pauses where something should change, writes a
+  note (or presses `N`), then **Copy notes**. Paste what they send back into **QA → Client notes**:
+  every note becomes a timed issue. The page works offline and uploads nothing. Browsers cannot play
+  ProRes MOV, so review an MP4.
+- **Compare.** **More → Compare with…** plays two renders of the project together, side by side or
+  with a wipe you drag. One transport drives both; the project's timed QA notes are marked on the bar
+  (amber open, green fixed). Keys are in SHORTCUTS.md.
 
 ## Preview and timeline
 The preview is the official HyperFrames player. **HyperFrames Studio** in the same panel is the
