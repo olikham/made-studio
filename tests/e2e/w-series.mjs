@@ -2,11 +2,12 @@
  * Upgrade set W against the built app. Grows with each item: the bin (W5) first.
  * Uses its own copy of .e2e/smoke; never the real data folders. Nothing is sent anywhere.
  */
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { launch, work } from './harness.mjs'
+import { makeTalk } from './make-talk.mjs'
 
 const name = 'w-series'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -34,6 +35,10 @@ for (const [n, size, finishedAt] of [['old-a', 300_000, '2026-09-01T10:00:00.000
 db.close()
 /** Names in the Windows Recycle Bin (every drive). */
 const recycled = () => execFileSync('powershell.exe', ['-NoProfile', '-Command', '(New-Object -ComObject Shell.Application).NameSpace(10).Items() | ForEach-Object { $_.Name }'], { encoding: 'utf8' })
+
+const media = join(work, name, 'media')
+mkdirSync(media, { recursive: true })
+copyFileSync(makeTalk(join(work, 'media', 'talk.mp4')), join(media, 'talk.mp4'))
 
 const s = await launch(name, { MADE_STUDIO_PROJECTS_ROOT: join(work, name, 'projects') })
 const { page } = s
@@ -168,6 +173,70 @@ try {
     assert(existsSync(join(back.dir, 'index.html')), 'files not restored')
     const report = await s.call('validate.run', { projectId: project.id })
     assert(report.ok && !report.failure, `check: ${report.failure ?? report.errorCount + ' errors'}`)
+  })
+
+  // ------------------------------------------------------------------ W1 captions on the video
+  const dirOf = async () => (await s.call('projects.list')).find((p) => p.id === project.id).dir
+  await check('W1: the talk is logged and assembled', async () => {
+    await s.call('assets.import', { projectId: project.id, paths: [join(media, 'talk.mp4')] })
+    let footage
+    for (let i = 0; i < 240; i++) {
+      footage = await s.call('footage.get', { projectId: project.id })
+      if (!footage.running && footage.logs.length === 1 && !footage.pending) break
+      await page.waitForTimeout(1000)
+    }
+    assert(footage.logs[0]?.speech && footage.logs[0].wordsFile, 'talk not logged')
+    await s.call('assembly.build', { projectId: project.id })
+  })
+
+  await check('W1: Captions on the path opens the looks, and Bold pop goes on the top track', async () => {
+    const title = (await s.call('projects.list')).find((p) => p.id === project.id).name
+    await nav('Projects')
+    await page.getByText(title, { exact: true }).first().click()
+    const button = page.getByTestId('path-captions')
+    await button.waitFor({ timeout: 15000 })
+    await button.click()
+    const dialog = page.getByRole('dialog', { name: 'Add captions to the video' })
+    await dialog.waitFor()
+    await dialog.getByRole('radio', { name: /Bold pop/ }).click()
+    await s.shot('w1-01-looks')
+    await dialog.getByRole('button', { name: 'Add to the video' }).click()
+    await page.locator('[data-sonner-toast]').filter({ hasText: 'Captions on the video' }).first().waitFor({ timeout: 30000 })
+    const dir = await dirOf()
+    const index = readFileSync(join(dir, 'index.html'), 'utf8')
+    assert(/data-studio-captions[^>]*data-composition-src="compositions\/captions.html"/.test(index), 'no captions host in index.html')
+    const scene = readFileSync(join(dir, 'compositions', 'captions.html'), 'utf8')
+    const cues = scene.match(/class="clip captions-cue"/g)?.length ?? 0
+    assert(cues > 5 && /text-transform:uppercase/.test(scene), `scene has ${cues} cues`)
+    await button.waitFor({ state: 'detached', timeout: 10000 })
+  })
+
+  await check('W1: the check passes with the platform safe zone', async () => {
+    const report = await s.call('validate.run', { projectId: project.id })
+    assert(report.ok && !report.failure, `check: ${report.failure ?? report.findings.filter((f) => f.severity === 'error').map((f) => f.message).slice(0, 3).join(' | ')}`)
+    const unsafe = report.findings.filter((f) => /safe/i.test(`${f.code} ${f.message}`) && /captions/i.test(`${f.selector} ${f.message}`))
+    assert(!unsafe.length, `safe zone: ${unsafe.map((f) => f.message).join(' | ')}`)
+    await s.shot('w1-02-editor')
+  })
+
+  await check('W1: a draft render with the captions passes QA', async () => {
+    let job = await s.call('render.enqueue', { projectId: project.id, settings: { preset: 'custom', format: 'mp4', quality: 'draft', fps: 30, resolution: 'native', gpu: false } })
+    for (let i = 0; i < 600 && !['completed', 'failed', 'cancelled'].includes(job.status); i++) {
+      await page.waitForTimeout(1000)
+      job = (await s.call('render.list')).find((j) => j.id === job.id)
+    }
+    assert(job.status === 'completed', `render ${job.status}: ${job.error ?? ''}`)
+    const failed = job.qa.filter((q) => q.status === 'fail')
+    assert(!failed.length, `QA: ${failed.map((q) => `${q.label}: ${q.detail ?? ''}`).join(' | ')}`)
+  })
+
+  await check('W1: Ctrl+Z takes the captions off', async () => {
+    await page.locator('body').click({ position: { x: 5, y: 300 } }).catch(() => {})
+    await page.keyboard.press('Control+z')
+    const dir = await dirOf()
+    for (let i = 0; i < 40 && readFileSync(join(dir, 'index.html'), 'utf8').includes('data-studio-captions'); i++) await page.waitForTimeout(250)
+    assert(!readFileSync(join(dir, 'index.html'), 'utf8').includes('data-studio-captions'), 'captions still in index.html after undo')
+    await page.getByTestId('path-captions').waitFor({ timeout: 10000 })
   })
 
   const bad = s.errors.filter((e) => !/favicon|ResizeObserver/.test(e))

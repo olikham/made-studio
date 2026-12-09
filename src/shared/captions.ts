@@ -48,6 +48,11 @@ const sentenceEnd = (text: string) => /[.?!…]["”’)]*$/.test(text)
 
 /** Words grouped into caption cues by the house rule. */
 export function captionCues(words: Word[], rules = CAPTION_RULES): Cue[] {
+  return captionGroups(words, rules).map(({ start, end, text }) => ({ start, end, text }))
+}
+
+/** The same cues with their words, for captions drawn on the video (W1). */
+export function captionGroups(words: Word[], rules = CAPTION_RULES): (Cue & { words: Word[] })[] {
   const groups: Word[][] = []
   let group: Word[] = []
   for (const w of words) {
@@ -61,7 +66,7 @@ export function captionCues(words: Word[], rules = CAPTION_RULES): Cue[] {
     group.push(w)
   }
   if (group.length) groups.push(group)
-  const cues = groups.map((g) => ({ start: g[0].start, end: g[g.length - 1].end, text: g.map((w) => w.text).join(' ') }))
+  const cues = groups.map((g) => ({ start: g[0].start, end: g[g.length - 1].end, text: g.map((w) => w.text).join(' '), words: g }))
   // Long enough to read, but never running into the next cue.
   return cues.map((c, i) => {
     const next = cues[i + 1]?.start ?? Infinity

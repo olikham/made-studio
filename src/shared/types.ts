@@ -489,7 +489,7 @@ export interface ProjectDetail {
 }
 
 /** How far a video has come along the path from brief to delivery, from the files in studio/. */
-export interface StudioProgress { analysis: boolean; direction: boolean; storyboard: boolean; reviewed: boolean; openIssues: number }
+export interface StudioProgress { analysis: boolean; direction: boolean; storyboard: boolean; reviewed: boolean; openIssues: number; /** Captions drawn on the video (W1). */ captions?: boolean }
 
 export type StudioEvent =
   | { type: 'agent'; projectId: string; sessionId: string; event: AgentEvent }
@@ -546,6 +546,7 @@ export interface Api {
   'beats.get': [{ projectId: string }, import('./beats').BeatMap | null]
   'footage.get': [{ projectId: string }, { logs: import('./footage').FootageLog[]; film: import('./footage').FilmLine[]; running: boolean; pending: number }]
   'assembly.build': [{ projectId: string }, import('../main/assembly').AssemblyResult & { before: string | null }]
+  'captions.burn': [{ projectId: string; look: import('./caption-track').CaptionLook }, { cues: number; scene: string; before: string }]
   'captions.export': [{ projectId: string }, { srt: string; vtt: string; cues: number } | null]
   'transcripts.search': [{ query: string; projectId: string | null }, import('./transcript-search').SpokenHit[]]
   'footage.log': [{ projectId: string }, { logs: import('./footage').FootageLog[]; film: import('./footage').FilmLine[] }]

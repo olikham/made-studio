@@ -24,7 +24,8 @@ import type { Database } from './db'
 import { appRoot, dataDir, dirs, log } from './env'
 import { beatMap } from './beats'
 import { buildAssembly } from './assembly'
-import { writeCaptions } from './captions'
+import { addCaptionTrack, writeCaptions } from './captions'
+import { hasCaptionTrack } from '@shared/caption-track'
 import { searchSpoken } from './transcript-search'
 import { coverCandidates, saveCover } from './covers'
 import { cachedFootage, footageRunning, loggable } from './footage'
@@ -268,6 +269,20 @@ export function createHandlers(
       const project = projects.require(projectId)
       return writeCaptions(project.dir, assets.list(projectId), join(project.dir, 'renders'), `${slugify(project.name)}-captions`)
     },
+    'captions.burn': async ({ projectId, look }) => {
+      const project = projects.require(id.parse(projectId))
+      const chosen = z.enum(['clean', 'bold', 'minimal']).parse(look)
+      const release = locks.acquire(projectId, 'checkpoint')
+      try {
+        const before = await checkpoints.save(projectId, project.dir, 'Before captions on the video')
+        const result = await addCaptionTrack(project, assets.list(projectId), chosen)
+        await checkpoints.save(projectId, project.dir, `Captions on the video: ${result.cues} groups, ${chosen}`)
+        return { ...result, before }
+      } finally {
+        release()
+        send({ type: 'project-changed', projectId })
+      }
+    },
     'assembly.build': async ({ projectId }) => {
       const dir = projects.require(id.parse(projectId)).dir
       const release = locks.acquire(projectId, 'checkpoint')
@@ -285,7 +300,9 @@ export function createHandlers(
       const dir = projects.require(projectId).dir
       const has = (name: string) => existsSync(join(dir, 'studio', name))
       const qa = studio.qa(projectId)
-      return { analysis: has('ANALYSIS.md'), direction: has('DIRECTION.md'), storyboard: has('STORYBOARD.md'), reviewed: has('QA.md'), openIssues: qa.issues.filter((i) => !i.done).length }
+      let captions = false
+      try { captions = hasCaptionTrack(readFileSync(join(dir, 'index.html'), 'utf8')) } catch { /* no index yet */ }
+      return { analysis: has('ANALYSIS.md'), direction: has('DIRECTION.md'), storyboard: has('STORYBOARD.md'), reviewed: has('QA.md'), openIssues: qa.issues.filter((i) => !i.done).length, captions }
     },
     'validate.run': async ({ projectId }) => studio.recordValidation(projectId, await validate(projects.require(projectId).dir, projects.require(projectId).platform)),
     'frames.capture': async ({ projectId, time }) => {

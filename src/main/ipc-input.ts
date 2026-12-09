@@ -68,6 +68,7 @@ export const REQUIRED: Record<string, string[]> = {
   'editors.signOut': ['id'],
   'editors.update': ['id'],
   'footage.get': ['projectId'],
+  'captions.burn': ['projectId', 'look'],
   'captions.export': ['projectId'],
   'transcripts.search': ['query'],
   'footage.log': ['projectId'],

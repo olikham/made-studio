@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
-import { ArrowLeft, Redo2, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, Captions, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Redo2, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
+import { CAPTION_LOOKS, captionBrand, onAccent, type CaptionLook } from '@shared/caption-track'
 import { api, attempt, cx, shortcutFor, timecode, useApp, useShortcuts } from '../lib'
 import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch } from '../ui'
 import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
@@ -56,6 +57,47 @@ async function exportCaptions(projectId: string) {
   else if (result) toast.success(`Captions saved · ${result.cues} ${result.cues === 1 ? 'cue' : 'cues'}`, { action: { label: 'Show', onClick: () => void api('shell.reveal', { path: result.srt }) } })
 }
 
+/** Captions drawn on the video (W1): choose a look, then they are added as the top track. */
+function CaptionsDialog({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
+  const [look, setLook] = useState<CaptionLook>('clean')
+  const [busy, setBusy] = useState(false)
+  const brand = captionBrand(project.brand)
+  const sample = (l: CaptionLook) => {
+    const on = l === 'bold' ? { background: brand.accent, color: onAccent(brand.accent), padding: '0 0.12em', borderRadius: '0.14em' } : l === 'minimal' ? { opacity: 1 } : { color: brand.accent }
+    const base = l === 'bold' ? 'font-black uppercase' : l === 'minimal' ? 'text-xs font-medium' : 'font-bold'
+    return <span className={cx('text-white', base)} style={{ fontFamily: `"${brand.font}", Inter, system-ui, sans-serif`, textShadow: '0 1px 4px rgb(0 0 0/60%)' }}>
+      <span style={l === 'minimal' ? { opacity: 0.55 } : undefined}>this is </span><span style={on}>how</span><span style={l === 'minimal' ? { opacity: 0.55 } : undefined}> it reads</span>
+    </span>
+  }
+  return (
+    <Dialog open={open} onClose={() => { if (!busy) onClose() }} title="Add captions to the video"
+      description="Made from the logged speech on the timeline, word-timed, in the brand's font and colour, inside the platform's safe area. They go on the top track; running this again replaces them and Undo takes them off."
+      footer={<>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button variant="primary" busy={busy} onClick={async () => {
+          setBusy(true)
+          const result = await attempt(() => api('captions.burn', { projectId: project.id, look }), 'Could not add captions')
+          setBusy(false)
+          if (!result) return
+          onClose()
+          toast.success(`Captions on the video · ${result.cues} ${result.cues === 1 ? 'group' : 'groups'}`, { description: 'Undo (Ctrl+Z) takes them off.' })
+        }}>Add to the video</Button>
+      </>}>
+      <div role="radiogroup" aria-label="Caption look" className="grid grid-cols-3 gap-2">
+        {(Object.keys(CAPTION_LOOKS) as CaptionLook[]).map((l) => (
+          <button key={l} type="button" role="radio" aria-checked={look === l} onClick={() => setLook(l)}
+            className={cx('flex flex-col gap-2 rounded-lg border p-3 text-left', look === l ? 'border-accent bg-hover' : 'border-line hover:bg-hover')}>
+            <span className="flex h-14 items-end justify-center rounded-md bg-[linear-gradient(160deg,#3a4250,#15181d)] px-2 pb-2 text-center text-sm">{sample(l)}</span>
+            <span className="text-xs font-medium">{CAPTION_LOOKS[l].label}</span>
+            <span className="text-2xs text-fg-3">{CAPTION_LOOKS[l].hint}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-2xs text-fg-3">Font {brand.font} · highlight {brand.accent}{project.brand.trim() ? '' : ' (house look; add a brand kit to the client to use theirs)'}</p>
+    </Dialog>
+  )
+}
+
 function RenderDialog({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
   const settings = useApp((s) => s.settings!)
   const [form, setForm] = useState<RenderSettings | null>(null)
@@ -96,6 +138,8 @@ export function Workspace({ projectId }: { projectId: string }) {
   const active = useApp((s) => s.renders.find((r) => r.projectId === projectId && (r.status === 'rendering' || r.status === 'queued')))
   const [validate, setValidate] = useState(false)
   const [render, setRender] = useState(false)
+  const [burning, setBurning] = useState(false)
+  useEffect(() => { const on = () => setBurning(true); window.addEventListener('studio:captions', on); return () => window.removeEventListener('studio:captions', on) }, [])
   const [saving, setSaving] = useState<'template' | 'component' | null>(null)
   const [collapsed, setCollapsed] = useState({ left: false, right: false, bottom: false })
   const left = useRef<ImperativePanelHandle>(null)
@@ -176,6 +220,7 @@ export function Workspace({ projectId }: { projectId: string }) {
             'separator',
             { label: 'Open storyboard', icon: Clapperboard, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'storyboard' })) },
             { label: 'Open QA', icon: ListChecks, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'qa' })) },
+            { label: 'Add captions to the video…', icon: Subtitles, disabled: !!busy, onSelect: () => setBurning(true) },
             { label: 'Export captions (SRT, VTT)', icon: Captions, onSelect: () => void exportCaptions(project.id) },
             'separator',
             { label: 'Save as template', icon: LayoutTemplate, disabled: !!busy, onSelect: () => setSaving('template') },
@@ -211,6 +256,7 @@ export function Workspace({ projectId }: { projectId: string }) {
       </PanelGroup>
       <Validation open={validate} onClose={() => setValidate(false)} />
       <RenderDialog project={project} open={render} onClose={() => setRender(false)} />
+      <CaptionsDialog project={project} open={burning} onClose={() => setBurning(false)} />
       <SaveTemplateDialog open={saving === 'template'} project={project} onClose={() => setSaving(null)} />
       <SaveComponentDialog open={saving === 'component'} project={project} onClose={() => setSaving(null)} />
     </div>

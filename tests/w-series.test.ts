@@ -208,3 +208,73 @@ describe('W4 storage', async () => {
     expect(db.all('SELECT id FROM renders ORDER BY id')).toEqual([{ id: 'footage' }, { id: 'new' }])
   })
 })
+
+describe('W1 captions on the video', async () => {
+  const C = await import('../src/shared/caption-track')
+  const { captionGroups } = await import('../src/shared/captions')
+  const words = [
+    { text: 'Hello', start: 0.2, end: 0.5 }, { text: 'there,', start: 0.55, end: 0.9 },
+    { text: 'Tom', start: 1.4, end: 1.7 }, { text: '<b>&co', start: 1.75, end: 2.1 }
+  ]
+  const groups = captionGroups(words)
+  const input = { groups, look: 'clean' as const, brand: C.HOUSE_BRAND, platform: 'shorts' as const, width: 1080, height: 1920 }
+
+  it('times each group and lights each word until the next one starts', () => {
+    expect(groups.map((g) => g.text)).toEqual(['Hello there,', 'Tom <b>&co'])
+    expect(C.wordSpans(groups[0])).toEqual([{ start: 0.2, end: 0.55 }, { start: 0.55, end: 0.9 }])
+    const html = C.captionScene(input)
+    expect(html).toContain('id="captions-1" class="clip captions-cue" data-start="0.2" data-duration="0.7"')
+    expect(html).toContain('tl.set("#captions-1-1", {"color":"#FFD23F"}, 0.2);')
+    expect(html).toContain('tl.set("#captions-1-1", {"color":"#FFFFFF"}, 0.55);')
+    expect(html).toContain('window.__timelines["captions"] = tl;')
+    expect(html.startsWith('<template>')).toBe(true)
+  })
+
+  it('escapes spoken text', () => {
+    const html = C.captionScene(input)
+    expect(html).toContain('&lt;b&gt;&amp;co')
+    expect(html).not.toContain('<b>&co')
+  })
+
+  it('keeps captions inside each platform safe area', () => {
+    expect(C.captionBox('shorts', 1080, 1920)).toEqual({ top: 0.15, bottom: 0.65, left: 48 / 1080, right: 888 / 1080 })
+    expect(C.captionBox('tiktok', 1080, 1920).right).toBeCloseTo(0.722, 3)
+    expect(C.captionBox('reels', 1080, 1920).bottom).toBe(0.65)
+    expect(C.captionBox('shorts', 1920, 1080)).toEqual({ top: 0.1, bottom: 0.9, left: 0.1, right: 0.9 })
+    // Bottom of the cue sits 3% above the band's lower edge.
+    expect(C.captionScene(input)).toMatch(/bottom: 38%/)
+    expect(C.captionScene({ ...input, platform: 'youtube' as never, width: 1920, height: 1080 })).toMatch(/left: 10%; right: 10%; bottom: 13%/)
+  })
+
+  it('takes the font and the most colourful kit colour, or the house look', () => {
+    expect(C.captionBrand('')).toEqual(C.HOUSE_BRAND)
+    expect(C.captionBrand('Brand: Aurora\nColours: #0E1116, #ffffff, #F4B23C, #3a6\nFonts: Söhne, Inter')).toMatchObject({ font: 'Söhne', accent: '#F4B23C' })
+    expect(C.captionBrand('Colours: #111, #EEE\nFonts: "Evil"; } body{')).toMatchObject({ font: 'Evil  body', accent: C.HOUSE_BRAND.accent })
+    expect(C.onAccent('#FFD23F')).toBe('#111111')
+    expect(C.onAccent('#1C3FAA')).toBe('#FFFFFF')
+  })
+
+  it('mounts the scene as the top track for the whole film, replacing its own earlier one', () => {
+    const page = '<html><head>\n  </head><body>\n    <div id="root" data-composition-id="main" data-duration="12.5" data-width="1080" data-height="1920">\n      <video data-track-index="1"></video><audio data-track-index="2"></audio>\n    </div></body></html>'
+    const once = C.withCaptionTrack(page)
+    expect(once).toContain('data-composition-src="compositions/captions.html" data-start="0" data-duration="12.5" data-track-index="3" data-track-kind="captions" data-width="1080" data-height="1920"')
+    expect(C.hasCaptionTrack(once)).toBe(true)
+    const twice = C.withCaptionTrack(once)
+    expect(twice.match(/data-studio-captions/g)).toHaveLength(2) // one host and one style
+    expect(twice).toContain('data-track-index="3"')
+    expect(() => C.withCaptionTrack('<div data-composition-id="main"></div>')).toThrow('no length')
+  })
+})
+
+describe('W1 captions in the timeline', async () => {
+  const { parseTimeline } = await import('../src/main/hyperframes')
+  it('puts a caption scene’s cues in the captions lane and drops summary children', () => {
+    const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, label: null, kind: 'div', trackKind: 'graphics', absStart: 0, absEnd: 1, file: 'index.html', trackIndex: 0, src: null, ref: `#${id}`, children: [], ...extra })
+    const t = parseTimeline({ timeline: { duration: 10, tracks: [
+      { kind: 'graphics', rows: [row('title'), row('captions-1', { file: 'compositions/captions.html', host: 'captions' })] as never },
+      { kind: 'captions', rows: [row('captions', { trackKind: 'captions', trackIndex: 3, absEnd: 10, children: [{ kind: 'graphics', index: 1 }] })] as never }
+    ] } })
+    expect(t.tracks[0].clips.map((c) => c.label)).toEqual(['title'])
+    expect(t.tracks[1].clips.map((c) => [c.label, c.kind, c.trackIndex, c.nested])).toEqual([['captions', 'captions', 3, false], ['captions-1', 'captions', 3, true]])
+  })
+})

@@ -26,6 +26,15 @@ to the editor with the words spoken then, so "this bit" always means the same th
 - A quick edit fills the composer with a full professional brief. Nothing is sent until you press
   Send, so add any detail first.
 
+## Captions on the video
+Once the cut has logged speech in it, the path shows **Captions** (also in the project menu: **Add
+captions to the video…**). Pick a look: **Clean** (white, the spoken word in the brand colour),
+**Bold pop** (heavy capitals, the spoken word in a brand-colour box) or **Minimal lower** (small,
+the other words dimmed). Made Studio builds `compositions/captions.html` from the words as they play
+on the timeline, two to five words a group, fillers left out, in the client's font and most colourful
+kit colour (or the house look), inside the platform's safe area, and puts it on the top track. No AI
+is used. Running it again replaces them; **Ctrl+Z** takes them off.
+
 ## Find what was said
 Type three or more letters in the command menu (`Ctrl+K`). Under **Said in footage** it lists every
 logged clip, in every project, where those words are spoken, the current project first. Choosing one

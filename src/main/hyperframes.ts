@@ -20,29 +20,38 @@ const lastLines = (text: string) => text.trim().split('\n').slice(-6).join('\n')
 interface RawRow {
   id: string; label: string | null; kind: string; trackKind: string; absStart: number; absEnd: number
   file: string; trackIndex: number; src: string | null; ref: string | null; children?: RawRow[]; warnings?: unknown[]
-  elementId?: string | null; start?: number
+  elementId?: string | null; start?: number; host?: string | null
 }
+
+/** A scene host's `children` are often only summaries ({ kind, index }), not rows with times; those are left out. */
+const isRow = (r: Partial<RawRow>): r is RawRow => typeof r.absStart === 'number' && typeof r.absEnd === 'number' && !!(r.id || r.ref)
 
 export function parseTimeline(raw: { timeline?: { duration: number; tracks: { kind: string; rows: RawRow[] }[] } }): Timeline {
   if (!raw.timeline) throw new Error('HyperFrames returned no timeline.')
-  return {
+  // Hosts of caption scenes (W1): the cues inside them belong in the captions lane, not among the graphics.
+  const captionHosts = new Map<string, number>()
+  for (const track of raw.timeline.tracks) for (const row of track.rows) if ((row.trackKind || track.kind) === 'captions' && row.id) captionHosts.set(row.id, row.trackIndex)
+  const moved: TimelineClip[] = []
+  const tracks = {
     duration: raw.timeline.duration,
     tracks: raw.timeline.tracks.map((track) => {
       const clips: TimelineClip[] = []
       const walk = (rows: RawRow[], nested: boolean) => {
         for (const row of rows) {
-          clips.push({
+          if (!isRow(row)) continue
+          const host = row.host && captionHosts.has(row.host) && track.kind !== 'captions' ? captionHosts.get(row.host)! : null
+          ;(host !== null ? moved : clips).push({
             id: `${row.file}${row.ref ?? row.id}@${row.absStart}`,
             label: row.label || row.id || row.kind,
             tag: row.kind,
-            kind: row.trackKind || track.kind,
+            kind: host !== null ? 'captions' : row.trackKind || track.kind,
             start: row.absStart,
             end: row.absEnd,
             file: row.file,
-            trackIndex: row.trackIndex,
+            trackIndex: host ?? row.trackIndex,
             src: row.src,
             ref: row.ref,
-            nested,
+            nested: nested || host !== null,
             warnings: (row.warnings ?? []).map((w) => (typeof w === 'string' ? w : JSON.stringify(w))),
             elementId: row.elementId ?? null,
             localStart: typeof row.start === 'number' ? row.start : row.absStart,
@@ -55,6 +64,11 @@ export function parseTimeline(raw: { timeline?: { duration: number; tracks: { ki
       return { kind: track.kind, clips }
     })
   }
+  if (moved.length) {
+    const target = tracks.tracks.find((t) => t.kind === 'captions')
+    target?.clips.push(...moved)
+  }
+  return tracks
 }
 
 export async function timeline(dir: string): Promise<Timeline> {

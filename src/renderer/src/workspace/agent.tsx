@@ -238,6 +238,11 @@ function Path({ project, built, onFix }: { project: Project; built: boolean; onF
           }}>Rough assembly</Button>
         </Tip>
       )}
+      {speech && built && !logging && !progress.captions && (
+        <Tip label="Word-timed captions from the logged speech, in the brand's font and colour, inside the safe area. No AI.">
+          <Button size="sm" variant="secondary" disabled={busy} data-testid="path-captions" onClick={() => window.dispatchEvent(new CustomEvent('studio:captions'))}>Captions</Button>
+        </Tip>
+      )}
       {next && <Button size="sm" variant={sessions?.length ? 'secondary' : 'primary'} disabled={busy} data-testid="path-next" onClick={() => load(next)}>{next.id === 'fix' ? 'Fix notes' : next.label}</Button>}
     </div>
   )
