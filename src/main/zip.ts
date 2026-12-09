@@ -3,9 +3,9 @@
  * compressed already, and storing keeps a large delivery quick and memory-light (each file is read in 1 MB
  * pieces, twice: once for its checksum, once to copy). Archives over 4 GB are refused (no ZIP64).
  */
-import { open, readdir, rm, stat } from 'node:fs/promises'
+import { mkdir, open, readdir, rm, stat } from 'node:fs/promises'
 import { crc32 } from 'node:zlib'
-import { join, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 const CHUNK = 1 << 20
 const LIMIT = 0xffff_fffe
@@ -28,20 +28,34 @@ function dosTime(date: Date): { time: number; date: number } {
   }
 }
 
+/** Every file under `root`, with its name in a zip (forward slashes, under `prefix`), skipping what `skip` refuses. */
+export async function folderEntries(root: string, prefix = '', skip: (rel: string) => boolean = () => false): Promise<ZipEntry[]> {
+  return (await walk(root))
+    .map((file) => ({ file, name: prefix + relative(root, file).split(sep).join('/') }))
+    .filter((e) => !skip(e.name.slice(prefix.length)))
+}
+
+export interface ZipEntry { file: string; name: string }
+
 /** Zips every file under `folder` into `target`, with paths relative to the folder. Returns the file count. */
 export async function zipFolder(folder: string, target: string): Promise<number> {
-  const files = await walk(folder)
+  return zipEntries(await folderEntries(folder), target, 'The delivery is over 4 GB, too large for a simple zip. Send the folder instead.')
+}
+
+/** Writes the given files into one stored zip. Returns the file count. */
+export async function zipEntries(entries: ZipEntry[], target: string, tooLarge = 'That is over 4 GB, too large for a simple zip.'): Promise<number> {
+  const files = entries
   let total = 0
-  for (const f of files) total += (await stat(f)).size
-  if (total > LIMIT) throw new Error('The delivery is over 4 GB, too large for a simple zip. Send the folder instead.')
+  for (const f of files) total += (await stat(f.file)).size
+  if (total > LIMIT || files.length > 0xfffe) throw new Error(tooLarge)
   const out = await open(target, 'w')
   const central: Buffer[] = []
   let offset = 0
   try {
     const buffer = Buffer.alloc(CHUNK)
-    for (const file of files) {
+    for (const { file, name: entryName } of files) {
       const info = await stat(file)
-      const name = Buffer.from(relative(folder, file).split(sep).join('/'), 'utf8')
+      const name = Buffer.from(entryName, 'utf8')
       const { time, date } = dosTime(info.mtime)
       const input = await open(file, 'r')
       try {
@@ -85,4 +99,99 @@ export async function zipFolder(folder: string, target: string): Promise<number>
   }
   await out.close()
   return files.length
+}
+
+// ---------------------------------------------------------------- reading (W4 restore)
+
+export interface ZipItem { name: string; size: number; crc: number; offset: number; method: number }
+
+/** Lists a zip's entries from its central directory. */
+export async function readZip(path: string): Promise<ZipItem[]> {
+  const file = await open(path, 'r')
+  try {
+    const { size } = await file.stat()
+    const tail = Buffer.alloc(Math.min(size, 22 + 0xffff))
+    await file.read(tail, 0, tail.length, size - tail.length)
+    let at = -1
+    for (let i = tail.length - 22; i >= 0; i--) if (tail.readUInt32LE(i) === 0x06054b50) { at = i; break }
+    if (at < 0) throw new Error('That file is not a zip, or it is damaged.')
+    const count = tail.readUInt16LE(at + 10), length = tail.readUInt32LE(at + 12), start = tail.readUInt32LE(at + 16)
+    const directory = Buffer.alloc(length)
+    await file.read(directory, 0, length, start)
+    const items: ZipItem[] = []
+    for (let pos = 0, n = 0; n < count; n++) {
+      if (directory.readUInt32LE(pos) !== 0x02014b50) throw new Error('The zip directory is damaged.')
+      const nameLength = directory.readUInt16LE(pos + 28), extra = directory.readUInt16LE(pos + 30), comment = directory.readUInt16LE(pos + 32)
+      items.push({
+        method: directory.readUInt16LE(pos + 10), crc: directory.readUInt32LE(pos + 16), size: directory.readUInt32LE(pos + 24),
+        offset: directory.readUInt32LE(pos + 42), name: directory.subarray(pos + 46, pos + 46 + nameLength).toString('utf8')
+      })
+      pos += 46 + nameLength + extra + comment
+    }
+    return items
+  } finally { await file.close() }
+}
+
+/** A name that stays inside the folder it is unpacked into: no drive, no root, no "..". */
+export function safeEntryName(name: string): boolean {
+  if (!name || name.includes('\\') || name.includes('\0') || isAbsolute(name) || /^[a-z]:/i.test(name) || name.startsWith('/')) return false
+  return !name.split('/').some((part) => part === '..')
+}
+
+/** The bytes of one entry, checked against its checksum. Only stored entries (what zipEntries writes). */
+export async function readEntry(path: string, item: ZipItem): Promise<Buffer> {
+  const chunks: Buffer[] = []
+  await copyEntry(path, item, (chunk) => { chunks.push(Buffer.from(chunk)) })
+  return Buffer.concat(chunks)
+}
+
+async function copyEntry(path: string, item: ZipItem, write: (chunk: Buffer) => void | Promise<void>): Promise<void> {
+  if (item.method !== 0) throw new Error(`${item.name} is compressed; only zips Made Studio wrote can be restored.`)
+  const file = await open(path, 'r')
+  try {
+    const head = Buffer.alloc(30)
+    await file.read(head, 0, 30, item.offset)
+    if (head.readUInt32LE(0) !== 0x04034b50) throw new Error(`The zip entry ${item.name} is damaged.`)
+    let pos = item.offset + 30 + head.readUInt16LE(26) + head.readUInt16LE(28)
+    const end = pos + item.size
+    const buffer = Buffer.alloc(CHUNK)
+    let crc = 0
+    while (pos < end) {
+      const { bytesRead } = await file.read(buffer, 0, Math.min(CHUNK, end - pos), pos)
+      if (!bytesRead) throw new Error(`The zip ends early inside ${item.name}.`)
+      const chunk = buffer.subarray(0, bytesRead)
+      crc = crc32(chunk, crc)
+      await write(chunk)
+      pos += bytesRead
+    }
+    if ((crc >>> 0) !== item.crc) throw new Error(`${item.name} does not match its checksum; the zip is damaged.`)
+  } finally { await file.close() }
+}
+
+/** Checks every entry's checksum without writing anything. */
+export async function verifyZip(path: string): Promise<number> {
+  const items = await readZip(path)
+  for (const item of items) await copyEntry(path, item, () => {})
+  return items.length
+}
+
+/**
+ * Unpacks the entries `pick` maps to a target path (or skips, with null). Every target must be inside
+ * `root`; a damaged entry stops the restore with an error.
+ */
+export async function unzipTo(path: string, root: string, pick: (name: string) => string | null): Promise<number> {
+  let n = 0
+  for (const item of await readZip(path)) {
+    if (item.name.endsWith('/')) continue
+    if (!safeEntryName(item.name)) throw new Error(`The zip holds an unsafe path: ${item.name}`)
+    const target = pick(item.name)
+    if (!target) continue
+    const inside = relative(resolve(root), resolve(target))
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) throw new Error(`The zip would write outside its folder: ${item.name}`)
+    await mkdir(dirname(target), { recursive: true })
+    const out = await open(target, 'w')
+    try { await copyEntry(path, item, async (chunk) => { await out.write(chunk) }) } finally { await out.close() }
+    n++
+  }
+  return n
 }

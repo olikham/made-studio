@@ -2,7 +2,8 @@
  * Upgrade set W against the built app. Grows with each item: the bin (W5) first.
  * Uses its own copy of .e2e/smoke; never the real data folders. Nothing is sent anywhere.
  */
-import { cpSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { launch, work } from './harness.mjs'
@@ -17,7 +18,22 @@ if (project.dir.toLowerCase().startsWith(smokeRoot.toLowerCase())) {
   project.dir = join(work, name, 'projects', project.dir.slice(smokeRoot.length + 1))
   db.prepare('UPDATE projects SET dir = ? WHERE id = ?').run(project.dir, project.id)
 }
+// W4: two old draft renders that were never delivered, and a newer one that a tidy must keep.
+const tag = `w4-${process.pid}`
+const seeded = []
+mkdirSync(join(project.dir, 'renders'), { recursive: true })
+for (const [n, size, finishedAt] of [['old-a', 300_000, '2026-09-01T10:00:00.000Z'], ['old-b', 200_000, '2026-09-02T10:00:00.000Z'], ['newest', 100_000, '2026-09-03T10:00:00.000Z']]) {
+  const output = join(project.dir, 'renders', `${tag}-${n}.mp4`)
+  writeFileSync(output, Buffer.alloc(size, 1))
+  const id = crypto.randomUUID()
+  seeded.push({ id, n, size, output })
+  const data = { id, projectId: project.id, projectName: 'Smoke', settings: { preset: 'custom', format: 'mp4', quality: 'draft', fps: 30, resolution: 'native', gpu: false },
+    status: 'completed', progress: 1, stage: 'Done', output, error: null, createdAt: finishedAt, startedAt: finishedAt, finishedAt, size, qa: [], url: null, delivered: null }
+  db.prepare('INSERT INTO renders(id, projectId, status, data, createdAt) VALUES(?,?,?,?,?)').run(id, project.id, 'completed', JSON.stringify(data), finishedAt)
+}
 db.close()
+/** Names in the Windows Recycle Bin (every drive). */
+const recycled = () => execFileSync('powershell.exe', ['-NoProfile', '-Command', '(New-Object -ComObject Shell.Application).NameSpace(10).Items() | ForEach-Object { $_.Name }'], { encoding: 'utf8' })
 
 const s = await launch(name, { MADE_STUDIO_PROJECTS_ROOT: join(work, name, 'projects') })
 const { page } = s
@@ -75,6 +91,83 @@ try {
     await dialog.getByRole('button', { name: 'Delete for good' }).click()
     await row.waitFor({ state: 'detached', timeout: 5000 })
     assert(!(await s.call('records.bin')).some((e) => e.id === piece.id), 'still in the bin')
+  })
+
+  // ------------------------------------------------------------------ W4 storage
+  await s.call('settings.set', { projectsRoot: join(work, name, 'projects'), archiveDir: join(work, name, 'archive') })
+
+  await check('W4: Storage measures each project and the caches', async () => {
+    await nav('Settings')
+    const group = page.locator('[data-settings-section="Storage"]')
+    await group.scrollIntoViewIfNeeded()
+    await group.getByRole('button', { name: 'Measure', exact: true }).click()
+    const usage = group.getByTestId('storage-usage')
+    await usage.waitFor({ timeout: 15000 })
+    const text = await usage.textContent()
+    assert(/in total/.test(text) && /Preview frames/.test(text), `usage reads: ${text.slice(0, 120)}`)
+    const u = await s.call('storage.usage')
+    const p = u.projects.find((x) => x.id === project.id)
+    assert(p && p.renders >= 600_000, `renders measured as ${p?.renders}`)
+    await s.shot('w4-01-usage')
+  })
+
+  await check('W4: Tidy moves the old drafts to the Recycle Bin and keeps the newest', async () => {
+    const group = page.locator('[data-settings-section="Storage"]')
+    await group.getByRole('button', { name: 'Tidy…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Tidy storage' })
+    const list = dialog.getByTestId('tidy-list')
+    await list.waitFor({ timeout: 10000 })
+    const rows = await list.locator('li').allTextContents()
+    assert(rows.filter((r) => /draft render/.test(r)).length === 2, `render rows: ${rows.join(' | ')}`)
+    // Keep the caches out of it, so the freed bytes are exactly the two renders.
+    for (const box of await list.locator('li').filter({ hasNotText: 'draft render' }).getByRole('checkbox').all()) await box.uncheck()
+    const go = dialog.getByRole('button', { name: 'Move 2 to the Recycle Bin (488 KB)', exact: true })
+    await s.shot('w4-02-tidy')
+    await go.click()
+    await page.locator('[data-sonner-toast]').filter({ hasText: 'moved to the Recycle Bin' }).first().waitFor({ timeout: 10000 })
+    const [a, b, newest] = seeded
+    assert(!existsSync(a.output) && !existsSync(b.output), 'old drafts still on disk')
+    assert(existsSync(newest.output), 'newest render was removed')
+    const bin = recycled()
+    assert(bin.includes(`${tag}-old-a`) && bin.includes(`${tag}-old-b`), 'old drafts are not in the Recycle Bin')
+    const ids = (await s.call('render.list')).map((j) => j.id)
+    assert(!ids.includes(a.id) && ids.includes(newest.id), 'render queue not updated')
+  })
+
+  let archivePath = ''
+  await check('W4: a delivered project archives to one zip and leaves the list', async () => {
+    await s.call('projects.update', { id: project.id, patch: { status: 'delivered' } })
+    // The window reads the project list when it starts; a status set through the API needs a reload.
+    await page.reload()
+    await page.getByRole('navigation', { name: 'Main' }).waitFor()
+    await nav('Projects')
+    const title = (await s.call('projects.list')).find((p) => p.id === project.id).name
+    await page.getByRole('button', { name: `Actions for ${title}`, exact: true }).first().click()
+    await page.getByRole('menuitem', { name: 'Archive to a zip…' }).click()
+    const dialog = page.getByRole('dialog', { name: /^Archive .* to a zip\?$/ })
+    await dialog.waitFor()
+    await dialog.getByRole('button', { name: 'Archive', exact: true }).click()
+    await page.locator('[data-sonner-toast]').filter({ hasText: 'archived' }).first().waitFor({ timeout: 60000 })
+    const archives = await s.call('storage.archives')
+    assert(archives.length === 1 && !archives[0].restored, `archives: ${JSON.stringify(archives)}`)
+    archivePath = archives[0].path
+    assert(existsSync(archivePath), 'zip missing')
+    assert(!existsSync(project.dir), 'project folder still there')
+    assert(!(await s.call('projects.list')).some((p) => p.id === project.id), 'project still listed')
+  })
+
+  await check('W4: Restore brings it back and it passes the check', async () => {
+    await nav('Settings')
+    const list = page.getByTestId('archive-list')
+    await list.scrollIntoViewIfNeeded()
+    await s.shot('w4-03-archives')
+    await list.locator('li').first().getByRole('button', { name: 'Restore' }).click()
+    await list.getByText('In Made Studio').waitFor({ timeout: 60000 })
+    const back = (await s.call('projects.list')).find((p) => p.id === project.id)
+    assert(back && back.status === 'delivered', 'project not back')
+    assert(existsSync(join(back.dir, 'index.html')), 'files not restored')
+    const report = await s.call('validate.run', { projectId: project.id })
+    assert(report.ok && !report.failure, `check: ${report.failure ?? report.errorCount + ' errors'}`)
   })
 
   const bad = s.errors.filter((e) => !/favicon|ResizeObserver/.test(e))

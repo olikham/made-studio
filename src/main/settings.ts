@@ -68,6 +68,7 @@ export const settingsSchema = z.object({
   /** Reminder ids already notified, with the day, so each is shown once a day. */
   remindedOn: z.record(z.string().max(80), z.string().max(10)),
   libraryDir: z.string(),
+  archiveDir: z.string().min(3),
   defaultEditor: z.string().max(40),
   consent: z.object({ claude: z.boolean(), codex: z.boolean() }),
   houseSkills: z.array(z.string().max(80)).max(40).nullable()
@@ -114,6 +115,7 @@ export function defaults(): Settings {
     shortcuts: {},
     remindedOn: {},
     libraryDir: join(parse(defaultRoot).dir, 'Made Studio Library'),
+    archiveDir: join(parse(defaultRoot).dir, 'Made Studio Archive'),
     defaultEditor: '',
     consent: { claude: false, codex: false },
     houseSkills: null

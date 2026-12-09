@@ -433,6 +433,8 @@ export interface Settings {
   remindedOn: Record<string, string>
   /** The app-wide asset library: fonts, reference videos, music and more, filed by category. */
   libraryDir: string
+  /** Where archived projects go as one zip each (W4). */
+  archiveDir: string
   defaultEditor: string
   /** Providers the user has agreed may receive project content. */
   consent: { claude: boolean; codex: boolean }
@@ -633,6 +635,12 @@ export interface Api {
   'records.save': [{ kind: RecordKind; id: string | null; data: unknown }, unknown]
   'records.remove': [{ kind: RecordKind; id: string }, void]
   'records.bin': [void, import('./business').BinEntry[]]
+  'storage.usage': [void, import('./storage').StorageUsage]
+  'storage.tidyPlan': [{ days: number }, import('./storage').TidyPlan]
+  'storage.tidy': [{ days: number; keys: string[] }, { count: number; bytes: number; failed: string[] }]
+  'storage.archive': [{ id: string }, import('./storage').ArchiveInfo]
+  'storage.archives': [void, import('./storage').ArchiveInfo[]]
+  'storage.restore': [{ path: string }, Project]
   'records.restore': [{ kind: RecordKind; id: string }, void]
   'records.purge': [{ kind: RecordKind; id: string }, void]
   'business.finance': [{ month: string }, FinanceSummary]

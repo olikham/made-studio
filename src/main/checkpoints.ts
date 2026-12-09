@@ -16,7 +16,7 @@ const EXCLUDE = [
  * rewrite it, and a project's own Git repository is never touched. Source media is excluded.
  */
 export class Checkpoints {
-  private gitDir(projectId: string): string {
+  gitDir(projectId: string): string {
     return join(dataDir, 'checkpoints', `${projectId}.git`)
   }
 

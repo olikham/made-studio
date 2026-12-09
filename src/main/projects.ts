@@ -77,7 +77,7 @@ export class Projects {
     return project
   }
 
-  private freeDir(root: string, name: string): string {
+  freeDir(root: string, name: string): string {
     const base = join(root, slugify(name))
     let dir = base
     for (let n = 2; existsSync(dir) || this.db.get('SELECT 1 FROM projects WHERE dir = ?', dir); n++) dir = `${base}-${n}`

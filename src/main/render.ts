@@ -119,6 +119,15 @@ export class RenderQueue {
   list(): RenderJob[] {
     return this.db.all<Row>('SELECT * FROM renders ORDER BY createdAt DESC LIMIT 200').map((r) => this.read(r))
   }
+  /** Every job, not only the newest 200 the queue shows (for Storage). */
+  all(): RenderJob[] {
+    return this.db.all<Row>('SELECT * FROM renders ORDER BY createdAt DESC').map((r) => this.read(r))
+  }
+  /** Drops a finished job from the queue (its file is handled by the caller). */
+  forget(id: string): void {
+    if (this.active.has(id)) throw new Error('That render is still running.')
+    this.db.run('DELETE FROM renders WHERE id = ?', id)
+  }
   get(id: string): RenderJob {
     const row = this.db.get<Row>('SELECT * FROM renders WHERE id = ?', id)
     if (!row) throw new Error('That render no longer exists.')

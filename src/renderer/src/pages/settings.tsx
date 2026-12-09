@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { CircleAlert, CircleCheck, CircleX, FolderOpen, RotateCcw } from 'lucide-react'
+import { CircleAlert, CircleCheck, CircleX, FolderOpen, RotateCcw, Trash2 } from 'lucide-react'
 import { FORMATS, PROVIDER_LABEL, type FormatId, type HealthCheck, type HouseSkill, type Settings } from '@shared/types'
 import { toast } from 'sonner'
 import { comboOf, keyLabel, SHORTCUTS, shortcutProblem, type ShortcutId } from '@shared/shortcuts'
@@ -7,6 +7,7 @@ import { api, attempt, cx, useApp, useShortcuts } from '../lib'
 import { EditorsManager, MANUAL } from '../editors'
 import { Button, Dialog, Field, Input, Page, Segmented, Select, Switch, Textarea } from '../ui'
 import { BIN_DAYS, KIND_LABELS, type BinEntry } from '@shared/business'
+import { formatBytes, TIDY_DAYS, type ArchiveInfo, type StorageUsage, type TidyPlan } from '@shared/storage'
 
 const slug = (title: string) => `settings-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
 
@@ -193,6 +194,116 @@ function Backups() {
   )
 }
 
+/** Space used, a tidy to the Recycle Bin, and archived projects (W4). */
+function Storage() {
+  const [usage, setUsage] = useState<StorageUsage | null>(null)
+  const [measuring, setMeasuring] = useState(false)
+  const [archives, setArchives] = useState<ArchiveInfo[] | null>(null)
+  const [tidyOpen, setTidyOpen] = useState(false)
+  const [restoring, setRestoring] = useState<string | null>(null)
+  const loadArchives = () => void api('storage.archives').then(setArchives, () => setArchives([]))
+  useEffect(loadArchives, [])
+  const measure = async () => { setMeasuring(true); const u = await attempt(() => api('storage.usage'), 'Could not measure'); setMeasuring(false); if (u) setUsage(u) }
+  const cell = 'tnum text-right text-fg-3'
+  return (
+    <Group title="Storage">
+      <p className="text-xs text-fg-3">How much space projects and caches take on this computer. Tidying moves things to the Recycle Bin; nothing is deleted outright.</p>
+      <div className="flex gap-2">
+        <Button busy={measuring} onClick={() => void measure()}>{usage ? 'Measure again' : 'Measure'}</Button>
+        <Button icon={Trash2} onClick={() => setTidyOpen(true)}>Tidy…</Button>
+      </div>
+      {usage && (
+        <div data-testid="storage-usage" className="flex flex-col gap-2 text-xs">
+          <p className="tnum" role="status"><span className="font-medium">{formatBytes(usage.total)}</span> <span className="text-fg-3">in total</span></p>
+          <table className="w-full">
+            <thead><tr className="text-2xs text-fg-3"><th className="text-left font-normal">Project</th>{['Footage', 'Renders', 'Logs', 'History', 'Total'].map((h) => <th key={h} className="w-16 text-right font-normal">{h}</th>)}</tr></thead>
+            <tbody>
+              {usage.projects.slice(0, 12).map((p) => (
+                <tr key={p.id} className="h-6"><td className="max-w-0 truncate pr-2">{p.name}</td><td className={cell}>{formatBytes(p.footage)}</td><td className={cell}>{formatBytes(p.renders)}</td><td className={cell}>{formatBytes(p.logs)}</td><td className={cell}>{formatBytes(p.history)}</td><td className="tnum text-right">{formatBytes(p.total)}</td></tr>
+              ))}
+              {usage.caches.map((c) => <tr key={c.label} className="h-6 text-fg-3"><td colSpan={5}>{c.label}</td><td className="tnum text-right">{formatBytes(c.size)}</td></tr>)}
+            </tbody>
+          </table>
+          {usage.projects.length > 12 && <p className="text-2xs text-fg-3">and {usage.projects.length - 12} smaller projects</p>}
+        </div>
+      )}
+      <div className="flex flex-col gap-2">
+        <h3 className="text-xs font-medium">Archived projects</h3>
+        {archives && !archives.length && <p className="text-xs text-fg-3">None yet. Delivered projects can be archived to a zip from their menu on Projects.</p>}
+        {!!archives?.length && (
+          <ul className="divide-y divide-line rounded-md border border-line" data-testid="archive-list">
+            {archives.map((a) => (
+              <li key={a.path} className="flex items-center gap-3 px-3 py-2 text-xs">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{a.name}</span>
+                  <span className="tnum block text-2xs text-fg-3">{[a.client, new Date(a.archivedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), formatBytes(a.size)].filter(Boolean).join(' · ')}</span>
+                </span>
+                {a.restored ? <span className="text-2xs text-fg-3">In Made Studio</span> : (
+                  <Button size="sm" icon={RotateCcw} busy={restoring === a.path} disabled={!!restoring} onClick={async () => {
+                    setRestoring(a.path)
+                    const p = await attempt(() => api('storage.restore', { path: a.path }), 'Not restored')
+                    setRestoring(null)
+                    if (p) { toast.success(`${p.name} restored`, { description: p.dir }); await useApp.getState().loadProjects(); loadArchives() }
+                  }}>Restore</Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {archives && <div><Button size="sm" variant="ghost" icon={FolderOpen} onClick={() => void attempt(() => api('shell.openPath', { path: useApp.getState().settings!.archiveDir }), 'The archive folder does not exist yet')}>Open archive folder</Button></div>}
+      </div>
+      <TidyDialog open={tidyOpen} onClose={() => setTidyOpen(false)} onDone={() => { if (usage) void measure() }} />
+    </Group>
+  )
+}
+
+function TidyDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+  const [days, setDays] = useState(30)
+  const [plan, setPlan] = useState<TidyPlan | null>(null)
+  const [off, setOff] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    setPlan(null)
+    void attempt(() => api('storage.tidyPlan', { days }), 'Could not work out the tidy').then((p) => { if (p) { setPlan(p); setOff(new Set()) } })
+  }, [open, days])
+  const chosen = plan?.items.filter((i) => !off.has(i.key)) ?? []
+  const bytes = chosen.reduce((n, i) => n + i.size, 0)
+  return (
+    <Dialog open={open} onClose={() => { if (!busy) onClose() }} title="Tidy storage"
+      description="Draft and review renders that were never delivered (the newest of each project stays), caches that rebuild themselves, and review pages of projects that are gone. Everything goes to the Recycle Bin."
+      footer={<>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button variant="primary" busy={busy} disabled={!chosen.length} onClick={async () => {
+          setBusy(true)
+          const r = await attempt(() => api('storage.tidy', { days, keys: chosen.map((i) => i.key) }), 'Tidy failed')
+          setBusy(false)
+          if (!r) return
+          if (r.failed.length) toast.warning(`${r.count} moved to the Recycle Bin, ${r.failed.length} could not be moved`, { description: r.failed.slice(0, 3).join(', ') })
+          else toast.success(`${formatBytes(r.bytes)} moved to the Recycle Bin`)
+          onClose(); onDone()
+        }}>{chosen.length ? `Move ${chosen.length} to the Recycle Bin (${formatBytes(bytes)})` : 'Nothing to move'}</Button>
+      </>}>
+      <div className="flex flex-col gap-3">
+        <Field label="Renders older than"><Select label="Renders older than" value={String(days)} onChange={(v) => setDays(Number(v))} options={TIDY_DAYS.map((d) => ({ value: String(d), label: `${d} days` }))} /></Field>
+        {!plan ? <p className="text-xs text-fg-3">Working it out…</p> : !plan.items.length ? <p className="text-xs text-fg-3" role="status">Nothing to tidy.</p> : (
+          <ul className="max-h-72 divide-y divide-line overflow-auto rounded-md border border-line" data-testid="tidy-list">
+            {plan.items.map((i) => (
+              <li key={i.key}>
+                <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-xs">
+                  <input type="checkbox" checked={!off.has(i.key)} onChange={(e) => setOff((s) => { const n = new Set(s); if (e.target.checked) n.delete(i.key); else n.add(i.key); return n })} />
+                  <span className="min-w-0 flex-1"><span className="block truncate">{i.label}</span><span className="block truncate text-2xs text-fg-3" title={i.path}>{i.detail}</span></span>
+                  <span className="tnum shrink-0 text-fg-3">{formatBytes(i.size)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
 /** Deleted business records, kept for 30 days (W5). */
 function Bin() {
   const [items, setItems] = useState<BinEntry[] | null>(null)
@@ -304,6 +415,7 @@ export function SettingsPage() {
       <Group title="Folders">
         <Saved name="projectsRoot" label="Projects folder" folder hint="New projects are created here. Existing projects stay where they are." />
         <Saved name="exportsDir" label="Export folder" folder hint="Delivery folders are created here." />
+        <Saved name="archiveDir" label="Archive folder" folder hint="Projects archived to a zip go here. Restore them from Storage." />
         <Saved name="libraryDir" label="Asset library folder" folder hint="One library for every project, filed by type (Fonts, Music, Sound effects…). Files you put here in File Explorer show up in Assets." />
         <Switch checked={s.linkLargeMedia} onChange={(linkLargeMedia) => saveSettings({ linkLargeMedia })} label="Hard-link large media instead of copying" hint="Files over 200 MB on the same drive take no extra space, but editing the original also changes the project copy." />
       </Group>
@@ -352,6 +464,7 @@ export function SettingsPage() {
         <Saved name="monthlyProfitGoal" label="Monthly profit goal (£)" type="number" hint="For every other month. 0 means no goal." />
         <Saved name="monthlyRevenueGoal" label="Monthly revenue goal (£)" type="number" hint="Money received in a month. 0 means no goal." />
       </Group>
+      <Storage />
       <Bin />
       <Health />
       <Group title="About">

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Archive, Columns3, Copy, Ellipsis, FolderOpen, LayoutGrid, List, Pencil, Plus, Trash2, FolderInput, Clapperboard } from 'lucide-react'
+import { Archive, Columns3, FileArchive, Copy, Ellipsis, FolderOpen, LayoutGrid, List, Pencil, Plus, Trash2, FolderInput, Clapperboard } from 'lucide-react'
 import { PROJECT_STATUSES, STATUS_LABELS, type Project, type ProjectStatus } from '@shared/types'
 import { ago, api, attempt, cx, deadlineText, money, useApp } from '../lib'
 import { Button, ContextMenu, Dialog, Empty, Input, Menu, Page, Segmented, Select, Status, StatusDot, STATUS_OPTIONS, type MenuEntry } from '../ui'
 import { useAssets } from './assets'
+import { ARCHIVABLE, formatBytes } from '@shared/storage'
 
 type View = 'list' | 'grid' | 'board'
 
@@ -48,6 +49,8 @@ export function Projects() {
   const [filter, setFilter] = useState<'open' | 'all' | ProjectStatus>('open')
   const [renaming, setRenaming] = useState<Project | null>(null)
   const [removing, setRemoving] = useState<Project | null>(null)
+  const [zipping, setZipping] = useState<Project | null>(null)
+  const [zipBusy, setZipBusy] = useState(false)
   const [name, setName] = useState('')
   const reload = () => useApp.getState().loadProjects()
 
@@ -67,6 +70,7 @@ export function Projects() {
     p.status === 'archived'
       ? { label: 'Unarchive', icon: Archive, onSelect: () => void setStatus(p, 'editing') }
       : { label: 'Archive', icon: Archive, onSelect: () => void setStatus(p, 'archived') },
+    ...(ARCHIVABLE.includes(p.status) ? [{ label: 'Archive to a zip…', icon: FileArchive, onSelect: () => setZipping(p) } as MenuEntry] : []),
     'separator',
     { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setRemoving(p) }
   ]
@@ -172,6 +176,24 @@ export function Projects() {
           ))}
         </>}>
         <p className="selectable font-mono text-xs break-all text-fg-3">{removing?.dir}</p>
+      </Dialog>
+      <Dialog open={!!zipping} onClose={() => { if (!zipBusy) setZipping(null) }} title={`Archive ${zipping?.name ?? 'project'} to a zip?`}
+        description="Its files, checkpoint history, conversations and render list go into one zip in the archive folder. The zip is checked, then the project folder moves to the Recycle Bin and the project leaves this list. Restore it any time from Settings → Storage."
+        footer={<>
+          <Button variant="ghost" disabled={zipBusy} onClick={() => setZipping(null)}>Cancel</Button>
+          <Button variant="primary" busy={zipBusy} onClick={async () => {
+            const p = zipping!
+            setZipBusy(true)
+            const info = await attempt(() => api('storage.archive', { id: p.id }), 'Not archived')
+            setZipBusy(false)
+            if (!info) return
+            setZipping(null)
+            if (useApp.getState().projectId === p.id) useApp.setState({ projectId: null })
+            await reload()
+            toast.success(`${p.name} archived`, { description: `${formatBytes(info.size)} · ${info.path}` })
+          }}>Archive</Button>
+        </>}>
+        <p className="text-xs text-fg-3">Installed packages and caches are left out; they are rebuilt when the project is restored.</p>
       </Dialog>
     </Page>
   )

@@ -203,6 +203,18 @@ and the beats at phone width) and shows them under the editor's report. Click on
 - Switch the automatic round off in **Settings › Automation** ("Send a fix round when an editor skips
   its review"). The frames are still taken and shown.
 
+## Storage, tidying and archiving
+**Settings → Storage → Measure** shows the space each project takes (footage, renders, footage logs,
+checkpoint history) and the app's caches. **Tidy…** lists draft and review renders older than the days
+you pick that were never delivered (the newest render of each project always stays), caches that
+rebuild themselves, and review pages of projects that are gone, with their sizes. Untick anything to
+keep; the rest moves to the **Recycle Bin**.
+
+A delivered project's menu on **Projects** has **Archive to a zip…**: its files, checkpoint history,
+conversations and render list go into one zip in the archive folder (Settings → Folders). The zip is
+read back and checked before the project folder moves to the Recycle Bin. **Settings → Storage →
+Restore** unpacks it into the projects folder and puts everything back. Archives are limited to 4 GB.
+
 ## Automation, notifications and backups
 **Settings › Automation** turns on or off the check after each edit, the review fix round, a draft render after an edit
 that passes, the standard brief file, and reminders. It also lists what always happens and what is

@@ -35,6 +35,7 @@ import { probe, waveform } from './media'
 import { isInside, mediaUrl, slugify, within } from './paths'
 import { Projects } from './projects'
 import { RenderQueue } from './render'
+import { Storage } from './storage'
 import { SettingsStore } from './settings'
 import { houseSkills } from './skills'
 import { addReferences, listReferences, removeReference } from './references'
@@ -70,6 +71,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   try { library.seedBundled() } catch (error) { log('error', 'seeding starter templates', error) }
   const studio = new Studio(db, projects, assets, checkpoints, renders)
   const business = new Business(db, projects, settings, library)
+  const storage = new Storage(db, projects, renders, checkpoints, settings, locks, (path) => shell.trashItem(path), (dir) => previews.stopFor(dir))
   agents.prepareStyle = (project) => business.prepareStyle(project)
   const asker = new Asker(() => editors!, () => settings.get())
 
@@ -102,7 +104,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
     settings.set({ remindedOn: { ...kept, ...Object.fromEntries(fresh.map((r) => [`${r.kind}:${r.id}`, today])) } })
   }
 
-  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, asker, remind }
+  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, remind }
 }
 export type Services = ReturnType<typeof createServices>
 
@@ -112,7 +114,7 @@ export function createHandlers(
   s: Services, window: () => BrowserWindow | null, themed: (theme: 'dark' | 'light') => void,
   signInWindow: (url: string, title: string, onClosed: () => void) => BrowserWindow
 ) {
-  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, asker } = s
+  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker } = s
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
   /** Asks where to save, then prints the page in a hidden, script-free window in its own session that can load nothing from outside. */
@@ -164,7 +166,7 @@ export function createHandlers(
   /** Only paths Made Studio manages may be opened from the interface. */
   const managed = (path: string) => {
     const config = settings.get()
-    const roots = [config.projectsRoot, config.exportsDir, dataDir, config.libraryDir, ...projects.list().map((p) => p.dir)].filter(Boolean)
+    const roots = [config.projectsRoot, config.exportsDir, dataDir, config.libraryDir, config.archiveDir, ...projects.list().map((p) => p.dir)].filter(Boolean)
     if (!roots.some((root) => isInside(root, path)) || !existsSync(path)) throw new Error('That location is not available.')
     return path
   }
@@ -535,6 +537,12 @@ export function createHandlers(
     },
     'records.remove': ({ kind: k, id: rid }) => business.remove(kind.parse(k), id.parse(rid)),
     'records.bin': () => business.bin(),
+    'storage.usage': () => storage.usage(),
+    'storage.tidyPlan': ({ days }) => storage.tidyPlan(z.number().int().min(1).max(3650).parse(days)),
+    'storage.tidy': ({ days, keys }) => storage.tidy(z.number().int().min(1).max(3650).parse(days), z.array(z.string().max(2000)).max(5000).parse(keys)),
+    'storage.archive': ({ id: pid }) => storage.archive(id.parse(pid)),
+    'storage.archives': () => storage.archives(),
+    'storage.restore': ({ path }) => storage.restore(z.string().min(3).max(1000).parse(path)),
     'records.restore': ({ kind: k, id: rid }) => business.restore(kind.parse(k), id.parse(rid)),
     'records.purge': ({ kind: k, id: rid }) => business.purge(kind.parse(k), id.parse(rid)),
     'business.finance': ({ month }) => business.finance(z.string().regex(/^\d{4}-\d{2}$/).parse(month), durations()),
