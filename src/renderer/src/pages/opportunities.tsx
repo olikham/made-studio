@@ -14,6 +14,8 @@ import {
   copy, shortDate, useAutosave, useChatGPT, useRecords
 } from './business-ui'
 import { openDialog } from './money'
+import { LandingNote } from './capacity'
+import { addWorkingDays } from '@shared/proposals'
 
 const addDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 const budgetText = (o: Pick<Opportunity, 'budgetMin' | 'budgetMax' | 'currency'>) => {
@@ -129,6 +131,12 @@ function Detail({ o, save, remove, ready }: { o: Opportunity; save: (id: string,
               )}
             </div>
           </Section>
+          {draft.status === 'won' && (
+            <Section title="Where it lands">
+              <LandingNote name={draft.title} type={draft.style} deadline={draft.deadline || addWorkingDays(new Date().toISOString().slice(0, 10), 5)} onSuggest={(deadline) => change({ deadline })} />
+              {!draft.deadline && <p className="mt-2 text-2xs text-fg-3">No deadline on the listing, so this assumes five working days.</p>}
+            </Section>
+          )}
           <Section title="Notes"><Textarea aria-label="Notes" rows={5} value={draft.notes} onChange={(e) => change({ notes: e.target.value })} /></Section>
         </div>
       </div>

@@ -352,3 +352,55 @@ describe('W6 results and case studies', async () => {
     expect(business.reminders().some((x) => x.kind === 'results')).toBe(false)
   })
 })
+
+describe('W7 capacity', async () => {
+  const C = await import('../src/shared/capacity')
+  const sample = (type: string, finishedAt: string, minutes: number, agentMs = 0) => ({ type, finishedAt, minutes, agentMs })
+
+  it('takes the median of the last ten measured jobs of a kind, or the default below three', () => {
+    expect(C.median([5, 1, 3])).toBe(3)
+    expect(C.median([1, 2, 3, 10])).toBe(2.5)
+    const two = [sample('Ad', '2026-11-01', 300), sample('ad', '2026-11-02', 360)]
+    expect(C.typicalHours(two, 'Ad')).toEqual({ hours: 8, samples: 2, measured: false })
+    expect(C.typicalHours(two, 'Ad', 5).hours).toBe(5)
+    const many = [...Array.from({ length: 12 }, (_, i) => sample('Ad', `2026-10-${String(i + 1).padStart(2, '0')}`, i < 2 ? 6000 : 240)), sample('Podcast', '2026-11-05', 60), sample('Ad', '2026-11-09', 0)]
+    // The two oldest (100h) fall outside the last ten; the unmeasured one is ignored.
+    expect(C.typicalHours(many, 'ad')).toEqual({ hours: 4, samples: 10, measured: true })
+    // With nothing logged, the editors' time stands in.
+    expect(C.typicalHours([sample('X', '1', 0, 2 * 3_600_000), sample('X', '2', 0, 3_600_000), sample('X', '3', 180)], 'X').hours).toBe(2)
+    expect(C.typicalHours(many, '').samples).toBe(10)
+  })
+
+  it('spreads hours over working days to the deadline; overdue work sits on today', () => {
+    // Wed 9 Dec 2026 → Tue 15 Dec: Wed, Thu, Fri, Mon, Tue.
+    expect([...C.spread(10, '2026-12-09', '2026-12-15')]).toEqual([['2026-12-09', 2], ['2026-12-10', 2], ['2026-12-11', 2], ['2026-12-14', 2], ['2026-12-15', 2]])
+    expect([...C.spread(4, '2026-12-09', '2026-12-01')]).toEqual([['2026-12-09', 4]])
+    // A weekend today moves to Monday.
+    expect([...C.spread(3, '2026-12-12', '2026-12-13')]).toEqual([['2026-12-14', 3]])
+    expect(C.weekOf('2026-12-13')).toBe('2026-12-07')
+  })
+
+  it('totals each week against the hours, with only the days left this week', () => {
+    const weeks = C.weekLoads([{ id: 'a', name: 'A', hours: 30, deadline: '2026-12-11' }, { id: 'b', name: 'B', hours: 10, deadline: '2026-12-22' }], '2026-12-09', 30)
+    expect(weeks).toHaveLength(6)
+    expect(weeks[0]).toMatchObject({ week: '2026-12-07', capacity: 18, over: true })
+    expect(weeks[0].hours).toBe(33)
+    expect(weeks[1]).toMatchObject({ week: '2026-12-14', hours: 5, over: false })
+    expect(C.bookedHours([{ id: 'a', name: 'A', type: 'Ad', deadline: '2026-12-20', loggedMinutes: 120 }, { id: 'n', name: 'N', type: '', deadline: '', loggedMinutes: 0 }], [], 8)).toEqual([{ id: 'a', name: 'A', deadline: '2026-12-20', hours: 6 }])
+  })
+
+  it('warns when a job does not fit and suggests the earliest deadline that does', () => {
+    const typical = { hours: 12, samples: 0, measured: false }
+    const full = [{ id: 'a', name: 'Busy', hours: 27, deadline: '2026-12-18' }]
+    // 30h a week = 6h a day. Wed 9 → Fri 18 is 8 days = 48h, 27 booked, 21 free.
+    const ok = C.landing(full, { name: 'New', hours: 12, deadline: '2026-12-18', typical }, '2026-12-09', 30)
+    expect(ok).toMatchObject({ fits: true, over: [], suggested: '', free: 21 })
+    // 27h over 8 days leaves 2.625h free a day: 7.9h by Fri 11 Dec, and 12h first by Tue 15 Dec.
+    const tight = C.landing(full, { name: 'New', hours: 12, deadline: '2026-12-11', typical }, '2026-12-09', 30)
+    expect(tight).toMatchObject({ fits: false, free: 7.9, suggested: '2026-12-15' })
+    expect(tight.over).toEqual(['2026-12-07'])
+    expect(tight.weeks[0].jobs.some((j) => j.id === 'new')).toBe(true)
+    // Nothing fits in twelve weeks.
+    expect(C.landing([], { name: 'Huge', hours: 10_000, deadline: '2026-12-10', typical }, '2026-12-09', 30).suggested).toBe('')
+  })
+})

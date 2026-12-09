@@ -49,6 +49,7 @@ export const REQUIRED: Record<string, string[]> = {
   'beats.get': ['projectId'],
   'business.finance': ['month'],
   'business.reminders': ['days'],
+  'capacity.landing': ['name', 'type', 'deadline'],
   'checkpoints.create': ['projectId'],
   'checkpoints.list': ['projectId'],
   'checkpoints.restore': ['projectId', 'sha'],

@@ -35,6 +35,10 @@ export const settingsSchema = z.object({
   monthlyRevenueGoal: z.number().min(0).max(10_000_000),
   /** GBP per unit, entered by the user, used only to compare listing budgets. */
   rates: z.record(z.string().regex(/^[A-Z]{3}$/), z.number().positive().max(100_000)),
+  /** Hours a week for client work, for the capacity view (W7). */
+  weeklyHours: z.number().min(1).max(100),
+  /** What a job takes before three of its kind have been measured. */
+  defaultJobHours: z.number().min(0.5).max(200),
   businessEmail: z.string().max(200),
   businessWebsite: z.string().max(300),
   businessAddress: z.string().max(600),
@@ -98,6 +102,8 @@ export function defaults(): Settings {
     monthlyProfitGoal: 0,
     monthlyRevenueGoal: 0,
     rates: {},
+    weeklyHours: 30,
+    defaultJobHours: 8,
     businessEmail: '',
     businessWebsite: '',
     businessAddress: '',

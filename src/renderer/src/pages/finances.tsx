@@ -8,6 +8,7 @@ import { api, attempt, cx, duration, money, useApp } from '../lib'
 import { Button, IconButton, Page, Progress, Segmented, Spinner, Tip } from '../ui'
 import { monthLabel, shortDate, thisMonth, today, useRecords } from './business-ui'
 import { openDialog } from './money'
+import { Capacity } from './capacity'
 
 const short = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })
 const pounds = (n: number) => <NumberFlow value={n} locales="en-GB" format={{ style: 'currency', currency: 'GBP', maximumFractionDigits: 0 }} />
@@ -273,6 +274,7 @@ export function Finances() {
             <section className="rounded-xl glass px-5 py-4"><h3 className="label mb-2">Received by client, all time</h3><HBars rows={byClient} empty="No payments recorded yet." /></section>
             <section className="rounded-xl glass px-5 py-4"><h3 className="label mb-2">Profit by project type, all time</h3><HBars rows={byType} empty="No paid projects yet." /></section>
           </div>
+          <section className="rounded-xl glass px-5 py-4"><h3 className="label mb-3">Your weeks</h3><Capacity /></section>
           <Ledger s={s} month={month} />
         </div>
       )}

@@ -9,6 +9,7 @@ import { importFootage } from './actions'
 import { useAssets } from './assets'
 import { shortDate, useRecords } from './business-ui'
 import { ResultsDialog } from './results'
+import { Capacity } from './capacity'
 import { AURA, Meter, useNow } from './editor-usage'
 import { Monogram } from '../editors'
 
@@ -282,6 +283,10 @@ export function Home() {
           </div>
 
           <div className="flex min-w-0 flex-col gap-9">
+            <Group title="Your weeks" bare action={<More page="finances" label="Finances" />}>
+              <div className="rounded-2xl glass px-5 py-4"><Capacity /></div>
+            </Group>
+
             <Group title="Styles" count={styles?.length} bare action={<More page="styles" label={styles?.length ? 'All styles' : 'Make one'} />}>
               {styles?.length ? (
                 <div className={cx('grid gap-3', styles.length > 1 && 'grid-cols-2')}>{styles.slice(0, 4).map((st) => <StyleTile key={st.id} style={st} />)}</div>

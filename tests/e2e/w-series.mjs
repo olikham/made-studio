@@ -303,6 +303,53 @@ try {
     await nav('Outreach')
   })
 
+  // ------------------------------------------------------------------ W7 capacity
+  await check('W7: Home shows the coming weeks against the weekly hours', async () => {
+    await s.call('settings.set', { weeklyHours: 5, defaultJobHours: 20 })
+    await page.reload()
+    await page.getByTestId('capacity').first().waitFor({ timeout: 15000 })
+    assert(await page.getByTestId('capacity').first().locator('[data-week]').count() === 6, 'not six weeks')
+    assert(/your 5 hours/.test(await page.getByTestId('capacity').first().textContent()), 'weekly hours not shown')
+  })
+
+  await check('W7: saying yes to a job that does not fit warns and suggests a later deadline, without blocking', async () => {
+    const p = await s.call('records.save', { kind: 'proposals', id: null, data: { title: 'Capacity test film', recipient: 'Acme', packages: [{ name: 'Quick', price: 300, turnaround: 2 }] } })
+    if (!(await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Outreach', exact: true }).count())) await nav('Business')
+    await nav('Outreach')
+    await page.getByRole('heading', { name: 'Outreach', level: 1 }).waitFor()
+    await page.getByRole('radio', { name: 'Proposals' }).click()
+    await page.getByText(p.title).first().click()
+    await page.getByTestId('proposal-detail').getByRole('button', { name: 'They said yes' }).click()
+    const dialog = page.getByRole('dialog', { name: 'They said yes' })
+    const note = dialog.getByTestId('landing')
+    await note.waitFor({ timeout: 10000 })
+    assert(await note.getAttribute('data-fits') === 'false', 'a 20h job in 2 days at 5h a week should not fit')
+    const text = await note.textContent()
+    assert(/About 20h \(a starting guess/.test(text) && /push you over/.test(text), `note: ${text}`)
+    const suggested = await note.getByTestId('suggested').textContent()
+    assert(/\w{3} \d{1,2} \w{3}/.test(suggested), `suggested: ${suggested}`)
+    await s.shot('w7-01-landing')
+    assert(await dialog.getByRole('button', { name: 'Accept Quick' }).isEnabled(), 'accepting is blocked')
+    await dialog.getByRole('button', { name: 'Accept Quick' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    assert((await s.call('records.list', { kind: 'proposals' })).find((x) => x.id === p.id)?.status === 'accepted', 'not accepted')
+  })
+
+  await check('W7: a won listing shows where it lands, and the suggested date can be used', async () => {
+    const o = await s.call('records.save', { kind: 'opportunities', id: null, data: { title: 'Weekly shorts for a gym', style: 'Talking head', status: 'won' } })
+    await nav('Opportunities')
+    await page.getByLabel('Show').click()
+    await page.getByRole('option', { name: 'All' }).click()
+    await page.getByText(o.title).first().click()
+    const note = page.getByTestId('opportunity-detail').getByTestId('landing')
+    await note.waitFor({ timeout: 10000 })
+    assert(await note.getAttribute('data-fits') === 'false', 'should not fit')
+    await note.getByRole('button', { name: /^Use / }).click()
+    await page.getByTestId('opportunity-detail').locator('[data-testid="landing"][data-fits="true"]').waitFor({ timeout: 10000 })
+    await s.shot('w7-02-won-listing')
+    await s.call('settings.set', { weeklyHours: 30, defaultJobHours: 8 })
+  })
+
   const bad = s.errors.filter((e) => !/favicon|ResizeObserver/.test(e))
   await check('no console errors', async () => assert(!bad.length, bad.slice(0, 3).join(' | ')))
 } finally {

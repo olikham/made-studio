@@ -185,6 +185,17 @@ piece, its project and the results; numbers and quotes are never invented. **Sav
 page in the house style. Client work needs the client's permission first. A proposal can attach up to
 three case studies, which print after its options.
 
+## Your weeks (capacity)
+Home and Finances show the next six weeks as bars: the hours your booked projects still need, against
+**Hours a week for client work** (Settings → Business; 30 to start). Each project counts what its kind
+of video usually takes (the median of your last ten finished ones, from logged time, or the editors'
+time when nothing was logged; **Hours a new kind of job takes** until three are measured), less the
+time already logged, spread over the working days to its deadline.
+
+When you click **They said yes** on a proposal, or mark a listing **Won**, a note shows where the new
+job lands. If there are not enough free hours before the deadline it says so and suggests the
+earliest deadline that fits (on a listing, **Use …** sets it). It never stops you accepting.
+
 ## Finances
 Create invoices, record payments against them, and log expenses and time. Received money, outstanding
 invoices, booked work and profit before tax are shown separately. Goals are set in Settings; the

@@ -7,8 +7,9 @@ import { toast } from 'sonner'
 import { ArrowRight, Check, Clapperboard, Copy, FileDown, FileText, Plus, ReceiptText, RotateCcw, Send, Wand, Star, Trash2, X } from 'lucide-react'
 import { canPublish, type Prospect } from '@shared/business'
 import { bestResult, resultLine, resultsFor } from '@shared/case-study'
+import { LandingNote } from './capacity'
 import {
-  DEFAULT_RATE_CARD, PROPOSAL_LABELS, PROPOSAL_STATUSES, expired, newProposal, proposalProblems, proposalText, proposalValue, split,
+  DEFAULT_RATE_CARD, PROPOSAL_LABELS, PROPOSAL_STATUSES, addWorkingDays, expired, newProposal, proposalProblems, proposalText, proposalValue, split,
   type Package, type Proposal, type ProposalInput, type RateCard
 } from '@shared/proposals'
 import { proposalFollowUp } from '@shared/growth'
@@ -73,9 +74,11 @@ function PackageEditor({ pkg, index, recommended, count, onChange, onRecommend, 
 // ---------------------------------------------------------------- accepting
 
 function AcceptDialog({ p, open, onClose, onDone }: { p: Proposal; open: boolean; onClose: () => void; onDone: (r: { clientId: string; invoiceId: string }) => void }) {
-  const [chosen, setChosen] = useState(p.recommended)
+  // A proposal trimmed to fewer options can still name a recommended one that is gone.
+  const initial = () => Math.max(0, Math.min(p.chosen >= 0 ? p.chosen : p.recommended, p.packages.length - 1))
+  const [chosen, setChosen] = useState(initial)
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (open) setChosen(p.chosen >= 0 ? p.chosen : p.recommended) }, [open])
+  useEffect(() => { if (open) setChosen(initial()) }, [open])
   const pkg = p.packages[chosen]
   const run = async () => {
     setBusy(true)
@@ -99,6 +102,7 @@ function AcceptDialog({ p, open, onClose, onDone }: { p: Proposal; open: boolean
           </button>
         ))}
       </div>
+      {pkg && open && <div className="mt-3"><LandingNote name={p.title} type="" deadline={addWorkingDays(today(), pkg.turnaround)} /></div>}
       {pkg && <p className="tnum mt-3 text-xs text-fg-2">{p.deposit > 0 ? `Draft invoice: ${money(split(pkg.price, p.deposit).deposit, p.currency)} (${p.deposit}% deposit).` : `Draft invoice: ${money(pkg.price, p.currency)}.`} Nothing is sent.</p>}
     </Dialog>
   )

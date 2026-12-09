@@ -412,6 +412,8 @@ export interface Settings {
   monthlyProfitGoal: number
   monthlyRevenueGoal: number
   rates: Record<string, number>
+  weeklyHours: number
+  defaultJobHours: number
   businessEmail: string
   businessWebsite: string
   /** Printed on invoices. */
@@ -641,6 +643,8 @@ export interface Api {
   'records.remove': [{ kind: RecordKind; id: string }, void]
   'records.bin': [void, import('./business').BinEntry[]]
   'storage.usage': [void, import('./storage').StorageUsage]
+  'capacity.weeks': [void, import('./capacity').WeekLoad[]]
+  'capacity.landing': [{ name: string; type: string; deadline: string }, import('./capacity').Landing]
   'storage.tidyPlan': [{ days: number }, import('./storage').TidyPlan]
   'storage.tidy': [{ days: number; keys: string[] }, { count: number; bytes: number; failed: string[] }]
   'storage.archive': [{ id: string }, import('./storage').ArchiveInfo]

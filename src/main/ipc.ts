@@ -13,6 +13,7 @@ import { readParams, writeParams } from './parameters'
 import { Business } from './business'
 import { Asker, applicationPrompt, caseStudyPrompt, readCaseStudy, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
 import { proposalFileName, proposalHtml } from '@shared/proposals'
+import { bookedHours, landing, typicalHours, weekLoads, type JobSample } from '@shared/capacity'
 import { CASE_STUDY_STYLE, caseStudyFileName, caseStudyHtml, caseStudyPage, resultsFor } from '@shared/case-study'
 import { RECORDS, canPublish, gbp, type RecordKind } from '@shared/business'
 import { invoiceFileName, invoiceHtml } from '@shared/invoice'
@@ -156,6 +157,19 @@ export function createHandlers(
     }
     const ids = new Set([...agentMs.map((a) => a.projectId), ...renderMs.keys()])
     return [...ids].map((projectId) => ({ projectId, agentMs: agentMs.find((a) => a.projectId === projectId)?.ms ?? 0, renderMs: renderMs.get(projectId) ?? 0 }))
+  }
+  /** Measured finished jobs and the work still booked, for the capacity view (W7). */
+  const capacity = () => {
+    const minutes = new Map<string, number>()
+    for (const t of business.list('time')) minutes.set(t.projectId, (minutes.get(t.projectId) ?? 0) + t.minutes)
+    const agent = new Map(durations().map((d) => [d.projectId, d.agentMs]))
+    const all = projects.list()
+    const done = new Set(['delivered', 'approved', 'archived'])
+    const samples: JobSample[] = all.filter((p) => done.has(p.status)).map((p) => ({ type: p.type, finishedAt: p.updatedAt, minutes: minutes.get(p.id) ?? 0, agentMs: agent.get(p.id) ?? 0 }))
+    const s = settings.get()
+    const today = new Date().toISOString().slice(0, 10)
+    const booked = bookedHours(all.filter((p) => !done.has(p.status) && p.deadline).map((p) => ({ id: p.id, name: p.name, type: p.type, deadline: p.deadline, loggedMinutes: minutes.get(p.id) ?? 0 })), samples, s.defaultJobHours)
+    return { samples, booked, today, weekly: s.weeklyHours, fallback: s.defaultJobHours }
   }
   /** Change a project's files with the project locked, then checkpoint the result. */
   const changing = async <T>(projectId: string, label: string, work: () => Promise<T>): Promise<T> => {
@@ -562,6 +576,12 @@ export function createHandlers(
     'records.remove': ({ kind: k, id: rid }) => business.remove(kind.parse(k), id.parse(rid)),
     'records.bin': () => business.bin(),
     'storage.usage': () => storage.usage(),
+    'capacity.weeks': () => { const c = capacity(); return weekLoads(c.booked, c.today, c.weekly) },
+    'capacity.landing': ({ name, type, deadline }) => {
+      const c = capacity()
+      const typical = typicalHours(c.samples, z.string().max(120).parse(type), c.fallback)
+      return landing(c.booked, { name: z.string().max(200).parse(name), hours: typical.hours, deadline: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).parse(deadline), typical }, c.today, c.weekly)
+    },
     'storage.tidyPlan': ({ days }) => storage.tidyPlan(z.number().int().min(1).max(3650).parse(days)),
     'storage.tidy': ({ days, keys }) => storage.tidy(z.number().int().min(1).max(3650).parse(days), z.array(z.string().max(2000)).max(5000).parse(keys)),
     'storage.archive': ({ id: pid }) => storage.archive(id.parse(pid)),

@@ -463,6 +463,8 @@ export function SettingsPage() {
         <Saved name="decemberProfitTarget" label="December 2026 profit target (£)" type="number" />
         <Saved name="monthlyProfitGoal" label="Monthly profit goal (£)" type="number" hint="For every other month. 0 means no goal." />
         <Saved name="monthlyRevenueGoal" label="Monthly revenue goal (£)" type="number" hint="Money received in a month. 0 means no goal." />
+        <Saved name="weeklyHours" label="Hours a week for client work" type="number" hint="The capacity view on Home and Finances, and the warning before you take a job." />
+        <Saved name="defaultJobHours" label="Hours a new kind of job takes" type="number" hint="Used until three jobs of that kind have been measured from your logged time." />
       </Group>
       <Storage />
       <Bin />
