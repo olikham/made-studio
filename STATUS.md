@@ -1,4 +1,4 @@
-# Status — 29 November 2026
+# Status — 11 December 2026
 
 ## Phase 1: working
 Desktop app, design system (dark and light, five accents), SQLite with migrations and daily backup,
@@ -180,6 +180,23 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
     all from the template with ChatGPT switched off.
   - `outreach.mjs` 9/9 and `phase3.mjs` 9/9 still pass.
 
+## Upgrades U, V and W (December 2026): working
+Full detail per item is in `docs/UPGRADE_LOG.md`; plans are in `docs/UPGRADE_PLAN*.md`.
+- **U (editing and business):** check errors sent back to the editor, footage log rules, house quality
+  bar, rough assembly from the footage log (no AI), starter templates, accepted proposal becomes a
+  briefed project, delivery offers the balance invoice, client notes and revision rounds, calmer
+  layout at 1100x700, a timeline lane per track, safety and start-up (U16-U20).
+- **V (delivery):** loudness finish, caption files, cover picker, delivery pack, offline client review
+  page, compare two renders, find any spoken moment.
+- **W:** burnt-in word-timed captions in three looks (W1), platform versions made by an editor and
+  delivered together (W2), hook variants for A/B tests kept in history (W3), storage tidy and archive
+  (W4), a 30-day bin for business records (W5), results and case-study pages (W6), capacity check
+  before saying yes (W7).
+- Tests: type check passes; unit tests 277/277 (14 files) on 11 December 2026.
+- **Not yet proven with a live editor:** the W2 reflow quality and the W3 hook rewrites were tested
+  with a stand-in editor only. Try them on one real project and judge the output.
+- The timeline gaps listed below (no manual split, add or delete) still apply.
+
 ## Not built
 - Writing to Google Sheets, email sending, or any automatic outreach (intentionally manual).
 - Tax calculations (profit is before tax).
@@ -214,7 +231,7 @@ Gaps inside built areas:
 None.
 
 ## Tests
-- Type check: pass. Unit tests: 96/96.
+- Type check: pass. Unit tests: 277/277 (11 December 2026; 96/96 at the end of Phase 4).
 - `node tests/e2e/phase4.mjs` against the built app: 10/10. Parameters edited in place with
   checkpoints, a bad value blocked, template parameters renamed and switched off, New video writing
   template values and `studio/BRIEF.md`, numbered frame notes in the instruction, automation and
