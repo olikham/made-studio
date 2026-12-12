@@ -73,7 +73,7 @@ ${quoted([p.description, p.brief].filter(Boolean).join('\n\n'))}
 
 ## Editing style
 ${style
-    ? `This project uses the saved style "${style}". Read studio/STYLE.md and study the example files in studio/style/ before you edit, and follow them unless the brief says otherwise.`
+    ? `This project uses the saved style "${style}". Read all of studio/STYLE.md and open its frames in studio/style/ before you edit. It is the definitive guide to how this video must look, move and sound: follow every part and its numbers unless the brief says otherwise, and check the edit against it before you finish.`
     : 'No saved style. Follow the creative direction below.'}
 
 ${skills.length ? `## House style

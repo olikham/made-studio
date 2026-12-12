@@ -285,7 +285,7 @@ export const Progress = ({ value, label }: { value: number; label: string }) => 
 /** One line under each page title saying what the page is for. */
 const PAGE_LINES: Record<string, string> = {
   Projects: 'Every video you are making, from brief to delivery.',
-  Styles: 'How your videos should feel, written down and shown by example.',
+  Styles: 'Show Claude videos you love. It learns the style and keeps it.',
   Assets: 'Fonts, reference videos, images, music and sound effects for every project.',
   Library: 'Templates and saved pieces to start from.',
   Editors: 'The Claude and ChatGPT accounts that do the editing.',

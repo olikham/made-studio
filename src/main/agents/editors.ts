@@ -94,8 +94,11 @@ export class Editors {
   }
 
   /** The ChatGPT (Codex) editor that answers everything outside editing: a signed-in one if there is one. */
-  async chatgpt(): Promise<Row | null> {
-    const rows = this.rows().filter((r) => r.provider === 'codex')
+  chatgpt(): Promise<Row | null> { return this.signedIn('codex') }
+
+  /** A signed-in editor of one provider, or its first editor when none is signed in. */
+  async signedIn(provider: Provider): Promise<Row | null> {
+    const rows = this.rows().filter((r) => r.provider === provider)
     for (const row of rows) if ((await this.signIn(row)).ok) return row
     return rows[0] ?? null
   }
@@ -269,7 +272,7 @@ export class Editors {
       attempt.urlFile = join(dirs.temp, `signin-${id}.txt`)
       rmSync(attempt.urlFile, { force: true })
       extra = { ...env, BROWSER: signInOpener, MS_SIGNIN_URL_FILE: attempt.urlFile }
-      args = ['auth', 'login', '--claudeai']
+      args = [...command.prefix, 'auth', 'login', '--claudeai']
       poll = setInterval(() => {
         if (!attempt.urlFile || !existsSync(attempt.urlFile)) return
         const url = readSignInUrl(readFileSync(attempt.urlFile, 'utf8'))

@@ -50,6 +50,27 @@ preview there when the line is in the cut.
 - Click the log icon on a clip (or right-click › Open footage log) to read it. Click transcript lines
   to pick them, in order, and **Cut lines in** builds a paper edit for the editor.
 
+## Styles
+A style is how you want your videos to look, move and sound. Claude learns it from videos you love and
+keeps it as a written guide.
+
+1. Press **New style**, name it, and add videos or images (or drop them in). Three to six is a good start.
+2. Press **Train Claude**. Made Studio measures the references on this computer, then Claude studies the
+   frames and writes the guide. It may ask up to five questions. Pick an answer, type your own, or skip.
+3. Choose the style when you make a video, or in a project's References panel.
+
+- **Change anything:** click a part of the guide and edit it. That part is marked **Yours** and training
+  never changes it. Click **Yours** to let Claude update it again.
+- **Retrain:** add more references and press **Train on … new references**. Claude refines the style, asks
+  when a new video clashes with it, and shows each change before you keep or discard it.
+- **Your decisions** are the answers you gave. Claude follows them and does not ask again. Remove one if
+  you change your mind.
+- **History** (the ⋯ menu) keeps every version. You can go back to any of them.
+
+The guide is plain text on your computer (⋯ › **Show the guide file**), so it works with any future model.
+Projects that use the style get the latest guide on their next edit. Claude sees frames and measurements,
+but it cannot hear music, so it asks you about it. Training uses your Claude plan, only when you press Train.
+
 ## Undo, history and handoff
 - **Undo revision** returns the files to how they were before the last agent run.
 - `Ctrl+Z` and `Ctrl+Shift+Z` (or `Ctrl+Y`) in the editor step back and forward through the

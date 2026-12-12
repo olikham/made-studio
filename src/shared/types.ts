@@ -1,7 +1,8 @@
 /** Types shared by the main process, preload and renderer. */
 import type { LibraryCategory, LibraryItem } from './library'
 import type { Param } from './params'
-import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder, Style } from './business'
+import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder } from './business'
+import type { Style, StylePatch, StyleVersion, TrainingProgress } from './style'
 import type { LeadSuggestion, OutreachProfile } from './outreach'
 import type { Proposal, RateCard } from './proposals'
 
@@ -509,6 +510,8 @@ export type StudioEvent =
   | { type: 'library-changed' }
   /** The footage log of a project started or finished. */
   | { type: 'footage'; projectId: string; running: boolean }
+  /** How a style's training is going; null progress when it is over, with how it ended or what went wrong. */
+  | { type: 'style-training'; styleId: string; progress: TrainingProgress | null; outcome?: 'questions' | 'review' | 'ready' | 'same'; error?: string }
 
 export interface Api {
   'app.info': [void, { version: string; hyperframes: string; electron: string; dataDir: string }]
@@ -666,9 +669,21 @@ export interface Api {
   'business.reminders': [{ days: number }, Reminder[]]
   'portfolio.fromProject': [{ projectId: string }, PortfolioPiece]
   'portfolio.attach': [{ id: string; field: 'thumbnail' | 'preview' }, PortfolioPiece | null]
-  /** Choose videos or images and copy them into a style as examples. Null when the dialog is cancelled. */
-  'styles.addExamples': [{ id: string }, Style | null]
+  /** Copy videos or images into a style as references, asking for them when none are given. Null when the dialog is cancelled. */
+  'styles.addExamples': [{ id: string; paths?: string[] }, Style | null]
   'styles.removeExample': [{ id: string; exampleId: string }, Style]
+  /** Rename a style, rewrite one part of its guide (which locks it), or lock and unlock a part. */
+  'styles.edit': [{ id: string; patch: StylePatch }, Style]
+  /** Claude studies the references and writes the guide. Progress and the result arrive as `style-training` events. */
+  'styles.train': [{ id: string }, void]
+  'styles.stop': [{ id: string }, void]
+  'styles.running': [void, Record<string, TrainingProgress>]
+  /** Answers by question id; questions left out are skipped. */
+  'styles.answer': [{ id: string; values: Record<string, string> }, void]
+  'styles.decide': [{ id: string; on: boolean }, Style]
+  'styles.versions': [{ id: string }, StyleVersion[]]
+  'styles.restore': [{ id: string; versionId: string }, Style]
+  'styles.reveal': [{ id: string }, void]
   'outreach.import': [void, { added: number; duplicates: number; skipped: number; unmapped: string[] } | null]
   'outreach.importSheet': [{ url: string }, { added: number; duplicates: number; skipped: number; unmapped: string[] }]
   'outreach.export': [void, string | null]

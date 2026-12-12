@@ -40,6 +40,15 @@ fields, and each filled field is marked as inferred until you edit it.
 CSV import parses the file locally, matches existing prospects by website, email or company, and adds
 only new ones. Export prefixes formula characters so spreadsheets do not run them.
 
+## Styles
+`src/shared/style.ts` holds the style's schema, guide file, prompts and answer reading (pure).
+`src/main/style-training.ts` measures each reference with the local HyperFrames tools into
+`styles/<id>/study/<reference>/`, then runs Claude in that style's folder with the Read tool only and
+checks its JSON answer. A bad answer or a stopped run changes nothing. Parts the user edited are locked
+in `mergeGuide`, not only in the prompt. Open questions and suggested changes are stored on the record, so
+they survive a restart. `styles/<id>/versions/` keeps every state, and `styles/<id>/STYLE.md` is the guide
+as plain text. `Business.prepareStyle` writes the guide and up to 24 key frames into a project before each edit.
+
 ## Parameters
 Parameters are found with string patterns, never by running the composition: CSS custom properties
 and `font-family` in style blocks and style attributes, text-only elements with an `id` or

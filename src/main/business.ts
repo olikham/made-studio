@@ -3,9 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import {
-  RECORDS, analyse, canPublish, purgeAt, recordLabel, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders, styleFile,
-  type Analysis, type BinEntry, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder, type Style, type StyleExample, type StyleInput
+  RECORDS, analyse, canPublish, purgeAt, recordLabel, financeSummary, goalFor, invoiceStates, prospectKeys, prospectsFromCsv, prospectsToCsv, reminders,
+  type Analysis, type BinEntry, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder
 } from '@shared/business'
+import {
+  guideOf, hasGuide, keyFrames, mergeGuide, partLabel, styleFile, stylePatch, taught,
+  type Style, type StyleExample, type StyleInput, type StylePatch, type StyleProposal, type StyleVersion
+} from '@shared/style'
 import { clientFromProspect, prospectFromLead, type LeadSuggestion } from '@shared/outreach'
 import { balanceToInvoice, nextInvoiceNumber } from '@shared/invoice'
 import { split } from '@shared/proposals'
@@ -50,9 +54,9 @@ export function resolveDataPath(stored: string, root = dataDir): string {
 
 /** What the interface needs to show an example: a playable or viewable address, and what it is. */
 function decorateExample(e: StyleExample): StyleExample {
-  if (!e.path) return { ...e, url: null, kind: 'link' }
-  if (!existsSync(e.path)) return { ...e, url: null, kind: 'missing' }
-  return { ...e, url: mediaUrl(e.path), kind: VIDEO.includes(extname(e.path).toLowerCase()) ? 'video' : 'image' }
+  const path = resolveDataPath(e.path)
+  if (!path || !existsSync(path)) return { ...e, path, url: null, kind: 'missing' }
+  return { ...e, path, url: mediaUrl(path), kind: VIDEO.includes(extname(path).toLowerCase()) ? 'video' : 'image' }
 }
 
 export class Business {
@@ -109,7 +113,10 @@ export class Business {
     const data = RECORDS[kind].parse(input) as Record<string, unknown>
     if (kind === 'portfolio') for (const field of ['thumbnail', 'preview']) if (typeof data[field] === 'string') data[field] = storeDataPath(resolveDataPath(data[field] as string))
     // Example files are only ever copies Made Studio made itself, so a style cannot point anywhere else on disk.
-    if (kind === 'styles') data.examples = (data as StyleInput).examples.map((e) => (e.path && !isInside(dirs.styles, e.path) ? { ...e, path: '' } : e))
+    if (kind === 'styles') {
+      data.examples = (data as StyleInput).examples.filter((e) => e.path && isInside(dirs.styles, resolveDataPath(e.path)))
+        .map((e) => ({ ...e, path: storeDataPath(resolveDataPath(e.path)), frames: e.frames.filter((f) => /^study\/[\w-]+\/[\w-][\w.-]*$/.test(f)) }))
+    }
     const now = new Date().toISOString()
     const clientId = String(data.clientId ?? '')
     const projectId = String(data.projectId ?? '')
@@ -191,35 +198,123 @@ export class Business {
 
   // ------------------------------------------------------------ styles
 
+  styleFolder = (id: string) => join(dirs.styles, id)
+  private versionsFolder = (id: string) => join(this.styleFolder(id), 'versions')
+
+  /**
+   * Save a style and the guide file beside its references, so the style can be read without this app.
+   * With a label, the new state is also kept as a version. Versions are never removed.
+   */
+  private keepStyle(id: string, next: StyleInput, label: string | null): Style {
+    const before = this.get('styles', id)
+    if (label && !existsSync(this.versionsFolder(id)) && hasGuide(before)) this.writeVersion(before, 'Before training', before.updatedAt)
+    const style = this.save('styles', id, next)
+    mkdirSync(this.styleFolder(id), { recursive: true })
+    writeFileAtomic(join(this.styleFolder(id), 'STYLE.md'), styleFile(style))
+    if (label) this.writeVersion(style, label)
+    return style
+  }
+
+  private writeVersion(s: Style, label: string, at = new Date().toISOString()): void {
+    const version: StyleVersion = {
+      id: `${Date.now()}-${randomUUID().slice(0, 8)}`, at, label, guide: guideOf(s), locked: s.locked, decisions: s.decisions,
+      learnt: s.examples.filter((e) => e.learnt).map((e) => e.id), trainedAt: s.trainedAt
+    }
+    mkdirSync(this.versionsFolder(s.id), { recursive: true })
+    writeFileAtomic(join(this.versionsFolder(s.id), `${version.id}.json`), JSON.stringify(version, null, 2))
+  }
+
+  /** Every kept state of a style, newest first. */
+  styleVersions(id: string): StyleVersion[] {
+    const folder = this.versionsFolder(this.get('styles', id).id)
+    if (!existsSync(folder)) return []
+    return readdirSync(folder).filter((f) => f.endsWith('.json')).flatMap((f) => {
+      try { return [JSON.parse(readFileSync(join(folder, f), 'utf8')) as StyleVersion] } catch { return [] }
+    }).reverse().sort((a, b) => b.at.localeCompare(a.at))
+  }
+
+  /** Put an earlier version back, as a new version, so nothing is lost by going back. */
+  restoreStyleVersion(id: string, versionId: string): Style {
+    const style = this.get('styles', id)
+    const v = this.styleVersions(id).find((x) => x.id === versionId)
+    if (!v) throw new Error('That version no longer exists.')
+    const back = 'Went back to: '
+    return this.keepStyle(id, {
+      ...style, ...v.guide, locked: v.locked, decisions: v.decisions, trainedAt: v.trainedAt, proposal: null,
+      examples: style.examples.map((e) => ({ ...e, learnt: v.learnt.includes(e.id) }))
+    }, back + (v.label.startsWith(back) ? v.label.slice(back.length) : v.label))
+  }
+
+  /** Rename, rewrite one part (which locks it, so training leaves it alone), lock and unlock a part, or drop a decision. */
+  editStyle(id: string, raw: StylePatch): Style {
+    const patch = stylePatch.parse(raw)
+    const style = this.get('styles', id)
+    const next = { ...style, name: patch.name ?? style.name }
+    const changed = !!patch.part && patch.text !== undefined && patch.text.trim() !== style[patch.part].trim()
+    if (patch.part) {
+      if (changed) next[patch.part] = patch.text!.trim()
+      if (changed || patch.locked !== undefined) next.locked = [...style.locked.filter((p) => p !== patch.part), ...((patch.locked ?? true) ? [patch.part] : [])]
+    }
+    const forgotten = !!patch.forget && style.decisions.some((d) => d.id === patch.forget)
+    if (forgotten) next.decisions = style.decisions.filter((d) => d.id !== patch.forget)
+    return this.keepStyle(id, next, changed ? `Edited ${partLabel(patch.part!)}` : forgotten ? 'Removed a decision' : null)
+  }
+
+  /** What was measured in one reference. A reference removed meanwhile is left out. */
+  setExampleStudy(id: string, exampleId: string, study: Pick<StyleExample, 'facts' | 'frames'>): Style {
+    const style = this.get('styles', id)
+    return this.save('styles', id, { ...style, examples: style.examples.map((e) => (e.id === exampleId ? { ...e, ...study } : e)) })
+  }
+
+  setProposal(id: string, proposal: StyleProposal | null): Style {
+    return this.save('styles', id, { ...this.get('styles', id), proposal })
+  }
+
+  /** Make a finished training the style. Parts locked since it started keep the user's words. */
+  applyTraining(id: string, proposal: StyleProposal): Style {
+    const style = this.get('styles', id)
+    const at = new Date().toISOString()
+    const decided = proposal.questions.filter((q) => q.answer?.trim()).map((q) => ({ id: q.id, part: q.part, question: q.question, answer: q.answer!.trim(), at }))
+    const examples = style.examples.map((e) => (proposal.exampleIds.includes(e.id) ? { ...e, learnt: true } : e))
+    const n = examples.filter((e) => e.learnt).length
+    return this.keepStyle(id, {
+      ...style, ...mergeGuide(guideOf(style), proposal.guide, style.locked), examples,
+      decisions: [...style.decisions, ...decided].slice(-200), trainedAt: at, proposal: null
+    }, `Trained on ${n} ${n === 1 ? 'reference' : 'references'}`)
+  }
+
   /** Copy chosen videos and images into the style's own folder and add them as examples. */
   addStyleExamples(id: string, sources: string[]): Style {
     const style = this.get('styles', id)
-    const folder = join(dirs.styles, id)
-    mkdirSync(folder, { recursive: true })
-    const added: StyleExample[] = []
+    const folder = this.styleFolder(id)
     for (const source of sources) {
-      const ext = extname(source).toLowerCase()
-      if (![...VIDEO, ...IMAGE, '.gif'].includes(ext)) throw new Error(`${basename(source)} is not a video or image.`)
+      if (![...VIDEO, ...IMAGE, '.gif'].includes(extname(source).toLowerCase())) throw new Error(`${basename(source)} is not a video or image.`)
       if (statSync(source).size > 4e9) throw new Error(`${basename(source)} is over 4 GB.`)
+    }
+    if (style.examples.length + sources.length > 60) throw new Error('A style holds up to 60 references. Remove some first.')
+    mkdirSync(folder, { recursive: true })
+    const added: StyleExample[] = sources.map((source) => {
       const exampleId = randomUUID()
       const target = join(folder, `${exampleId.slice(0, 8)}-${basename(source).replace(/[^\w.-]+/g, '-').slice(-80)}`)
       copyFileSync(source, target)
-      added.push({ id: exampleId, path: target, name: basename(source, ext), link: '', note: '' })
-    }
-    return this.save('styles', id, { ...style, examples: [...style.examples, ...added].slice(0, 60) })
+      return { id: exampleId, path: target, name: basename(source, extname(source)).slice(0, 300), facts: '', frames: [], learnt: false }
+    })
+    return this.save('styles', id, { ...style, examples: [...style.examples, ...added] })
   }
 
-  /** Remove an example and its copied file. */
+  /** Remove an example, its copied file and what was measured in it. The guide keeps what it taught. */
   removeStyleExample(id: string, exampleId: string): Style {
     const style = this.get('styles', id)
     const gone = style.examples.find((e) => e.id === exampleId)
     if (gone?.path && isInside(dirs.styles, gone.path)) rmSync(gone.path, { force: true })
+    if (gone) rmSync(join(this.styleFolder(id), 'study', gone.id), { recursive: true, force: true })
     return this.save('styles', id, { ...style, examples: style.examples.filter((e) => e.id !== exampleId) })
   }
 
   /**
-   * Write the project's style as studio/STYLE.md and copy its examples to studio/style/, so the editor
-   * can study them inside the project. Media never enters checkpoints. Returns the style's name, or null.
+   * Write the project's style as studio/STYLE.md with its key frames in studio/style/. A reference that
+   * has never been studied has no frames yet, so its file is copied instead. Media never enters
+   * checkpoints. Returns the style's name, or null.
    */
   prepareStyle(project: Project): string | null {
     const file = join(project.dir, 'studio', 'STYLE.md')
@@ -227,16 +322,19 @@ export class Business {
     if (!style) { rmSync(file, { force: true }); return null }
     const folder = join(project.dir, 'studio', 'style')
     mkdirSync(folder, { recursive: true })
-    const wanted = new Set<string>()
-    for (const e of style.examples) {
-      if (!e.path || !existsSync(e.path)) continue
-      const target = join(folder, basename(e.path))
-      wanted.add(basename(e.path))
-      if (!existsSync(target) || statSync(target).size !== statSync(e.path).size) copyFileSync(e.path, target)
+    const flat = (stored: string) => stored.replace(/^study\//, '').replaceAll('/', '-')
+    const examples = style.examples.map((e) => ({ ...e, frames: e.frames.filter((f) => existsSync(join(this.styleFolder(style.id), f))) }))
+      .filter((e) => e.frames.length || existsSync(e.path))
+    const sources = taught({ ...style, examples }).filter((e) => !e.frames.length).map((e) => ({ from: e.path, name: basename(e.path) }))
+    for (const frames of keyFrames(taught({ ...style, examples })).values()) for (const f of frames) sources.push({ from: join(this.styleFolder(style.id), f), name: flat(f) })
+    for (const { from, name } of sources) {
+      const target = join(folder, name)
+      if (!existsSync(target) || statSync(target).size !== statSync(from).size) copyFileSync(from, target)
     }
-    // Examples removed from the style, or left by a style the project no longer uses, go too.
+    // Files removed from the style, or left by a style the project no longer uses, go too.
+    const wanted = new Set(sources.map((s) => s.name))
     for (const name of readdirSync(folder)) if (!wanted.has(name)) rmSync(join(folder, name), { force: true })
-    writeFileAtomic(file, styleFile({ ...style, examples: style.examples.filter((e) => !e.path || existsSync(e.path)) }))
+    writeFileAtomic(file, styleFile({ ...style, examples }, (f) => `studio/style/${flat(f)}`))
     return style.name
   }
 

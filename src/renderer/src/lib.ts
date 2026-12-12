@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { comboOf, resolveShortcuts, SHORTCUTS, type ShortcutId } from '@shared/shortcuts'
 import { toast } from 'sonner'
-import type { AgentInfo, Bridge, Editor, Project, RenderJob, Settings } from '@shared/types'
+import type { AgentInfo, Bridge, Editor, Project, RenderJob, Settings, StudioEvent } from '@shared/types'
+import type { TrainingProgress } from '@shared/style'
 
 declare global { interface Window { studio: Bridge } }
 
@@ -48,6 +49,8 @@ interface AppState {
   /** A record to select when its page opens. */
   focus: string | null
   navCollapsed: boolean
+  /** Styles Claude is training now, by id. */
+  training: Record<string, TrainingProgress>
   /** The item the graph highlights and describes. */
   selected: Ref | null
   go(page: Page, projectId?: string): void
@@ -79,6 +82,7 @@ export const useApp = create<AppState>((set, get) => ({
   businessDialog: null,
   focus: null,
   navCollapsed: localStorage.getItem('nav-collapsed') === '1',
+  training: {},
   selected: null,
   go(page, projectId) {
     if (projectId) localStorage.setItem('last-project', projectId)
@@ -130,6 +134,27 @@ export function deadlineText(date: string): { text: string; tone: string } {
   if (d === null) return { text: 'No deadline', tone: 'text-fg-4' }
   const text = d < 0 ? `${-d}d overdue` : d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : d < 14 ? `Due in ${d}d` : new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
   return { text, tone: d < 0 ? 'text-bad' : d <= 2 ? 'text-warn' : 'text-fg-3' }
+}
+
+const TRAINED = {
+  questions: ['Claude has a few questions', 'Answer or skip them to finish the style.'],
+  review: ['Claude has changes to suggest', 'Look them over, then keep or discard them.'],
+  ready: ['Your style is ready', 'Every video that uses it follows the new guide.'],
+  same: ['Nothing to change', 'The references already match the style.']
+} as const
+
+/** Follows a style's training from any page, and says how it ended. */
+export function onStyleTraining(event: Extract<StudioEvent, { type: 'style-training' }>): void {
+  const { [event.styleId]: _, ...rest } = useApp.getState().training
+  useApp.setState({ training: event.progress ? { ...rest, [event.styleId]: event.progress } : rest })
+  if (event.progress) return
+  window.dispatchEvent(new CustomEvent('studio:records', { detail: 'styles' }))
+  if (event.error) toast.error('Training did not finish', { description: event.error, duration: 12_000 })
+  else if (event.outcome) {
+    const [title, description] = TRAINED[event.outcome]
+    const away = useApp.getState().page !== 'styles'
+    toast.success(title, { description, ...(away ? { duration: 12_000, action: { label: 'Open', onClick: () => { useApp.setState({ focus: event.styleId }); useApp.getState().go('styles') } } } : {}) })
+  }
 }
 
 /** Open a project with an instruction ready for its editor (nothing is sent until the user presses Send). */

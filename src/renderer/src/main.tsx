@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Toaster } from 'sonner'
 import './styles.css'
-import { api, attempt, cx, shortcutFor, useApp } from './lib'
+import { api, attempt, cx, shortcutFor, useApp, onStyleTraining } from './lib'
 import { Button, Spinner } from './ui'
 import { CommandMenu, Sidebar, TitleBar, toggleSidebar } from './shell'
 import { Aurora } from './aurora'
@@ -57,10 +57,12 @@ function App() {
     void app.loadRenders()
     void app.loadAgents()
     void app.loadEditors()
+    void api('styles.running').then((training) => useApp.setState({ training }), () => {})
     return window.studio.onEvent((event) => {
       if (event.type === 'render') useApp.getState().upsertRender(event.job)
       if (event.type === 'project-changed') void useApp.getState().loadProjects()
       if (event.type === 'editors-changed') void useApp.getState().loadEditors()
+      if (event.type === 'style-training') onStyleTraining(event)
     })
   }, [])
 

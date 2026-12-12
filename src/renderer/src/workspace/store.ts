@@ -105,7 +105,7 @@ export const useWork = create<Workspace>((set, get) => ({
   },
   onEvent(event) {
     const { projectId, sessions } = get()
-    if (event.type === 'render' || event.type === 'signin' || event.type === 'editors-changed' || event.type === 'library-changed') return
+    if (event.type === 'render' || event.type === 'signin' || event.type === 'editors-changed' || event.type === 'library-changed' || event.type === 'style-training') return
     if (event.projectId !== projectId) return
     if (event.type === 'busy') set({ busy: event.busy })
     if (event.type === 'footage') void api('footage.get', { projectId }).then((footage) => get().projectId === projectId && set({ footage: { ...footage, running: event.running || footage.running } }), () => {})

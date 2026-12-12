@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, FileText, Plus, X } from 'lucide-react'
 import type { Project, Reference } from '@shared/types'
-import type { Style } from '@shared/business'
+import type { Style } from '@shared/style'
 import { api, attempt, cx, useApp } from '../lib'
 import { Cover } from '../ui'
 import { droppedPaths } from '../pages/actions'
