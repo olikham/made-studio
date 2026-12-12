@@ -223,7 +223,7 @@ if (!app.requestSingleInstanceLock()) {
       services.editors.cancelAll()
       // HyperFrames leaves a warm-check daemon running for each project after a check; end ours too.
       const dirs = (() => { try { return services.projects.list().map((p) => p.dir) } catch { return [] } })()
-      void Promise.all([services.agents.stopAll(), stopWarmChecks(dirs).catch((error) => log('error', 'warm checks', error))])
+      void Promise.all([services.agents.stopAll(), services.trainer.stopAll(), stopWarmChecks(dirs).catch((error) => log('error', 'warm checks', error))])
         .finally(() => setTimeout(() => app.quit(), 300))
     })
   })

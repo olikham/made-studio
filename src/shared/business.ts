@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { proposalInput, type Proposal } from './proposals'
 import { resultInput, resultLine, type Result } from './case-study'
 import { PLAYS, RED_FLAGS, SEGMENTS, SIGNALS, SIZES, WARMTH } from './outreach'
+import { styleInput, type Style } from './style'
 
 const text = (max = 20_000) => z.string().trim().max(max).default('')
 const date = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, 'Use a date like 2026-12-01').default('')
@@ -219,73 +220,6 @@ export const timeInput = z.object({
 })
 export type TimeInput = z.infer<typeof timeInput>
 export interface TimeEntry extends TimeInput { id: string; createdAt: string; updatedAt: string }
-
-// ---------------------------------------------------------------- editing styles
-
-/** A reference the editors learn a style from: a copied video or image, or a link. */
-export const styleExampleSchema = z.object({
-  id: z.string().max(40),
-  /** A copy of the file inside Made Studio's styles folder, or empty for a link. */
-  path: z.string().max(2000).default(''),
-  name: text(300),
-  link: text(1000),
-  /** What to take from it: the pacing, a transition, the caption look. */
-  note: text(2000)
-})
-export type StyleExample = z.infer<typeof styleExampleSchema> & { url?: string | null; kind?: 'video' | 'image' | 'link' | 'missing' }
-
-export const styleInput = z.object({
-  name: z.string().trim().min(1, 'Give the style a name').max(120),
-  summary: text(600),
-  pacing: text(4000),
-  typography: text(4000),
-  colour: text(4000),
-  motion: text(4000),
-  sound: text(4000),
-  captions: text(4000),
-  dos: text(4000),
-  donts: text(4000),
-  examples: z.array(styleExampleSchema).max(60).default([])
-})
-export type StyleInput = z.infer<typeof styleInput>
-export interface Style extends Omit<StyleInput, 'examples'> { id: string; createdAt: string; updatedAt: string; examples: StyleExample[] }
-
-type StyleText = Exclude<keyof StyleInput, 'name' | 'examples'>
-/** The written parts of a style: field, label, and an example of what to write. */
-export const STYLE_FIELDS: readonly (readonly [StyleText, string, string])[] = [
-  ['summary', 'In one line', 'Fast kinetic SaaS ad on a soft light background, one dark problem beat'],
-  ['pacing', 'Pacing and structure', 'Hook in the first second, a cut every 0.5–1s, slower on the payoff'],
-  ['typography', 'Type', 'Big bold sans, word-by-word reveals, sentence case'],
-  ['colour', 'Colour and look', 'Off-white background, one accent colour, no gradients'],
-  ['motion', 'Motion and transitions', 'Snappy ease-out, masks and slides, no spins or bounces'],
-  ['sound', 'Music and sound', 'Upbeat minimal track, whooshes on transitions, music ducks under voice'],
-  ['captions', 'Captions', 'Two lines at most, the current word highlighted'],
-  ['dos', 'Always', 'End on the logo and tagline'],
-  ['donts', 'Never', 'Stock-looking transitions, emoji, more than two fonts']
-]
-
-const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
-
-/** The style written into a project as studio/STYLE.md, for the editors to follow. */
-export function styleFile(s: Pick<Style, 'name' | 'examples'> & Partial<Record<StyleText, string>>, folder = 'studio/style'): string {
-  const rules = STYLE_FIELDS.filter(([k]) => (s[k] ?? '').trim()).map(([k, label]) => `## ${label}\n${(s[k] ?? '').trim()}`)
-  const examples = s.examples.map((e) => {
-    const where = e.path ? `${folder}/${fileName(e.path)}` : e.link.trim()
-    const note = e.note.trim().replace(/\s+/g, ' ')
-    return `- ${e.name.trim() || where}${where && e.name.trim() ? ` (${where})` : ''}${note ? `: ${note}` : ''}`
-  })
-  return `# Editing style: ${s.name}
-
-Made Studio writes this file from the saved style. Follow it unless the brief asks for something else.
-Study the examples before you edit: they show the style better than words. Copy what each note points
-at (pacing, type, motion, sound), never the footage, logos or copy of the examples themselves.
-
-${rules.join('\n\n') || '(No written rules yet: learn the style from the examples.)'}
-
-## Examples
-${examples.join('\n') || '- None yet.'}
-`
-}
 
 // ---------------------------------------------------------------- record kinds
 

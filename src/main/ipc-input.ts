@@ -5,6 +5,7 @@
  * validate their own detail (the record schemas, settings, render settings and so on).
  */
 import { z } from 'zod'
+import type { Api, Channel } from '@shared/types'
 
 // Loose by default: a field that is sent must have the right type, but may be empty or null. Only the
 // fields a channel requires (below) must be present, and a required path must not be empty.
@@ -17,7 +18,7 @@ const PATHS = new Set(['dir', 'path', 'file', 'src', 'url', 'dataUrl'])
 
 /** Fields known by name, checked wherever they appear. */
 const FIELDS: Record<string, z.ZodType> = {
-  projectId: ref, id: ref, exampleId: ref, elementId: ref, templateId: ref, sha: text(100),
+  projectId: ref, id: ref, exampleId: ref, versionId: ref, elementId: ref, templateId: ref, sha: text(100),
   dir: text(4000), path: text(4000), file: text(4000), src: text(4000), url: text(4000), dataUrl: text(200_000_000),
   paths: z.array(z.string().min(1).max(4000)).max(10_000), ids: z.array(z.union([z.string().max(400), z.number()])).max(10_000),
   assetIds: list, tags: list, leads: list,
@@ -27,7 +28,11 @@ const FIELDS: Record<string, z.ZodType> = {
   days: z.number(), chosen: z.number(), on: z.boolean()
 }
 
-/** The fields each channel cannot do without. Generated from the handlers' own parameters in ipc.ts. */
+/** The fields a channel's contract does not mark optional: only these may be required here. */
+type Needed<Input> = { [K in keyof Input]-?: {} extends Pick<Input, K> ? never : K }[keyof Input]
+type Requirements = { [C in Channel]?: Needed<Api[C][0]>[] }
+
+/** The fields each channel cannot do without. From the handlers' own parameters in ipc.ts, minus the optional ones. */
 export const REQUIRED: Record<string, string[]> = {
   'agent.allow': ['projectId', 'rule'],
   'agent.history': ['projectId'],
@@ -84,10 +89,8 @@ export const REQUIRED: Record<string, string[]> = {
   'invoices.draftBalance': ['projectId'],
   'invoices.pdf': ['id'],
   'library.drag': ['id'],
-  'library.import': ['paths'],
   'library.peaks': ['id'],
   'library.remove': ['ids'],
-  'library.reveal': ['id'],
   'library.tag': ['ids', 'tag', 'on'],
   'library.update': ['id'],
   'library.use': ['ids', 'projectId'],
@@ -128,7 +131,7 @@ export const REQUIRED: Record<string, string[]> = {
   'storage.restore': ['path'],
   'records.purge': ['kind', 'id'],
   'records.save': ['kind', 'id', 'data'],
-  'references.add': ['projectId', 'paths'],
+  'references.add': ['projectId'],
   'references.list': ['projectId'],
   'references.remove': ['projectId', 'name'],
   'registry.add': ['projectId', 'name'],
@@ -147,6 +150,14 @@ export const REQUIRED: Record<string, string[]> = {
   'studio.progress': ['projectId'],
   'styles.addExamples': ['id'],
   'styles.removeExample': ['id', 'exampleId'],
+  'styles.edit': ['id', 'patch'],
+  'styles.train': ['id'],
+  'styles.stop': ['id'],
+  'styles.answer': ['id', 'values'],
+  'styles.decide': ['id', 'on'],
+  'styles.versions': ['id'],
+  'styles.restore': ['id', 'versionId'],
+  'styles.reveal': ['id'],
   'templates.refreshParams': ['id'],
   'templates.remove': ['id'],
   'templates.save': ['projectId'],
@@ -154,7 +165,7 @@ export const REQUIRED: Record<string, string[]> = {
   'timeline.edit': ['projectId', 'file', 'elementId'],
   'timeline.get': ['projectId'],
   'validate.run': ['projectId'],
-}
+} satisfies Requirements
 
 const schemas = new Map<string, z.ZodType>()
 function schemaFor(channel: string): z.ZodType {

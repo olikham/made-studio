@@ -10,7 +10,9 @@ export type Home = Record<string, string>
 
 export function claudeCommand(settings: Settings): Command | null {
   const file = findExecutable(settings.claudePath || 'claude')
-  return file ? { file, prefix: [] } : null
+  if (!file) return null
+  // An npm install can point at its script, which Node runs.
+  return file.endsWith('.js') ? { file: nodeBin(), prefix: [file] } : { file, prefix: [] }
 }
 
 /** The npm install of Codex is a script shim; run its JavaScript entry with Node instead of a shell. */
@@ -51,7 +53,7 @@ export function readCodexStatus(text: string): SignIn {
 export async function claudeStatus(settings: Settings, home: Home = {}): Promise<SignIn> {
   const command = claudeCommand(settings)
   if (!command) return { ok: false, detail: 'Claude Code is not installed or the configured path is wrong.', account: null }
-  const result = await run(command.file, ['auth', 'status'], { timeoutMs: 30_000, env: childEnv(home) })
+  const result = await run(command.file, [...command.prefix, 'auth', 'status'], { timeoutMs: 30_000, env: childEnv(home) })
     .catch((e: Error) => ({ code: 1, stdout: '', stderr: e.message }))
   return readClaudeStatus(result.stdout, result.stderr)
 }

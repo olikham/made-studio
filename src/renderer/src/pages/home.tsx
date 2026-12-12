@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowRight, Bot, CalendarClock, CircleCheck, Clapperboard, Film, ImageOff, Link2, Network, Palette, Plus, Upload, Zap, type LucideIcon } from 'lucide-react'
-import type { Reminder, Style } from '@shared/business'
+import { ArrowRight, Bot, CalendarClock, CircleCheck, Clapperboard, Film, ImageOff, Network, Palette, Plus, Upload, Zap, type LucideIcon } from 'lucide-react'
+import type { Reminder } from '@shared/business'
+import type { Style } from '@shared/style'
 import type { Project } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { ago, api, attempt, cx, daysUntil, deadlineText, useApp, useShortcuts, type Page as PageId } from '../lib'
@@ -171,7 +172,6 @@ function StyleTile({ style }: { style: Style }) {
             <span key={i} className="relative flex items-center justify-center overflow-hidden bg-stage text-fg-4">
               {e?.kind === 'image' && e.url ? <img src={e.url} alt="" className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out-strong group-hover:scale-105" />
                 : e?.kind === 'video' && e.url ? <video src={`${e.url}#t=0.5`} muted loop playsInline preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover transition-transform duration-500 ease-out-strong group-hover:scale-105" />
-                : e?.kind === 'link' ? <Link2 size={14} />
                 : e?.kind === 'missing' ? <ImageOff size={14} />
                 : i === 0 ? <Palette size={14} /> : null}
             </span>

@@ -80,6 +80,11 @@ describe('every IPC call is checked at the door (U17)', () => {
     expect(checkInput('library.update', { id: 'x', favourite: true })).toBeTruthy()
   })
 
+  it('lets the library buttons through: no id opens the folder, no paths opens the file picker', () => {
+    expect(() => checkInput('library.reveal', {})).not.toThrow()
+    expect(() => checkInput('library.import', { paths: undefined, category: undefined })).not.toThrow()
+  })
+
   it('every handler parameter the table calls required is one the handler really reads', () => {
     // The table is generated from ipc.ts; if a handler is renamed or loses a field, this catches the drift.
     const source = readFileSync('src/main/ipc.ts', 'utf8')

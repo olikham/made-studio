@@ -11,6 +11,7 @@ import { Library } from './library'
 import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
 import { Business } from './business'
+import { StyleTrainer, claudeForTraining } from './style-training'
 import { Asker, applicationPrompt, caseStudyPrompt, hookIdeasPrompt, readCaseStudy, readHookIdeas, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
 import { proposalFileName, proposalHtml } from '@shared/proposals'
 import { VERSION_ASPECTS, VERSION_INFO, aspectOf } from '@shared/versions'
@@ -85,6 +86,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
       .map((j) => ({ projectId: j.projectId, name: live.get(j.projectId)!.name, client: live.get(j.projectId)!.client, at: j.deliveredAt ?? j.finishedAt ?? j.createdAt }))
   }
   const asker = new Asker(() => editors!, () => settings.get())
+  const trainer = new StyleTrainer(business, send, () => claudeForTraining(editors!, settings.get()))
   const hooks = new HookVariants(projects, checkpoints, agents, locks, (projectId) => studio.storyboard(projectId), send)
   renders.swapVariant = (projectId, dir, name) => hooks.swapIn(projectId, dir, name)
 
@@ -117,7 +119,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
     settings.set({ remindedOn: { ...kept, ...Object.fromEntries(fresh.map((r) => [`${r.kind}:${r.id}`, today])) } })
   }
 
-  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, hooks, remind }
+  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, trainer, hooks, remind }
 }
 export type Services = ReturnType<typeof createServices>
 
@@ -127,7 +129,7 @@ export function createHandlers(
   s: Services, window: () => BrowserWindow | null, themed: (theme: 'dark' | 'light') => void,
   signInWindow: (url: string, title: string, onClosed: () => void) => BrowserWindow
 ) {
-  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker, hooks } = s
+  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker, trainer, hooks } = s
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
   const caseBusiness = () => ({ name: settings.get().businessName, email: settings.get().businessEmail, website: settings.get().businessWebsite })
@@ -608,7 +610,11 @@ export function createHandlers(
       }
       return business.save(recordKind, rid === null ? null : id.parse(rid), data)
     },
-    'records.remove': ({ kind: k, id: rid }) => business.remove(kind.parse(k), id.parse(rid)),
+    'records.remove': async ({ kind: k, id: rid }) => {
+      // A style's folder cannot move to the bin while Claude is reading it.
+      if (k === 'styles') await trainer.stop(id.parse(rid))
+      business.remove(kind.parse(k), id.parse(rid))
+    },
     'records.bin': () => business.bin(),
     'storage.usage': () => storage.usage(),
     'capacity.weeks': () => { const c = capacity(); return weekLoads(c.booked, c.today, c.weekly) },
@@ -636,14 +642,24 @@ export function createHandlers(
       })
       return result.canceled || !result.filePaths[0] ? null : business.attach(id.parse(pid), kindOf, result.filePaths[0])
     },
-    'styles.addExamples': async ({ id: sid }) => {
+    'styles.addExamples': async ({ id: sid, paths }) => {
+      if (paths?.length) return business.addStyleExamples(id.parse(sid), paths)
       const result = await dialog.showOpenDialog(window()!, {
-        title: 'Add examples of this style', properties: ['openFile', 'multiSelections'],
+        title: 'Add references for this style', properties: ['openFile', 'multiSelections'],
         filters: [{ name: 'Videos and images', extensions: ['mp4', 'mov', 'webm', 'm4v', 'png', 'jpg', 'jpeg', 'webp', 'gif'] }]
       })
       return result.canceled || !result.filePaths.length ? null : business.addStyleExamples(id.parse(sid), result.filePaths.slice(0, 60))
     },
     'styles.removeExample': ({ id: sid, exampleId }) => business.removeStyleExample(id.parse(sid), id.parse(exampleId)),
+    'styles.edit': ({ id: sid, patch }) => business.editStyle(id.parse(sid), patch),
+    'styles.train': ({ id: sid }) => trainer.train(id.parse(sid)),
+    'styles.stop': ({ id: sid }) => trainer.stop(id.parse(sid)),
+    'styles.running': () => trainer.running(),
+    'styles.answer': ({ id: sid, values }) => trainer.answer(id.parse(sid), z.record(z.string(), z.string().max(1000)).parse(values)),
+    'styles.decide': ({ id: sid, on }) => trainer.decide(id.parse(sid), on),
+    'styles.versions': ({ id: sid }) => business.styleVersions(id.parse(sid)),
+    'styles.reveal': ({ id: sid }) => shell.showItemInFolder(join(business.styleFolder(id.parse(sid)), 'STYLE.md')),
+    'styles.restore': ({ id: sid, versionId }) => business.restoreStyleVersion(id.parse(sid), z.string().max(60).parse(versionId)),
     'outreach.import': async () => {
       const result = await dialog.showOpenDialog(window()!, { title: 'Import prospects from CSV', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] })
       if (result.canceled || !result.filePaths[0]) return null

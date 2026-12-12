@@ -57,6 +57,18 @@ export function needsLogging(dir: string, assets: Asset[]): boolean {
   return cachedFootage(dir, assets).logs.length < loggable(dir, assets).length
 }
 
+/** Words spoken in a file, by local engines only: Parakeet when installed, then Whisper if its runtime is already present. Never the cloud. */
+export async function transcribe(file: string, folder: string, cwd: string): Promise<{ words: ReturnType<typeof parseWords>; ran: boolean }> {
+  const out = join(folder, 'transcript.json')
+  for (const engine of ['parakeet', 'whisper']) {
+    const result = await hf(['transcribe', file, '--json', '--engine', engine, '--dir', folder, '--no-runtime-install'], { cwd, timeoutMs: 1_800_000 })
+    if (result.code === 0 && existsSync(out)) {
+      try { return { words: parseWords(JSON.parse(readFileSync(out, 'utf8'))), ran: true } } catch { /* unreadable: try the next engine */ }
+    }
+  }
+  return { words: [], ran: existsSync(out) }
+}
+
 async function logOne(dir: string, asset: Asset): Promise<FootageLog> {
   const file = join(dir, asset.relPath)
   const folder = join(root(dir), slug(asset.relPath))
@@ -79,15 +91,9 @@ async function logOne(dir: string, asset: Asset): Promise<FootageLog> {
   let words: ReturnType<typeof parseWords> = []
   if ((asset.duration ?? 0) > MAX_TRANSCRIBE) notes.push('Too long to transcribe here.')
   else {
-    // Local engines only: Parakeet when installed, then Whisper if its runtime is already present. Never the cloud.
-    for (const engine of ['parakeet', 'whisper']) {
-      const result = await hf(['transcribe', file, '--json', '--engine', engine, '--dir', folder, '--no-runtime-install'], { cwd: dir, timeoutMs: 1_800_000 })
-      const out = join(folder, 'transcript.json')
-      if (result.code === 0 && existsSync(out)) {
-        try { words = parseWords(JSON.parse(readFileSync(out, 'utf8'))); break } catch { /* unreadable: try the next engine */ }
-      }
-    }
-    if (!words.length && !existsSync(join(folder, 'transcript.json'))) notes.push('No local speech model is installed (run "hyperframes models install parakeet").')
+    const heard = await transcribe(file, folder, dir)
+    words = heard.words
+    if (!heard.ran) notes.push('No local speech model is installed (run "hyperframes models install parakeet").')
   }
   const speech = hasSpeech(words, asset.duration)
   return {

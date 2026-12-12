@@ -54,6 +54,11 @@ try {
     await s.shot('a-01-empty')
   })
 
+  await check('the empty library opens its folder', async () => {
+    await page.getByRole('button', { name: 'Open the library folder' }).click()
+    await until(async () => (await app.evaluate(() => globalThis.__revealed)).includes(libraryDir), 'the folder to open')
+  })
+
   await check('adding files files them by category', async () => {
     await s.chooses(files)
     await page.getByRole('button', { name: 'Add files' }).first().click()
