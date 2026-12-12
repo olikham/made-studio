@@ -12,6 +12,8 @@ export class Locks {
   private held = new Map<string, Kind>()
   constructor(private changed: (projectId: string, busy: Kind | null) => void = () => {}) {}
   get(projectId: string): Kind | null { return this.held.get(projectId) ?? null }
+  /** Whether any project is being edited, rendered or restored. */
+  any(): boolean { return this.held.size > 0 }
   acquire(projectId: string, kind: Kind): () => void {
     const current = this.held.get(projectId)
     if (current) throw new Error(MESSAGES[current])

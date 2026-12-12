@@ -508,6 +508,8 @@ export type StudioEvent =
   | { type: 'signin'; editorId: string; state: SignInState }
   | { type: 'editors-changed' }
   | { type: 'library-changed' }
+  /** A newer build of Made Studio is on disk; sent on every check until the restart. */
+  | { type: 'update-ready' }
   /** The footage log of a project started or finished. */
   | { type: 'footage'; projectId: string; running: boolean }
   /** How a style's training is going; null progress when it is over, with how it ended or what went wrong. */
@@ -516,6 +518,8 @@ export type StudioEvent =
 export interface Api {
   'app.info': [void, { version: string; hyperframes: string; electron: string; dataDir: string }]
   'app.health': [void, HealthCheck[]]
+  /** Close and reopen Made Studio. Asks first when work would be stopped. */
+  'app.restart': [void, void]
   'app.backups': [void, { count: number; latest: string | null; dir: string }]
   'app.backupNow': [void, { count: number; latest: string | null; dir: string }]
   'settings.get': [void, Settings]
