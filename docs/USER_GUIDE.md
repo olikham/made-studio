@@ -299,6 +299,11 @@ that passes, the standard brief file, and reminders. It also lists what always h
 always left to you. **Notifications** covers renders, an editor finishing while you are in another
 app, and daily reminders. **Backups** sets how many database backups are kept and can back up now.
 
+## When Made Studio is updated
+An open window keeps running the version it started with. If Made Studio is updated while it is open,
+a message says so and **Restart to update** stays in the title bar. It asks first if an edit, render
+or style training is still going, because restarting stops it.
+
 ## Google Sheets
 In **Outreach › Google Sheets**, paste the link from File › Share › Publish to web (CSV), or a link
 shared as "Anyone with the link can view". New rows are added as prospects; existing prospects are

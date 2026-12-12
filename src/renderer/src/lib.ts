@@ -49,6 +49,8 @@ interface AppState {
   /** A record to select when its page opens. */
   focus: string | null
   navCollapsed: boolean
+  /** Made Studio was rebuilt while open, so this window runs older code than the one on disk. */
+  updateReady: boolean
   /** Styles Claude is training now, by id. */
   training: Record<string, TrainingProgress>
   /** The item the graph highlights and describes. */
@@ -82,6 +84,7 @@ export const useApp = create<AppState>((set, get) => ({
   businessDialog: null,
   focus: null,
   navCollapsed: localStorage.getItem('nav-collapsed') === '1',
+  updateReady: false,
   training: {},
   selected: null,
   go(page, projectId) {
@@ -134,6 +137,15 @@ export function deadlineText(date: string): { text: string; tone: string } {
   if (d === null) return { text: 'No deadline', tone: 'text-fg-4' }
   const text = d < 0 ? `${-d}d overdue` : d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : d < 14 ? `Due in ${d}d` : new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
   return { text, tone: d < 0 ? 'text-bad' : d <= 2 ? 'text-warn' : 'text-fg-3' }
+}
+
+export const restart = () => void attempt(() => api('app.restart'), 'Could not restart')
+
+/** Says once that an update is waiting; the title bar keeps the button until the restart. */
+export function onUpdateReady(): void {
+  if (useApp.getState().updateReady) return
+  useApp.setState({ updateReady: true })
+  toast('Made Studio was updated', { description: 'Restart to use the new version. Your projects are saved.', duration: 12_000, action: { label: 'Restart', onClick: restart } })
 }
 
 const TRAINED = {

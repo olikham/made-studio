@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Toaster } from 'sonner'
 import './styles.css'
-import { api, attempt, cx, shortcutFor, useApp, onStyleTraining } from './lib'
+import { api, attempt, cx, shortcutFor, useApp, onStyleTraining, onUpdateReady, restart } from './lib'
 import { Button, Spinner } from './ui'
 import { CommandMenu, Sidebar, TitleBar, toggleSidebar } from './shell'
 import { Aurora } from './aurora'
@@ -37,6 +37,14 @@ class Boundary extends Component<{ children: ReactNode; page: string }, { error:
   componentDidUpdate(previous: { page: string }) { if (previous.page !== this.props.page && this.state.error) this.setState({ error: null }) }
   render() {
     if (!this.state.error) return this.props.children
+    // Rebuilt while open: this page's file has been replaced on disk, so trying again can never work.
+    if (/dynamically imported module/.test(this.state.error.message)) return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-panel p-8 text-center">
+        <p className="font-semibold">Made Studio was updated while it was open.</p>
+        <p className="text-xs text-fg-3">Restart it to open this page. Your projects are saved.</p>
+        <Button variant="primary" onClick={restart}>Restart</Button>
+      </div>
+    )
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-panel p-8 text-center">
         <p className="font-semibold">This screen hit an error. Your files are safe.</p>
@@ -62,6 +70,7 @@ function App() {
       if (event.type === 'render') useApp.getState().upsertRender(event.job)
       if (event.type === 'project-changed') void useApp.getState().loadProjects()
       if (event.type === 'editors-changed') void useApp.getState().loadEditors()
+      if (event.type === 'update-ready') onUpdateReady()
       if (event.type === 'style-training') onStyleTraining(event)
     })
   }, [])

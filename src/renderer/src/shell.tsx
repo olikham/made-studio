@@ -4,11 +4,11 @@ import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
 import {
   AudioLines, Bot, Briefcase, ChevronRight, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, Network, Palette,
-  PanelLeft, Clock, FileText, Plus, PoundSterling, Radar, Receipt, Scan, Scissors, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
+  PanelLeft, Clock, FileText, Plus, PoundSterling, Radar, Receipt, RotateCw, Scan, Scissors, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
 import { keyLabel } from '@shared/shortcuts'
-import { api, attempt, cx, roughAssembly, useApp, useShortcuts, type Page } from './lib'
-import { IconButton, Kbd, Tip } from './ui'
+import { api, attempt, cx, restart, roughAssembly, useApp, useShortcuts, type Page } from './lib'
+import { Button, IconButton, Kbd, Tip } from './ui'
 import { importFootage } from './pages/actions'
 import { zoomToSelection } from './workspace/timeline'
 import { FOOTAGE_FOCUS, footageFocus } from './workspace/footage'
@@ -24,7 +24,7 @@ export const Mark = () => (
 
 export function TitleBar() {
   const sc = useShortcuts()
-  const { projects, projectId, page } = useApp()
+  const { projects, projectId, page, updateReady } = useApp()
   const project = projects.find((p) => p.id === projectId)
   return (
     // Right padding leaves room for the native window controls.
@@ -36,6 +36,7 @@ export function TitleBar() {
         className="glass no-drag absolute left-1/2 flex h-8 w-[min(420px,32vw)] -translate-x-1/2 items-center gap-2 rounded-full px-3.5 text-xs text-fg-3 transition-colors duration-100 hover:text-fg-2">
         <Search size={13} /><span className="flex-1 text-left">Search or run a command</span><Kbd>{keyLabel(sc.palette)}</Kbd>
       </button>
+      {updateReady && <Button size="sm" icon={RotateCw} className="no-drag ml-auto" onClick={restart}>Restart to update</Button>}
     </header>
   )
 }

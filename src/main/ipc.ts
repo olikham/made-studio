@@ -225,6 +225,19 @@ export function createHandlers(
       hyperframes: (JSON.parse(readFileSync(join(appRoot, 'node_modules', 'hyperframes', 'package.json'), 'utf8')) as { version: string }).version
     }),
     'app.health': () => health(settings.get()),
+    'app.restart': async () => {
+      const working = locks.any() || renders.list().some((r) => r.status === 'queued') || Object.keys(trainer.running()).length > 0
+      if (working) {
+        const { response } = await dialog.showMessageBox(window()!, {
+          type: 'warning', title: 'Made Studio', buttons: ['Restart anyway', 'Not yet'], defaultId: 1, cancelId: 1,
+          message: 'Made Studio is still working.',
+          detail: 'Restarting stops any edit, render or style training in progress. You can restart when it has finished.'
+        })
+        if (response !== 0) return
+      }
+      app.relaunch()
+      app.quit()
+    },
     'app.backups': () => backupInfo(),
     'app.backupNow': () => { s.db.backup(dirs.backups, settings.get().backupKeep, true); return backupInfo() },
     'settings.get': () => settings.get(),

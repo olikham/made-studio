@@ -12,8 +12,11 @@ import { createHandlers, createServices, type Services } from './ipc'
 import { isInside } from './paths'
 import { nodeBin } from './proc'
 import { stopWarmChecks } from './hyperframes'
+import { BuildWatcher } from './updates'
 
 const __dir = import.meta.dirname
+// Taken at once, so it describes the code that is running. Tests watch a folder of their own.
+const build = new BuildWatcher(process.env.MADE_STUDIO_BUILD_DIR || join(__dir, '..'))
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'msmedia', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
@@ -203,6 +206,8 @@ if (!app.requestSingleInstanceLock()) {
       }
     })
     createWindow(services.settings.get().theme)
+    // The dev server updates the window itself; a built app has to be restarted.
+    if (!process.env.ELECTRON_RENDERER_URL) setInterval(() => { if (build.check()) window?.webContents.send('studio:event', { type: 'update-ready' }) }, 30_000)
     // Copy any per-project assets into the shared library once, then index the library folder.
     setTimeout(() => {
       void services.assetLibrary.migrateProjects()
