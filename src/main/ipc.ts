@@ -13,6 +13,13 @@ import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
 import { Business } from './business'
 import { StyleTrainer, claudeForTraining } from './style-training'
+import { claudeFor } from './agents/claude-run'
+import { Intake } from './parts/intake'
+import { measureClip, measured } from './parts/measure'
+import { sourceTools } from './parts/source'
+import { PartsStore } from './parts/store'
+import { realTools } from './parts/tools'
+import { PartsTrainer } from './parts/trainer'
 import { Asker, applicationPrompt, caseStudyPrompt, hookIdeasPrompt, readCaseStudy, readHookIdeas, leadsPrompt, listingPrompt, mergeListing, outreachPrompt, proposalPrompt, readApplication, readLeads, readProposal, researchPrompt, vocabulary } from './agents/ask'
 import { proposalFileName, proposalHtml } from '@shared/proposals'
 import { VERSION_ASPECTS, VERSION_INFO, aspectOf } from '@shared/versions'
@@ -89,6 +96,9 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   }
   const asker = new Asker(() => editors!, () => settings.get())
   const trainer = new StyleTrainer(business, send, () => claudeForTraining(editors!, settings.get()))
+  const parts = new PartsStore((path) => shell.trashItem(path), () => send({ type: 'parts-changed' }))
+  const partsTrainer = new PartsTrainer(parts, async (onSpawn) => realTools(await claudeFor(editors!, settings.get(), 'Parts are learnt'), onSpawn), { done: measured, clip: measureClip }, send)
+  const intake = new Intake(parts, () => claudeFor(editors!, settings.get(), 'References are split'), () => partsTrainer.pump(), sourceTools)
   const hooks = new HookVariants(projects, checkpoints, agents, locks, (projectId) => studio.storyboard(projectId), send)
   renders.swapVariant = (projectId, dir, name) => hooks.swapIn(projectId, dir, name)
 
@@ -121,7 +131,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
     settings.set({ remindedOn: { ...kept, ...Object.fromEntries(fresh.map((r) => [`${r.kind}:${r.id}`, today])) } })
   }
 
-  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, trainer, hooks, remind }
+  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, trainer, parts, partsTrainer, intake, hooks, remind }
 }
 export type Services = ReturnType<typeof createServices>
 

@@ -1,0 +1,152 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ExampleStatus } from '../src/shared/parts'
+import type { BuildTools } from '../src/main/parts/build'
+
+const sandbox = vi.hoisted(() => {
+  const dir = `${process.env.TEMP ?? '/tmp'}/made-studio-trainer-${process.pid}`
+  process.env.MADE_STUDIO_DATA_DIR = `${dir}/data`
+  return dir
+})
+vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: () => {} } }))
+const { dirs } = await import('../src/main/env')
+const { PartsStore } = await import('../src/main/parts/store')
+const { PartsTrainer } = await import('../src/main/parts/trainer')
+const { LimitReached } = await import('../src/main/agents/claude-run')
+afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
+
+const LEARNT = JSON.stringify({ always: ['A box arrives'], options: [], ranges: [] })
+let store: InstanceType<typeof PartsStore>, trainer: InstanceType<typeof PartsTrainer>
+let partId: string, ids: Record<string, string>, log: string[], fail: Record<string, Error | undefined>, hold: string, time: number, blocked: string, measuredTimes: number, letGo: () => void
+
+const nameOf = (cwd: string) => Object.keys(ids).find((k) => cwd.includes(ids[k])) ?? 'learn'
+const make = () => new PartsTrainer(store, async () => {
+  if (blocked) throw new Error(blocked)
+  const tools: BuildTools = {
+    ask: async (prompt, o) => {
+      const who = nameOf(o.cwd)
+      if (prompt.includes('First choose what to measure') || prompt.includes('Work out what makes it')) log.push(`${who}+`)
+      if (hold === who) await new Promise<void>((r) => { letGo = r })
+      if (fail[who]) throw fail[who]
+      if (who === 'learn') return prompt.includes('Work out what makes it') ? LEARNT : '{"name":"S","idea":"I","faults":[]}'
+      if (o.mode === 'build') writeFileSync(join(o.cwd, 'rebuild', 'index.html'), who)
+      return '{"moves":[],"faults":[]}'
+    },
+    check: async () => [], render: async (_d, out) => writeFileSync(out, 'video'), diff: async () => ({ pass: true, mean: 0.95, worst: [], missing: [] }),
+    pairs: async () => ['pairs-1.jpg'], sheet: async () => ['sheet-1.jpg'], track: async () => {}, signature: async () => ({ motion: [], detail: [] })
+  }
+  return tools
+}, { done: (f) => existsSync(join(f, 'measure.json')), clip: async (f) => { measuredTimes++; mkdirSync(join(f, 'study'), { recursive: true }); writeFileSync(join(f, 'measure.json'), '{}') } }, () => {}, () => time)
+
+const add = (name: string, status: ExampleStatus = 'waiting') => {
+  ids[name] = crypto.randomUUID()
+  store.addExample(partId, { id: ids[name], from: name, what: 'Typing', duration: 3, width: 1920, height: 1080, fps: 30, status, reason: '', score: null, moves: [], fontNote: '', acceptedAt: `2026-12-${10 + Object.keys(ids).length}` })
+  writeFileSync(join(store.exampleFolder(partId, ids[name]), 'clip.mp4'), 'clip')
+}
+const at = (name: string) => store.get(partId).examples.find((e) => e.id === ids[name])!
+const running = (name: string) => vi.waitFor(() => expect(log).toContain(`${name}+`))
+
+beforeEach(() => {
+  rmSync(dirs.parts, { recursive: true, force: true })
+  store = new PartsStore(async (p) => rmSync(p, { recursive: true, force: true }), () => {})
+  ids = {}; log = []; fail = {}; hold = ''; time = 0; blocked = ''; measuredTimes = 0; letGo = () => {}
+  partId = store.create('AI prompting', 'Interface').id
+  trainer = make()
+})
+
+describe('the parts queue', () => {
+  it('does one example at a time, then learns once', async () => {
+    add('a'); add('b'); add('c')
+    trainer.pump(); trainer.pump(); await trainer.idle()
+    expect(log).toEqual(['a+', 'b+', 'c+', 'learn+'])
+    expect(store.get(partId)).toMatchObject({ stale: false, error: '', draft: { learnt: { always: ['A box arrives'] }, samples: [{ name: 'S' }, { name: 'S' }] } })
+    expect(at('a')).toMatchObject({ status: 'good', score: 0.95 })
+    expect(existsSync(join(store.exampleFolder(partId, ids.a), 'compare'))).toBe(false)
+  })
+
+  it('a failure marks that example and carries on', async () => {
+    add('a'); add('b'); fail.a = new Error('Boom')
+    trainer.pump(); await trainer.idle()
+    expect(at('a')).toMatchObject({ status: 'failed', reason: 'Boom' }); expect(at('b').status).toBe('good')
+    expect(log.at(-1)).toBe('learn+')
+  })
+
+  it('work left over from a crash goes back to waiting, and is measured only once', async () => {
+    add('a', 'rebuilding'); writeFileSync(join(store.exampleFolder(partId, ids.a), 'measure.json'), '{}')
+    const left = join(store.folder(partId), 'versions', crypto.randomUUID()); mkdirSync(left, { recursive: true })
+    trainer.recover()
+    expect(existsSync(left)).toBe(false)
+    await trainer.idle()
+    expect(at('a').status).toBe('good'); expect(measuredTimes).toBe(0)
+  })
+
+  it('stays paused after a restart', async () => {
+    add('a', 'measuring'); store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' })
+    trainer.recover(); await trainer.idle()
+    expect(at('a').status).toBe('waiting'); expect(log).toEqual([])
+    trainer.resume(); await trainer.idle(); expect(at('a').status).toBe('good')
+  })
+
+  it('at a limit it stops, keeps the example and carries on after the reset', async () => {
+    add('a'); add('b'); fail.a = new LimitReached(5000)
+    trainer.pump(); await trainer.idle()
+    expect(store.queue()).toMatchObject({ paused: true, reason: 'limit', resumeAt: new Date(5_000_000).toISOString() })
+    expect(at('a').status).toBe('waiting'); expect(log).toEqual(['a+'])
+    fail = {}; trainer.pump(); await trainer.idle(); expect(log).toEqual(['a+'])
+    time = 5_000_001; trainer.pump(); await trainer.idle()
+    expect(at('a').status).toBe('good'); expect(store.queue().paused).toBe(false)
+  })
+
+  it('a limit while learning keeps the part waiting to learn', async () => {
+    add('a', 'good'); fail.learn = new LimitReached(null)
+    trainer.pump(); await trainer.idle()
+    expect(store.get(partId)).toMatchObject({ stale: true, error: '' }); expect(store.queue()).toMatchObject({ reason: 'limit', resumeAt: null })
+  })
+
+  it('with no Claude to ask, the queue waits with the reason instead of failing every example', async () => {
+    add('a'); add('b'); blocked = 'claude 1 is not signed in.'
+    trainer.pump(); await trainer.idle()
+    expect(store.queue()).toMatchObject({ paused: true, reason: 'claude', message: 'claude 1 is not signed in.' })
+    expect([at('a').status, at('b').status]).toEqual(['waiting', 'waiting'])
+  })
+
+  it('pausing stops Claude and the example waits', async () => {
+    add('a'); hold = 'a'; trainer.pump(); await running('a')
+    expect(trainer.running()).toMatchObject({ partId, exampleId: ids.a, phase: 'rebuilding' })
+    const paused = trainer.pause(); letGo(); await paused
+    expect(at('a').status).toBe('waiting'); expect(trainer.running()).toBeNull(); expect(store.queue().reason).toBe('user')
+  })
+
+  it('deleting the example being worked on stops it, writes nothing and carries on', async () => {
+    add('a'); add('b'); hold = 'a'; trainer.pump(); await running('a')
+    const gone = trainer.change(partId, ids.a, () => store.removeExample(partId, ids.a)); letGo(); await gone; await trainer.idle()
+    expect(existsSync(store.exampleFolder(partId, ids.a))).toBe(false)
+    expect(at('b').status).toBe('good'); expect(log).toEqual(['a+', 'b+', 'learn+'])
+  })
+
+  it('deleting the part being learnt does not bring it back', async () => {
+    add('a', 'good'); hold = 'learn'; trainer.pump(); await running('learn')
+    const gone = trainer.change(partId, null, () => store.remove(partId)); letGo(); await gone; await trainer.idle()
+    expect(existsSync(store.folder(partId))).toBe(false)
+  })
+
+  it('a failed learn waits for Try again and never loops', async () => {
+    add('a', 'good'); fail.learn = new Error('No answer'); trainer.pump(); await trainer.idle()
+    expect(log).toEqual(['learn+']); expect(store.get(partId)).toMatchObject({ error: 'No answer', stale: true, draft: null })
+    fail = {}; trainer.retry(partId, null); await trainer.idle()
+    expect(store.get(partId).draft).not.toBeNull()
+  })
+
+  it('a note written while it learns makes it learn again', async () => {
+    add('a', 'good'); hold = 'learn'; trainer.pump(); await running('learn')
+    store.addNote(partId, 'Slower'); hold = ''; letGo(); await trainer.idle()
+    expect(log).toEqual(['learn+', 'learn+']); expect(store.get(partId).stale).toBe(false)
+  })
+
+  it('a failed example can be tried again', async () => {
+    add('a'); fail.a = new Error('Boom'); trainer.pump(); await trainer.idle()
+    fail = {}; trainer.retry(partId, ids.a); await trainer.idle()
+    expect(at('a')).toMatchObject({ status: 'good', reason: '' })
+  })
+})

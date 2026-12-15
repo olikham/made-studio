@@ -1,4 +1,5 @@
 /** Types shared by the main process, preload and renderer. */
+import type { PartsProgress } from './parts'
 import type { AttachedFolder, FolderFile } from './attachments'
 import type { LibraryCategory, LibraryItem } from './library'
 import type { Param } from './params'
@@ -531,6 +532,10 @@ export type StudioEvent =
   | { type: 'footage'; projectId: string; running: boolean }
   /** How a style's training is going; null progress when it is over, with how it ended or what went wrong. */
   | { type: 'style-training'; styleId: string; progress: TrainingProgress | null; outcome?: 'questions' | 'review' | 'ready' | 'same'; error?: string }
+  /** A part, a reference, a category or the queue changed on disk. */
+  | { type: 'parts-changed' }
+  /** What the parts queue is doing now; null when it stops. */
+  | { type: 'parts-progress'; progress: PartsProgress | null }
 
 export interface Api {
   'app.info': [void, { version: string; hyperframes: string; electron: string; dataDir: string }]

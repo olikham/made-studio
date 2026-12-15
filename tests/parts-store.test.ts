@@ -104,7 +104,7 @@ describe('parts on disk', () => {
     store.writeUpload({ id, name: 'ad', path: '', at: '2026-12-15', status: 'review', error: '', duration: 5, width: 1, height: 1, fps: 30, pieces: [] })
     expect(store.uploads().map((u) => u.id)).toEqual([id])
     await store.removeUpload(id); expect(store.uploads()).toEqual([])
-    store.setQueue({ paused: true, reason: 'user', resumeAt: null }); expect(store.queue()).toMatchObject({ paused: true, reason: 'user' })
+    store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' }); expect(store.queue()).toMatchObject({ paused: true, reason: 'user' })
     expect(changes).toBeGreaterThanOrEqual(3)
   })
 

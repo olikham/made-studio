@@ -189,6 +189,8 @@ if (!app.requestSingleInstanceLock()) {
     setInterval(() => { try { services.remind() } catch (error) { log('error', 'reminders', error) } }, 60 * 60_000)
     services.agents.recover()
     services.renders.recover()
+    services.intake.recover()
+    services.partsTrainer.recover()
     serveMedia(services)
     hostPreviewFrames(services)
     session.defaultSession.setPermissionRequestHandler((_c, permission, done) => done(permission === 'fullscreen' || permission === 'clipboard-sanitized-write'))
@@ -226,9 +228,10 @@ if (!app.requestSingleInstanceLock()) {
       services.assetLibrary.close()
       services.previews.stopAll()
       services.editors.cancelAll()
+      services.intake.stopAll()
       // HyperFrames leaves a warm-check daemon running for each project after a check; end ours too.
-      const dirs = (() => { try { return services.projects.list().map((p) => p.dir) } catch { return [] } })()
-      void Promise.all([services.agents.stopAll(), services.trainer.stopAll(), stopWarmChecks(dirs).catch((error) => log('error', 'warm checks', error))])
+      const checked = [dirs.parts, ...(() => { try { return services.projects.list().map((p) => p.dir) } catch { return [] } })()]
+      void Promise.all([services.agents.stopAll(), services.trainer.stopAll(), services.partsTrainer.stopAll(), stopWarmChecks(checked).catch((error) => log('error', 'warm checks', error))])
         .finally(() => setTimeout(() => app.quit(), 300))
     })
   })

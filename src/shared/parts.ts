@@ -79,8 +79,10 @@ export const partSchema = z.object({
 })
 export type Part = z.infer<typeof partSchema>
 
-export const queueSchema = z.object({ paused: z.boolean().default(false), reason: z.enum(['', 'user', 'limit']).default(''), resumeAt: z.string().nullable().default(null) })
+export const queueSchema = z.object({ paused: z.boolean().default(false), reason: z.enum(['', 'user', 'limit', 'claude']).default(''), resumeAt: z.string().nullable().default(null), /** Why Claude cannot be asked, when that is the reason. */ message: text(500) })
 export type PartsQueue = z.infer<typeof queueSchema>
+/** What the queue is doing now. `round` is the correction while rebuilding, and the sample while making samples. */
+export interface PartsProgress { partId: string; exampleId: string | null; phase: 'measuring' | 'rebuilding' | 'comparing' | 'learning' | 'samples'; round: number; detail: string; waiting: number }
 export type Job = { kind: 'example'; partId: string; exampleId: string } | { kind: 'learn'; partId: string }
 
 const tidy = (n: number) => Math.round(n * 1000) / 1000
