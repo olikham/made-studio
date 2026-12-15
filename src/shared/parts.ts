@@ -1,0 +1,138 @@
+/**
+ * Parts: animations learnt from several examples the user chose, so each use can be made fresh. This file
+ * holds the records, how well trained a part is, and which job comes next. Pure: the files on disk are
+ * kept by src/main/parts/store.ts.
+ */
+import { z } from 'zod'
+
+export const UNCATEGORISED = 'Uncategorised'
+export const START_CATEGORIES = ['Motion graphics', 'Text', 'Interface', 'Logo and endings', 'Backgrounds', 'Transitions']
+export const MIN_PIECE = 0.5, MAX_PIECE = 20
+
+const text = (max: number) => z.string().max(max).default('')
+const num = z.number().default(0)
+
+/** An area of the picture, in the clip's own pixels. */
+export interface Box { x: number; y: number; w: number; h: number }
+
+export const pieceSchema = z.object({
+  id: z.string().max(40), start: z.number(), end: z.number(), what: text(300),
+  /** The part it goes to: one that exists, or a new one. */
+  partId: z.string().max(40).nullable().default(null),
+  newPart: z.object({ name: z.string().max(80), category: z.string().max(60) }).nullable().default(null),
+  state: z.enum(['open', 'accepted', 'rejected']).default('open')
+})
+export type Piece = z.infer<typeof pieceSchema>
+
+/** A reference the user added, split into pieces that wait for a decision. */
+export const uploadSchema = z.object({
+  id: z.string().max(40), name: text(300), at: text(40), status: z.enum(['reading', 'review', 'failed']).default('failed'), error: text(1000),
+  duration: num, width: num, height: num, fps: num, pieces: z.array(pieceSchema).max(60).default([])
+})
+export type Upload = z.infer<typeof uploadSchema>
+
+const UNITS = ['s', 'frames', 'x', 'px', '%', 'chars/s', 'deg'] as const
+/** One measured move in an example, such as "camera settle, 0.6 s". */
+export const moveSchema = z.object({ name: z.string().min(1).max(80), value: z.number(), unit: z.enum(UNITS) })
+export type Move = z.infer<typeof moveSchema>
+
+const exampleSchema = z.object({
+  id: z.string().max(40), /** The reference it came from. */ from: text(300), what: text(300),
+  duration: num, width: num, height: num, fps: num,
+  status: z.enum(['waiting', 'measuring', 'rebuilding', 'good', 'weak', 'failed']).default('waiting'),
+  /** Why it is weaker or failed, in plain words. */
+  reason: text(2000), score: z.number().nullable().default(null), moves: z.array(moveSchema).max(60).default([]),
+  fontNote: text(300), acceptedAt: text(40)
+})
+export type PartExample = z.infer<typeof exampleSchema>
+export type ExampleStatus = PartExample['status']
+
+const rangeSchema = z.object({ name: z.string().max(80), unit: z.enum(UNITS), low: z.number(), high: z.number(), typical: z.number() })
+export type Range = z.infer<typeof rangeSchema>
+
+const lines = (max: number) => z.array(z.string().max(600)).max(max).default([])
+/** What a part has learnt: what is always there, how it may vary, and the numbers behind it. */
+export const learntSchema = z.object({
+  always: lines(20),
+  options: z.array(z.object({ moment: z.string().max(120), ways: lines(12) })).max(16).default([]),
+  quality: lines(20), ranges: z.array(rangeSchema).max(40).default([]),
+  slots: z.array(z.object({ name: z.string().max(80), kind: z.enum(['text', 'image', 'logo']), min: num, max: num })).max(20).default([]),
+  length: z.object({ low: num, high: num }).default({ low: 0, high: 0 }), starts: lines(8), ends: lines(8)
+})
+export type Learnt = z.infer<typeof learntSchema>
+
+const versionSchema = z.object({
+  id: z.string().max(40), at: text(40), learnt: learntSchema, exampleIds: z.array(z.string().max(40)).max(200).default([]),
+  /** `close` names the example a sample stayed too close to. */
+  samples: z.array(z.object({ name: text(120), idea: text(600), close: z.string().max(300).nullable().default(null) })).max(4).default([])
+})
+export type PartVersion = z.infer<typeof versionSchema>
+
+export const partSchema = z.object({
+  id: z.string().max(40), name: z.string().min(1).max(80), category: z.string().min(1).max(60).default(UNCATEGORISED), createdAt: text(40),
+  examples: z.array(exampleSchema).max(200).default([]),
+  notes: z.array(z.object({ at: text(40), text: z.string().max(1000) })).max(100).default([]),
+  /** The version in use, and the newer one waiting for a decision. */
+  approved: versionSchema.nullable().default(null), draft: versionSchema.nullable().default(null),
+  /** It needs to learn again: examples or notes changed. */
+  stale: z.boolean().default(false), error: text(1000)
+})
+export type Part = z.infer<typeof partSchema>
+
+export const queueSchema = z.object({ paused: z.boolean().default(false), reason: z.enum(['', 'user', 'limit']).default(''), resumeAt: z.string().nullable().default(null) })
+export type PartsQueue = z.infer<typeof queueSchema>
+export type Job = { kind: 'example'; partId: string; exampleId: string } | { kind: 'learn'; partId: string }
+
+const tidy = (n: number) => Math.round(n * 1000) / 1000
+
+/** The piece on exact frames and inside the clip, or null when it cannot be used. */
+export function clampPiece(p: Piece, duration: number, fps: number): Piece | null {
+  if (!Number.isFinite(p.start) || !Number.isFinite(p.end) || !(fps > 0)) return null
+  const last = Math.floor(duration * fps + 1e-6)
+  const at = (s: number) => Math.min(last, Math.max(0, Math.round(s * fps)))
+  const from = at(p.start), to = at(p.end), length = (to - from) / fps
+  if (length < MIN_PIECE - 1e-6 || length > MAX_PIECE + 1e-6) return null
+  return { ...p, start: from / fps, end: to / fps }
+}
+
+const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), mid = s.length >> 1; return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2 }
+
+/** Ranges worked out from what the examples measured. Claude only says which measurements belong together. */
+export function rangesFrom(examples: PartExample[], sources: Record<string, { exampleId: string; name: string }[]>): Range[] {
+  return Object.entries(sources).flatMap(([name, from]) => {
+    const found = from.flatMap((f) => {
+      const e = examples.find((x) => x.id === f.exampleId), move = e?.moves.find((x) => x.name === f.name)
+      return e && move ? [{ good: e.status === 'good', move }] : []
+    })
+    const kept = found.some((f) => f.good) ? found.filter((f) => f.good) : found
+    if (!kept.length) return []
+    const unit = kept[0].move.unit, values = kept.filter((f) => f.move.unit === unit).map((f) => f.move.value)
+    return [{ name, unit, low: tidy(Math.min(...values)), high: tidy(Math.max(...values)), typical: tidy(median(values)) }]
+  })
+}
+
+/** How well trained it is. Weaker examples are learnt from but not counted. */
+export function level(part: Pick<Part, 'examples'>): { count: number; label: string } {
+  const count = part.examples.filter((e) => e.status === 'good').length
+  if (!count) return { count, label: part.examples.some((e) => e.status === 'weak') ? 'Only weaker examples' : 'Nothing learnt yet' }
+  return { count, label: count === 1 ? 'Close to its only example' : count < 5 ? 'Starting to vary' : 'Well trained' }
+}
+
+const usable = (e: PartExample) => e.status === 'good' || e.status === 'weak'
+
+/** A part that has all its examples learns first, then the example that has waited longest. */
+export function nextJob(parts: Part[]): Job | null {
+  const ready = parts.find((p) => p.stale && !p.error && p.examples.some(usable) && p.examples.every((e) => usable(e) || e.status === 'failed'))
+  if (ready) return { kind: 'learn', partId: ready.id }
+  const waiting = parts.flatMap((p) => p.examples.filter((e) => e.status === 'waiting').map((e) => ({ partId: p.id, e })))
+    .sort((a, b) => a.e.acceptedAt.localeCompare(b.e.acceptedAt))[0]
+  return waiting ? { kind: 'example', partId: waiting.partId, exampleId: waiting.e.id } : null
+}
+
+export type Shape = 'landscape' | 'square' | 'portrait'
+export const shapeOf = (width: number, height: number): Shape => width > height * 1.1 ? 'landscape' : height > width * 1.1 ? 'portrait' : 'square'
+/** The shapes it has been learnt in. */
+export function shapes(part: Pick<Part, 'examples'>): Shape[] {
+  const seen = new Set(part.examples.filter(usable).map((e) => shapeOf(e.width, e.height)))
+  return (['landscape', 'square', 'portrait'] as const).filter((s) => seen.has(s))
+}
