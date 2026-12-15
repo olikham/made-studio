@@ -53,17 +53,27 @@ async function pictures(folder: string, clip: Awaited<ReturnType<typeof open>>, 
   const make = (filter: string, out: string) => run(clip.ffmpeg, ['-y', '-v', 'error', '-i', clip.file, '-an', '-fps_mode', 'passthrough', '-vf', filter, '-q:v', '3', out], { timeoutMs: 300_000 })
   const every = await make(wide ? "scale='min(1280,iw)':-2" : "scale=-2:'min(1280,ih)'", join(shots, '%04d.jpg'))
   if (every.code !== 0) throw new Error(`The frames could not be read. ${every.stderr.slice(-200)}`)
-  // At most 12 sheets of 24. A 60 fps clip shows every second frame; the numbers stay true.
-  const skip = Math.max(1, Math.round(clip.fps / 30), Math.ceil(frames / (24 * 12)))
-  const sheet = (label: string) => make(`${label}select='not(mod(n\\,${skip}))',scale=${wide ? '320:-2' : '-2:400'},tile=${wide ? '4x6' : '8x3'}:padding=4`, join(study, 'sheet-%d.jpg'))
+  return (await numberedSheets(clip.file, study, { ...clip, frames })).skip
+}
+
+/**
+ * Sheets of 24 frames, each marked with its number, at most 12 of them. A 60 fps clip shows every second
+ * frame; the numbers stay true.
+ */
+export async function numberedSheets(file: string, out: string, v: { width: number; height: number; fps: number; frames: number }): Promise<{ files: string[]; skip: number }> {
+  const ffmpeg = findExecutable('ffmpeg')
+  if (!ffmpeg) throw new Error('FFmpeg is not installed, so videos cannot be read.')
+  const wide = v.width >= v.height, skip = Math.max(1, Math.round(v.fps / 30), Math.ceil(v.frames / (24 * 12)))
+  const sheet = (label: string) => run(ffmpeg, ['-y', '-v', 'error', '-i', file, '-an', '-fps_mode', 'passthrough', '-vf', `${label}select='not(mod(n\\,${skip}))',scale=${wide ? '320:-2' : '-2:400'},tile=${wide ? '4x6' : '8x3'}:padding=4`, '-q:v', '3', join(out, 'sheet-%d.jpg')], { timeoutMs: 300_000 })
   const numbered = `drawtext=fontfile='C\\:/Windows/Fonts/arialbd.ttf':text='%{eif\\:n+1\\:d}':x=w*0.02:y=h*0.02:fontsize=h*0.09:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=6,`
   const labelled = await sheet(numbered)
   if (labelled.code !== 0) { log('error', 'sheet numbers', labelled.stderr.slice(-300)); await sheet('') }
-  return skip
+  return { files: sheetNames(out), skip }
 }
+const sheetNames = (dir: string) => existsSync(dir) ? readdirSync(dir).filter((f) => /^sheet-\d+\.jpg$/.test(f)).sort((a, b) => parseInt(a.slice(6)) - parseInt(b.slice(6))) : []
 
-const sheetsIn = (folder: string) => existsSync(join(folder, 'study')) ? readdirSync(join(folder, 'study')).filter((f) => /^sheet-\d+\.jpg$/.test(f)).sort((a, b) => parseInt(a.slice(6)) - parseInt(b.slice(6))).map((f) => `study/${f}`) : []
-export { sheetsIn }
+/** A clip's sheets, as paths from its folder. */
+export const sheetsIn = (folder: string) => sheetNames(join(folder, 'study')).map((f) => `study/${f}`)
 
 function writeDetails(folder: string, m: ClipMeasure, skip: number) {
   const s = (frame: number) => (frame / m.fps).toFixed(3)
