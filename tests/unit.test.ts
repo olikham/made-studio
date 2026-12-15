@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -24,7 +24,7 @@ const { Locks } = await import('../src/main/locks')
 const { addReferences, listReferences, removeReference } = await import('../src/main/references')
 const { Database, MIGRATIONS } = await import('../src/main/db')
 const { SettingsStore } = await import('../src/main/settings')
-const { Checkpoints } = await import('../src/main/checkpoints')
+const { Checkpoints, historyArgs } = await import('../src/main/checkpoints')
 const { buildContext } = await import('../src/main/context')
 const { listSkills, syncHouseSkills, usesAdobe } = await import('../src/main/skills')
 
@@ -298,6 +298,22 @@ describe('data', () => {
     await history.restore('unit', dir, b)
     expect(readFileSync(join(dir, 'extra.html'), 'utf8')).toBe('new scene')
     expect(existsSync(join(dir, '.git'))).toBe(false)
+  }, 60_000)
+  it('writes a new project as one pack and never renames a history file', async () => {
+    const dir = temp()
+    const history = new Checkpoints()
+    for (let i = 0; i < 40; i++) writeFileSync(join(dir, `skill-${i}.md`), `skill ${i}`)
+    await history.save('packed', dir, 'Project created')
+    const objects = join(history.gitDir('packed'), 'objects')
+    expect(readdirSync(join(objects, 'pack')).filter((f) => f.endsWith('.pack'))).toHaveLength(1)
+    // Only the folder record and the commit are files of their own.
+    expect(readdirSync(objects).filter((f) => f.length === 2)).toHaveLength(2)
+    // A virus scanner on the new file refuses a rename (15 December 2026), but not a hard link.
+    expect(historyArgs(history.gitDir('packed'), dir)).toContain('core.createObject=link')
+    writeFileSync(join(dir, 'skill-0.md'), 'changed')
+    const before = await history.head('packed', dir)
+    const after = await history.save('packed', dir, 'Edit')
+    expect(await history.changedLines('packed', dir, before!, after)).toEqual([{ path: 'skill-0.md', lines: 2 }])
   }, 60_000)
 })
 

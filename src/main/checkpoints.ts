@@ -11,6 +11,31 @@ const EXCLUDE = [
     .flatMap((ext) => [`*.${ext}`, `*.${ext.toUpperCase()}`])
 ].join('\n')
 
+const LOCK_WAITS = [100, 250, 500, 1000, 2000]
+/** True when Git failed because Windows refused a file for a moment, which a second try gets past. */
+export const heldForAMoment = (stderr: string) => /permission denied|resource busy|unable to (write|create|append|unlink)|could not (write|lock)|failed to write|access is denied|invalid argument/i.test(stderr) && !/\.lock': File exists/i.test(stderr)
+
+/**
+ * Git finishes each history file by renaming it, and Windows refuses to rename a file a virus scanner has
+ * open: on the E: drive 18 to 58% of them, so a new project's 275 files ran out of tries. A hard link is
+ * not refused. Git goes back to renaming on a drive without hard links.
+ */
+export const historyArgs = (gitDir: string, dir: string): string[] => [
+  `--git-dir=${gitDir}`, `--work-tree=${dir}`,
+  '-c', 'user.name=Made Studio', '-c', 'user.email=studio@localhost',
+  '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', '-c', 'core.quotepath=false',
+  '-c', 'core.createObject=link'
+]
+
+/** What `git init` would write, less its samples. */
+const CONFIG = `[core]
+\trepositoryformatversion = 0
+\tfilemode = false
+\tbare = false
+\tsymlinks = false
+\tignorecase = true
+`
+
 /**
  * Project history lives in Made Studio's data folder, not inside the project: agents cannot
  * rewrite it, and a project's own Git repository is never touched. Source media is excluded.
@@ -21,12 +46,13 @@ export class Checkpoints {
   }
 
   private async git(projectId: string, dir: string, args: string[]): Promise<string> {
-    const base = [
-      `--git-dir=${this.gitDir(projectId)}`, `--work-tree=${dir}`,
-      '-c', 'user.name=Made Studio', '-c', 'user.email=studio@localhost',
-      '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', '-c', 'core.quotepath=false'
-    ]
-    const result = await run('git', [...base, ...args], { cwd: dir, timeoutMs: 120_000 })
+    const base = historyArgs(this.gitDir(projectId), dir)
+    let result = await run('git', [...base, ...args], { cwd: dir, timeoutMs: 120_000 })
+    // A virus scanner holding a new history file for a moment must not lose the user's request.
+    for (let i = 0; result.code !== 0 && i < LOCK_WAITS.length && heldForAMoment(result.stderr); i++) {
+      await new Promise((done) => setTimeout(done, LOCK_WAITS[i]))
+      result = await run('git', [...base, ...args], { cwd: dir, timeoutMs: 120_000 })
+    }
     if (result.code !== 0) throw new Error(`Git failed: ${result.stderr.trim() || result.stdout.trim()}`)
     return result.stdout
   }
@@ -34,10 +60,10 @@ export class Checkpoints {
   async ensure(projectId: string, dir: string): Promise<void> {
     const gitDir = this.gitDir(projectId)
     if (!existsSync(join(gitDir, 'HEAD'))) {
-      mkdirSync(gitDir, { recursive: true })
-      const result = await run('git', ['init', '--bare', '--quiet', '--initial-branch=main', gitDir])
-      if (result.code !== 0) throw new Error(`Could not start project history: ${result.stderr}`)
-      await this.git(projectId, dir, ['config', 'core.bare', 'false'])
+      // Written here because `git init` renames its config file several times, and is refused the same way.
+      for (const folder of ['objects', 'refs/heads']) mkdirSync(join(gitDir, folder), { recursive: true })
+      writeFileSync(join(gitDir, 'config'), CONFIG)
+      writeFileSync(join(gitDir, 'HEAD'), 'ref: refs/heads/main\n')
     }
     mkdirSync(join(gitDir, 'info'), { recursive: true })
     writeFileSync(join(gitDir, 'info', 'exclude'), EXCLUDE)
@@ -50,8 +76,9 @@ export class Checkpoints {
   /** Commit the current state. Returns the commit that represents it (new or existing). */
   async save(projectId: string, dir: string, label: string): Promise<string> {
     await this.ensure(projectId, dir)
-    await this.git(projectId, dir, ['add', '--all'])
     const head = await this.head(projectId, dir)
+    // The first checkpoint holds hundreds of skill files. One pack for all of them is two files to write.
+    await this.git(projectId, dir, [...(head ? [] : ['-c', 'core.bigFileThreshold=1']), 'add', '--all'])
     const dirty = (await this.git(projectId, dir, ['status', '--porcelain'])).trim()
     if (head && !dirty) return head
     const message = label.replace(/\s+/g, ' ').trim().slice(0, 140) || 'Checkpoint'
@@ -118,6 +145,16 @@ export class Checkpoints {
     return out.trim().split('\n').filter(Boolean).map((line) => {
       const [code, path] = line.split('\t')
       return { path, change: names[code] ?? 'changed' }
+    })
+  }
+
+  /** Lines added to or taken out of each file between two checkpoints. Binary files count as none. */
+  async changedLines(projectId: string, dir: string, from: string, to: string): Promise<{ path: string; lines: number }[]> {
+    if (from === to) return []
+    const out = await this.git(projectId, dir, ['diff', '--numstat', '--no-renames', from, to])
+    return out.trim().split('\n').filter(Boolean).map((line) => {
+      const [added, removed, path] = line.split('\t')
+      return { path, lines: (Number(added) || 0) + (Number(removed) || 0) }
     })
   }
 }
