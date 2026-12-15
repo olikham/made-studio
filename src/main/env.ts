@@ -24,6 +24,8 @@ export const dirs = {
   editors: join(dataDir, 'editors'),
   templates: join(dataDir, 'library', 'templates'),
   components: join(dataDir, 'library', 'components'),
+  /** Animations learnt from examples: parts, their examples and the references they came from. */
+  parts: join(dataDir, 'library', 'parts'),
   /** Thumbnails and preview copies for portfolio pieces. */
   portfolio: join(dataDir, 'portfolio'),
   /** Example videos and images that teach the editors each saved style. */

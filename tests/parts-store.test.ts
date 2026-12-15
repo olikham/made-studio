@@ -1,0 +1,112 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PartExample, PartVersion } from '../src/shared/parts'
+
+const sandbox = vi.hoisted(() => {
+  const dir = `${process.env.TEMP ?? '/tmp'}/made-studio-parts-${process.pid}`
+  process.env.MADE_STUDIO_DATA_DIR = `${dir}/data`
+  return dir
+})
+vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: () => {} } }))
+const { dirs } = await import('../src/main/env')
+const { PartsStore } = await import('../src/main/parts/store')
+
+afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
+
+let store: InstanceType<typeof PartsStore>, trashed: string[], changes: number
+beforeEach(() => {
+  rmSync(dirs.parts, { recursive: true, force: true })
+  trashed = []; changes = 0
+  store = new PartsStore(async (path) => { trashed.push(path); rmSync(path, { recursive: true, force: true }) }, () => { changes++ })
+})
+
+const example = (): PartExample => ({ id: crypto.randomUUID(), from: 'ad', what: 'Typing', duration: 3, width: 1920, height: 1080, fps: 30, status: 'waiting', reason: '', score: null, moves: [], fontNote: '', acceptedAt: '2026-12-15' })
+const version = (): PartVersion => {
+  const v = { id: crypto.randomUUID(), at: '2026-12-15', exampleIds: [], samples: [], learnt: { always: [], options: [], quality: [], ranges: [], slots: [], length: { low: 0, high: 0 }, starts: [], ends: [] } }
+  return v
+}
+const withClip = (partId: string) => {
+  const e = example()
+  store.addExample(partId, e)
+  writeFileSync(join(store.exampleFolder(partId, e.id), 'clip.mp4'), 'clip')
+  return e.id
+}
+
+describe('parts on disk', () => {
+  it('starts empty, with the starting categories', () => {
+    expect(store.list()).toEqual([])
+    expect(store.categories()).toEqual(['Motion graphics', 'Text', 'Interface', 'Logo and endings', 'Backgrounds', 'Transitions'])
+  })
+
+  it('renaming a category carries its parts, deleting it makes them Uncategorised', () => {
+    const p = store.create('Kinetic line', 'Text')
+    store.setCategories({ from: 'Text', to: 'Type' }); expect(store.get(p.id).category).toBe('Type')
+    expect(store.setCategories({ from: 'Type', to: null })).not.toContain('Type'); expect(store.get(p.id).category).toBe('Uncategorised')
+    expect(() => store.setCategories({ from: 'Uncategorised', to: null })).toThrow()
+    expect(store.setCategories({ from: null, to: 'Charts' })).toContain('Charts')
+    expect(() => store.setCategories({ from: null, to: ' charts ' })).toThrow(/already/i)
+  })
+
+  it('refuses a second part with the same name in a category', () => {
+    store.create('Logo', 'Text')
+    expect(() => store.create('logo ', 'Text')).toThrow('You already have a part called “logo” in Text.')
+    expect(store.create('Logo', 'Interface').category).toBe('Interface')
+  })
+
+  it('keeps the approved version while a new draft is made', () => {
+    const { id } = store.create('A', 'Text'), [one, two] = [version(), version()]
+    store.setDraft(id, one); mkdirSync(store.versionFolder(id, one.id), { recursive: true }); store.approve(id)
+    store.addNote(id, 'Quicker cursor')
+    expect(store.get(id)).toMatchObject({ approved: { id: one.id }, draft: null, stale: true, notes: [{ text: 'Quicker cursor' }] })
+    store.setDraft(id, two); expect(store.get(id)).toMatchObject({ approved: { id: one.id }, draft: { id: two.id } })
+    expect(store.approve(id)).toMatchObject({ approved: { id: two.id }, draft: null })
+    expect(trashed).toEqual([store.versionFolder(id, one.id)])
+    expect(() => store.approve(id)).toThrow(/no samples to approve/i)
+  })
+
+  it('a note arriving while it learns keeps the part waiting to learn again', () => {
+    const { id } = store.create('A', 'Text')
+    store.patch(id, { stale: false }); store.addNote(id, 'Slower')
+    store.setDraft(id, version())
+    expect(store.get(id)).toMatchObject({ stale: true })
+  })
+
+  it('a result for something deleted meanwhile writes nothing', async () => {
+    const { id } = store.create('A', 'Text'), exampleId = withClip(id)
+    await store.removeExample(id, exampleId)
+    expect(trashed).toHaveLength(1)
+    expect(store.get(id).stale).toBe(true)
+    expect(store.patchExample(id, exampleId, { status: 'good' })).toBeNull()
+    expect(existsSync(store.exampleFolder(id, exampleId))).toBe(false)
+    await store.remove(id)
+    expect(store.patch(id, { stale: false })).toBeNull(); expect(store.setDraft(id, version())).toBeNull()
+    expect(existsSync(store.folder(id))).toBe(false)
+  })
+
+  it('moving an example takes its files and asks both parts to learn again', () => {
+    const a = store.create('A', 'Text').id, b = store.create('B', 'Text').id, exampleId = withClip(a)
+    store.patch(a, { stale: false })
+    store.moveExample(exampleId, a, b)
+    expect(existsSync(join(store.exampleFolder(b, exampleId), 'clip.mp4'))).toBe(true)
+    expect(store.get(a)).toMatchObject({ examples: [], stale: true })
+    expect(store.get(b)).toMatchObject({ examples: [{ id: exampleId }], stale: true })
+  })
+
+  it('skips a damaged part and still lists the rest', () => {
+    const a = store.create('A', 'Text').id, b = store.create('B', 'Text').id
+    writeFileSync(join(store.folder(a), 'part.json'), '{"id"')
+    expect(store.list().map((p) => p.id)).toEqual([b])
+  })
+
+  it('keeps uploads and the queue, and says when something changed', async () => {
+    const id = crypto.randomUUID()
+    store.writeUpload({ id, name: 'ad', at: '2026-12-15', status: 'review', error: '', duration: 5, width: 1, height: 1, fps: 30, pieces: [] })
+    expect(store.uploads().map((u) => u.id)).toEqual([id])
+    await store.removeUpload(id); expect(store.uploads()).toEqual([])
+    store.setQueue({ paused: true, reason: 'user', resumeAt: null }); expect(store.queue()).toMatchObject({ paused: true, reason: 'user' })
+    expect(changes).toBeGreaterThanOrEqual(3)
+  })
+
+  it('refuses an id that leaves the folder', () => { for (const bad of ['../x', '', 'C:/x']) { expect(() => store.get(bad)).toThrow(); expect(() => store.folder(bad)).toThrow() } })
+})
