@@ -26,7 +26,7 @@ export type Piece = z.infer<typeof pieceSchema>
 
 /** A reference the user added, split into pieces that wait for a decision. */
 export const uploadSchema = z.object({
-  id: z.string().max(40), name: text(300), at: text(40), status: z.enum(['reading', 'review', 'failed']).default('failed'), error: text(1000),
+  id: z.string().max(40), name: text(300), /** The user's own file, only needed until it has been copied. */ path: text(2000), at: text(40), status: z.enum(['reading', 'review', 'failed']).default('failed'), error: text(1000),
   duration: num, width: num, height: num, fps: num, pieces: z.array(pieceSchema).max(60).default([])
 })
 export type Upload = z.infer<typeof uploadSchema>

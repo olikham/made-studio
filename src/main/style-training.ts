@@ -13,10 +13,8 @@ import {
 import { MOTION_FPS, strongestWindows, summariseMotion } from '@shared/motion'
 import { groupLines, hasSpeech, parseSheets } from '@shared/footage'
 import type { Settings, StudioEvent } from '@shared/types'
-import { claudeParser } from './agents/adapters'
-import { claudeCommand } from './agents/detect'
+import { claudeFor, runArgs, type Ask, type AskRun } from './agents/claude-run'
 import type { Editors } from './agents/editors'
-import { readLimitsEvent } from './agents/usage'
 import type { Business } from './business'
 import { log } from './env'
 import { transcribe } from './footage'
@@ -24,53 +22,11 @@ import { hf } from './hyperframes'
 import { probe } from './media'
 import { motionSteps } from './motion'
 import { renameWithRetry } from './paths'
-import { childEnv, extractJson, findExecutable, killTree, run } from './proc'
+import { extractJson, findExecutable, killTree, run } from './proc'
 
-export interface AskRun { cwd: string; look: boolean; onSpawn: (child: ChildProcess) => void; onPicture: (count: number) => void }
-export type Ask = (prompt: string, o: AskRun) => Promise<string>
-
-/** Pure: a Claude run that can only open pictures and notes in its own folder, or nothing at all. */
-export function trainingArgs(o: { model: string; effort: string; look: boolean }): string[] {
-  return [
-    '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
-    '--setting-sources', 'project,local', '--strict-mcp-config', '--permission-prompts', 'none',
-    ...(o.model ? ['--model', o.model] : []),
-    ...(o.effort ? ['--effort', o.effort] : []),
-    '--tools', o.look ? 'Read' : ''
-  ]
-}
-
-/** Finds a signed-in Claude editor and returns a way to ask it. Throws when there is none to use. */
-export async function claudeForTraining(editors: Editors, settings: Settings): Promise<Ask> {
-  const row = await editors.signedIn('claude')
-  if (!row) throw new Error('Styles are trained by Claude. Add a Claude editor in Editors.')
-  if (!settings.consent.claude) throw new Error('Claude has not been allowed to receive your content yet. Allow it in Settings › Agent tools.')
-  if (!(await editors.signIn(row)).ok) throw new Error(`${row.name} is not signed in. Sign it in from Settings › Editors.`)
-  const command = claudeCommand(settings)
-  if (!command) throw new Error('The Claude Code program was not found.')
-  const { env } = editors.resolve(row.id)
-  return async (prompt, o) => {
-    let answer = '', failure = '', pictures = 0, child: ChildProcess | null = null
-    const parser = claudeParser((event) => {
-      if (event.t === 'tool' && event.status === 'running') o.onPicture(++pictures)
-      if (event.t === 'error') failure = event.text
-      if (event.t === 'limits') try { editors.recordUsage(row.id, readLimitsEvent(event.windows), 'edit') } catch (error) { log('error', 'record limits', error) }
-    })
-    const result = await run(command.file, [...command.prefix, ...trainingArgs({ model: row.model, effort: row.effort, look: o.look })], {
-      cwd: o.cwd, env: childEnv(env), input: prompt, timeoutMs: 30 * 60_000,
-      onSpawn: (c) => { child = c; o.onSpawn(c) },
-      onLine: (text, stream) => {
-        if (stream === 'stderr') return
-        parser.line(text)
-        if (parser.state.billingBlocked && child) killTree(child)
-        if (text.includes('"type":"result"')) try { answer = String((JSON.parse(text) as { result?: string }).result ?? '') } catch { /* not the result line */ }
-      }
-    })
-    if (result.timedOut) throw new Error('Claude studied for 30 minutes and was stopped. Try fewer references at once.')
-    if (parser.state.failed || result.code !== 0 || !answer) throw new Error(failure || result.stderr.trim().split('\n').slice(-3).join(' ').slice(0, 400) || 'Claude stopped without an answer.')
-    return answer
-  }
-}
+/** A Claude run that can only open pictures and notes in its own folder, or nothing at all. */
+export const trainingArgs = (o: { model: string; effort: string; look: boolean }) => runArgs({ ...o, mode: o.look ? 'look' : 'none' })
+export const claudeForTraining = (editors: Editors, settings: Settings) => claudeFor(editors, settings, 'Styles are trained')
 
 // ---------------------------------------------------------------- measuring
 
@@ -264,9 +220,9 @@ export class StyleTrainer {
   }
 
   private runOptions = (id: string, t: Training, look: boolean): AskRun => ({
-    cwd: this.business.styleFolder(id), look,
+    cwd: this.business.styleFolder(id), mode: look ? 'look' : 'none',
     onSpawn: (child) => { t.child = child; if (t.stopped) killTree(child) },
-    onPicture: (n) => this.tell(id, t, { done: Math.min(n, t.progress.total) })
+    onTool: (n) => this.tell(id, t, { done: Math.min(n, t.progress.total) })
   })
   private check(t: Training): void { if (t.stopped) throw new Stopped() }
   private tell(id: string, t: Training, patch: Partial<TrainingProgress>): void {
