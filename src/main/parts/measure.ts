@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { WorkerOptions } from 'node:worker_threads'
+import { SIGNATURE, type Signature } from '@shared/likeness'
 import type { Shift } from '@shared/track'
 import { log } from '../env'
 import { probe } from '../media'
@@ -98,6 +99,13 @@ export async function measureClip(folder: string): Promise<ClipMeasure> {
   writeDetails(folder, measure, skip)
   writeFileAtomic(saved(folder), JSON.stringify({ measure, skip }))
   return measure
+}
+
+/** What a clip looks like in numbers, for telling whether another came out too close to it. */
+export async function signatureOfVideo(path: string): Promise<Signature> {
+  const ffmpeg = findExecutable('ffmpeg')
+  if (!ffmpeg) throw new Error('FFmpeg is not installed, so videos cannot be compared.')
+  return work<Signature>({ kind: 'signature', source: { ffmpeg, file: path, w: SIGNATURE.w, h: SIGNATURE.h, fps: SIGNATURE.fps } })
 }
 
 /** Follows the things Claude named. A name already followed is replaced. */

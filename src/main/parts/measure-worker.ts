@@ -2,6 +2,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { cameraStep, describeCamera, followPatch, sharpness, type Found, type Grey, type Shift } from '@shared/track'
 import type { Box } from '@shared/parts'
+import { signatureOf } from '@shared/likeness'
 import { greyFrames, type FrameSource } from './frames'
 
 export interface Track { name: string; frame: number; box: Box }
@@ -9,6 +10,7 @@ export interface FollowedTrack { name: string; /** One per frame, in the clip's 
 export type WorkerJob =
   | { kind: 'camera'; source: FrameSource; fps: number; toPixels: number }
   | { kind: 'tracks'; source: FrameSource; toPixels: number; tracks: Track[] }
+  | { kind: 'signature'; source: FrameSource }
 export interface CameraResult { frames: number; main: Shift[]; second: (Shift | null)[]; sharp: number[]; cuts: number[]; moves: ReturnType<typeof describeCamera> }
 
 /** Two unlike things can reach 0.5 by chance over a wide search. */
@@ -73,7 +75,13 @@ async function tracks(job: Extract<WorkerJob, { kind: 'tracks' }>): Promise<Foll
   })
 }
 
+async function signature(source: FrameSource) {
+  const frames: Grey[] = []
+  for await (const f of greyFrames(source)) frames.push(f)
+  return signatureOf(frames)
+}
+
 const job = workerData as WorkerJob
-void (job.kind === 'camera' ? camera(job) : tracks(job)).then(
+void (job.kind === 'camera' ? camera(job) : job.kind === 'tracks' ? tracks(job) : signature(job.source)).then(
   (result) => parentPort!.postMessage({ result }),
   (error: Error) => parentPort!.postMessage({ error: error.message }))
