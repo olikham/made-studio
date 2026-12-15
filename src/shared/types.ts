@@ -1,5 +1,5 @@
 /** Types shared by the main process, preload and renderer. */
-import type { PartsProgress } from './parts'
+import type { PartsLibrary, PartsProgress, PartView, Piece, UploadView } from './parts'
 import type { AttachedFolder, FolderFile } from './attachments'
 import type { LibraryCategory, LibraryItem } from './library'
 import type { Param } from './params'
@@ -712,6 +712,33 @@ export interface Api {
   'styles.versions': [{ id: string }, StyleVersion[]]
   'styles.restore': [{ id: string; versionId: string }, Style]
   'styles.reveal': [{ id: string }, void]
+  /** The whole Parts library, with addresses for its videos. `parts-changed` says when to read it again. */
+  'parts.list': [void, PartsLibrary]
+  'parts.create': [{ name: string; category: string }, PartView]
+  'parts.update': [{ id: string; patch: { name?: string; category?: string } }, PartView]
+  /** To the recycle bin, with its examples. */
+  'parts.remove': [{ id: string }, void]
+  /** Try a failed or weaker example again, or the learning when no example is given. */
+  'parts.retry': [{ id: string; exampleId?: string }, void]
+  'parts.approve': [{ id: string }, PartView]
+  /** Sends the samples back with what should change. */
+  'parts.note': [{ id: string; note: string }, PartView]
+  /** From nothing adds a category, to nothing deletes it. */
+  'parts.categories': [{ from: string | null; to: string | null }, string[]]
+  /** Asks for videos when none are given. Null when the user cancelled. */
+  'parts.upload': [{ paths?: string[] }, UploadView[] | null]
+  'parts.uploadRetry': [{ id: string }, void]
+  'parts.uploadRemove': [{ id: string }, void]
+  'parts.piece': [{ id: string; pieceId: string; patch: Partial<Piece> }, UploadView]
+  /** Joins a piece with the one after it. */
+  'parts.pieceJoin': [{ id: string; pieceId: string }, UploadView]
+  'parts.pieceAdd': [{ id: string; start: number; duration: number }, UploadView]
+  /** Turns the chosen pieces into examples. Returns the parts they went to. */
+  'parts.accept': [{ id: string; ids: string[] }, PartView[]]
+  'parts.exampleMove': [{ id: string; exampleId: string; to: string }, void]
+  'parts.exampleRemove': [{ id: string; exampleId: string }, void]
+  'parts.pause': [void, void]
+  'parts.resume': [void, void]
   'outreach.import': [void, { added: number; duplicates: number; skipped: number; unmapped: string[] } | null]
   'outreach.importSheet': [{ url: string }, { added: number; duplicates: number; skipped: number; unmapped: string[] }]
   'outreach.export': [void, string | null]

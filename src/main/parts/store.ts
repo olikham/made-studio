@@ -1,11 +1,11 @@
 /** Everything the Parts library keeps on disk, under library/parts. Records are JSON beside their media. */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { partSchema, queueSchema, START_CATEGORIES, UNCATEGORISED, uploadSchema, type Part, type PartExample, type PartsQueue, type PartVersion, type Upload } from '@shared/parts'
+import { partSchema, queueSchema, START_CATEGORIES, UNCATEGORISED, uploadSchema, type Part, type PartExample, type PartsQueue, type PartVersion, type PartView, type Upload, type UploadView, type VersionView } from '@shared/parts'
 import { dirs, log } from '../env'
-import { renameWithRetry, within, writeFileAtomic } from '../paths'
+import { mediaUrl, renameWithRetry, within, writeFileAtomic } from '../paths'
 
 const uuid = z.string().uuid()
 const named = (max: number) => z.string().trim().min(1, 'Give it a name').max(max)
@@ -16,6 +16,8 @@ function read<T>(path: string, schema: z.ZodType<T>): T | null {
   if (!existsSync(path)) return null
   try { return schema.parse(JSON.parse(readFileSync(path, 'utf8'))) } catch (error) { log('error', `Could not read ${path}`, error); return null }
 }
+/** An address the window can play. It changes when the file does, so a new rebuild is never shown as the old one. */
+const address = (path: string) => { try { return `${mediaUrl(path)}&v=${Math.round(statSync(path).mtimeMs)}` } catch { return null } }
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 export class PartsStore {
@@ -94,6 +96,16 @@ export class PartsStore {
     const part = this.find(id)
     return part && this.write({ ...part, ...change, id })
   }
+
+  /** The part with addresses for its videos. */
+  view(part: Part): PartView {
+    const version = (v: PartVersion | null): VersionView | null => v && { ...v, samples: v.samples.map((s, i) => ({ ...s, video: address(join(this.versionFolder(part.id, v.id), 'samples', String(i + 1), 'sample.mp4')) })) }
+    return {
+      ...part, approved: version(part.approved), draft: version(part.draft),
+      examples: part.examples.map((e) => { const at = this.exampleFolder(part.id, e.id); return { ...e, clip: address(join(at, 'clip.mp4')) ?? '', poster: address(join(at, 'poster.jpg')), rebuild: address(join(at, 'rebuild.mp4')) } })
+    }
+  }
+  uploadView({ path: _path, ...upload }: Upload): UploadView { return { ...upload, source: upload.duration ? address(join(this.uploadFolder(upload.id), 'source.mp4')) : null } }
 
   // ---- Examples -----------------------------------------------------------------------------
   addExample(partId: string, example: PartExample): Part {

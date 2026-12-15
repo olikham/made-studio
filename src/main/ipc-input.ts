@@ -18,13 +18,13 @@ const PATHS = new Set(['dir', 'path', 'file', 'src', 'url', 'dataUrl'])
 
 /** Fields known by name, checked wherever they appear. */
 const FIELDS: Record<string, z.ZodType> = {
-  projectId: ref, id: ref, exampleId: ref, versionId: ref, elementId: ref, templateId: ref, sha: text(100),
+  projectId: ref, id: ref, exampleId: ref, versionId: ref, pieceId: ref, elementId: ref, templateId: ref, sha: text(100),
   dir: text(4000), path: text(4000), file: text(4000), src: text(4000), url: text(4000), dataUrl: text(200_000_000),
   paths: z.array(z.string().min(1).max(4000)).max(10_000), ids: z.array(z.union([z.string().max(400), z.number()])).max(10_000),
   assetIds: list, tags: list, leads: list,
   patch: object, data: object, values: object, storyboard: object, settings: object,
   time, start: time, duration: time,
-  kind: text(100), month: text(20), field: text(100), tag: text(200),
+  kind: text(100), note: text(2000), from: text(400), to: text(400), month: text(20), field: text(100), tag: text(200),
   days: z.number(), chosen: z.number(), on: z.boolean()
 }
 
@@ -158,6 +158,21 @@ export const REQUIRED: Record<string, string[]> = {
   'styles.versions': ['id'],
   'styles.restore': ['id', 'versionId'],
   'styles.reveal': ['id'],
+  'parts.create': ['name', 'category'],
+  'parts.update': ['id', 'patch'],
+  'parts.remove': ['id'],
+  'parts.retry': ['id'],
+  'parts.approve': ['id'],
+  'parts.note': ['id', 'note'],
+  'parts.categories': ['from', 'to'],
+  'parts.uploadRetry': ['id'],
+  'parts.uploadRemove': ['id'],
+  'parts.piece': ['id', 'pieceId', 'patch'],
+  'parts.pieceJoin': ['id', 'pieceId'],
+  'parts.pieceAdd': ['id', 'start', 'duration'],
+  'parts.accept': ['id', 'ids'],
+  'parts.exampleMove': ['id', 'exampleId', 'to'],
+  'parts.exampleRemove': ['id', 'exampleId'],
   'templates.refreshParams': ['id'],
   'templates.remove': ['id'],
   'templates.save': ['projectId'],

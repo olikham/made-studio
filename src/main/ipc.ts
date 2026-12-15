@@ -141,7 +141,7 @@ export function createHandlers(
   s: Services, window: () => BrowserWindow | null, themed: (theme: 'dark' | 'light') => void,
   signInWindow: (url: string, title: string, onClosed: () => void) => BrowserWindow
 ) {
-  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker, trainer, hooks } = s
+  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker, trainer, parts, partsTrainer, intake, hooks } = s
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
   const caseBusiness = () => ({ name: settings.get().businessName, email: settings.get().businessEmail, website: settings.get().businessWebsite })
@@ -698,6 +698,33 @@ export function createHandlers(
     'styles.versions': ({ id: sid }) => business.styleVersions(id.parse(sid)),
     'styles.reveal': ({ id: sid }) => shell.showItemInFolder(join(business.styleFolder(id.parse(sid)), 'STYLE.md')),
     'styles.restore': ({ id: sid, versionId }) => business.restoreStyleVersion(id.parse(sid), z.string().max(60).parse(versionId)),
+    'parts.list': () => ({ parts: parts.list().map((p) => parts.view(p)), uploads: parts.uploads().map((u) => parts.uploadView(u)), categories: parts.categories(), queue: parts.queue(), progress: partsTrainer.running() }),
+    'parts.create': ({ name, category }) => parts.view(parts.create(name, category)),
+    'parts.update': ({ id: pid, patch }) => parts.view(parts.update(id.parse(pid), z.object({ name: z.string().optional(), category: z.string().optional() }).parse(patch))),
+    'parts.remove': async ({ id: pid }) => { const part = id.parse(pid); await partsTrainer.change(part, null, () => parts.remove(part)) },
+    'parts.retry': ({ id: pid, exampleId }) => partsTrainer.retry(id.parse(pid), exampleId ? id.parse(exampleId) : null),
+    'parts.approve': ({ id: pid }) => parts.view(parts.approve(id.parse(pid))),
+    'parts.note': ({ id: pid, note }) => { const part = parts.addNote(id.parse(pid), note); partsTrainer.pump(); return parts.view(part) },
+    'parts.categories': ({ from, to }) => parts.setCategories({ from, to }),
+    'parts.upload': async ({ paths }) => {
+      let chosen = paths
+      if (!chosen?.length) {
+        const result = await dialog.showOpenDialog(window()!, { title: 'Add references', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'webm', 'm4v'] }] })
+        if (result.canceled || !result.filePaths.length) return null
+        chosen = result.filePaths
+      }
+      return (await intake.add(chosen.slice(0, 20))).map((u) => parts.uploadView(u))
+    },
+    'parts.uploadRetry': ({ id: uid }) => intake.retry(id.parse(uid)),
+    'parts.uploadRemove': async ({ id: uid }) => intake.remove(id.parse(uid)),
+    'parts.piece': ({ id: uid, pieceId, patch }) => parts.uploadView(intake.edit(id.parse(uid), pieceId, patch)),
+    'parts.pieceJoin': ({ id: uid, pieceId }) => parts.uploadView(intake.join(id.parse(uid), pieceId)),
+    'parts.pieceAdd': ({ id: uid, start, duration }) => parts.uploadView(intake.addPiece(id.parse(uid), start, start + duration)),
+    'parts.accept': async ({ id: uid, ids }) => (await intake.accept(id.parse(uid), ids)).map((p) => parts.view(p)),
+    'parts.exampleMove': async ({ id: pid, exampleId, to }) => { const part = id.parse(pid), example = id.parse(exampleId), target = id.parse(to); await partsTrainer.change(part, example, () => parts.moveExample(example, part, target)) },
+    'parts.exampleRemove': async ({ id: pid, exampleId }) => { const part = id.parse(pid), example = id.parse(exampleId); await partsTrainer.change(part, example, () => parts.removeExample(part, example)) },
+    'parts.pause': () => partsTrainer.pause(),
+    'parts.resume': () => partsTrainer.resume(),
     'outreach.import': async () => {
       const result = await dialog.showOpenDialog(window()!, { title: 'Import prospects from CSV', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] })
       if (result.canceled || !result.filePaths[0]) return null

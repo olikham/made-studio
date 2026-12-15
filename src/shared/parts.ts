@@ -131,6 +131,13 @@ export function nextJob(parts: Part[]): Job | null {
   return waiting ? { kind: 'example', partId: waiting.partId, exampleId: waiting.e.id } : null
 }
 
+/** A part, example or version with addresses the window can play. Null when the file is not there. */
+export interface ExampleView extends PartExample { clip: string; poster: string | null; rebuild: string | null }
+export interface VersionView extends Omit<PartVersion, 'samples'> { samples: (PartVersion['samples'][number] & { video: string | null })[] }
+export interface PartView extends Omit<Part, 'examples' | 'approved' | 'draft'> { examples: ExampleView[]; approved: VersionView | null; draft: VersionView | null }
+export interface UploadView extends Omit<Upload, 'path'> { source: string | null }
+export interface PartsLibrary { parts: PartView[]; uploads: UploadView[]; categories: string[]; queue: PartsQueue; progress: PartsProgress | null }
+
 export type Shape = 'landscape' | 'square' | 'portrait'
 export const shapeOf = (width: number, height: number): Shape => width > height * 1.1 ? 'landscape' : height > width * 1.1 ? 'portrait' : 'square'
 /** The shapes it has been learnt in. */

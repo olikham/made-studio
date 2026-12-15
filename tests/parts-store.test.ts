@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PartExample, PartVersion } from '../src/shared/parts'
@@ -106,6 +106,23 @@ describe('parts on disk', () => {
     await store.removeUpload(id); expect(store.uploads()).toEqual([])
     store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' }); expect(store.queue()).toMatchObject({ paused: true, reason: 'user' })
     expect(changes).toBeGreaterThanOrEqual(3)
+  })
+
+  it('gives the window addresses only for files that are there, new ones when a file changes', () => {
+    const p = store.create('Typing', 'Text'), e = withClip(p.id), rebuild = join(store.exampleFolder(p.id, e), 'rebuild.mp4')
+    const seen = () => store.view(store.get(p.id)).examples[0]
+    expect(seen()).toMatchObject({ clip: expect.stringMatching(/^msmedia:.*clip\.mp4/), poster: null, rebuild: null })
+    writeFileSync(rebuild, 'one'); utimesSync(rebuild, 1, 1); const first = seen().rebuild
+    utimesSync(rebuild, 2, 2); expect(seen().rebuild).not.toBe(first); expect(first).toContain('rebuild.mp4')
+    const v = { ...version(), samples: [{ name: 'S', idea: '', close: null }] }; store.setDraft(p.id, v)
+    const at = join(store.versionFolder(p.id, v.id), 'samples', '1'); mkdirSync(at, { recursive: true }); writeFileSync(join(at, 'sample.mp4'), 'x')
+    expect(store.view(store.get(p.id)).draft!.samples[0].video).toContain('sample.mp4')
+  })
+
+  it('never tells the window where the user’s own file is', () => {
+    const id = crypto.randomUUID()
+    store.writeUpload({ id, name: 'ad', path: 'C:/private/ad.mp4', at: '', status: 'reading', error: '', duration: 0, width: 0, height: 0, fps: 0, pieces: [] })
+    expect(JSON.stringify(store.uploadView(store.upload(id)))).not.toContain('private')
   })
 
   it('refuses an id that leaves the folder', () => { for (const bad of ['../x', '', 'C:/x']) { expect(() => store.get(bad)).toThrow(); expect(() => store.folder(bad)).toThrow() } })

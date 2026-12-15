@@ -95,3 +95,21 @@ describe('every IPC call is checked at the door (U17)', () => {
     }
   })
 })
+
+describe('the parts library', () => {
+  const ID = '5c0f6c1e-7d1c-4a55-9a53-0f3a4e1b2c3d'
+  it('says which field is missing', () => {
+    expect(() => checkInput('parts.approve', {})).toThrow(/id is missing/)
+    expect(() => checkInput('parts.accept', { id: ID, ids: 'x' })).toThrow(ZodError)
+    expect(() => checkInput('parts.exampleMove', { id: ID, exampleId: ID })).toThrow(/to is missing/)
+    expect(() => checkInput('parts.note', { id: ID, note: 5 })).toThrow(ZodError)
+    expect(checkInput('parts.list', undefined)).toBeUndefined()
+  })
+  it('a category can be added or deleted, so either name may be nothing', () => {
+    expect(() => checkInput('parts.categories', { from: null, to: 'Maps' })).not.toThrow()
+    expect(() => checkInput('parts.categories', { from: 'Maps', to: null })).not.toThrow()
+  })
+  it('an id that is not one never reaches the disk', async () => {
+    for (const channel of ['parts.approve', 'parts.remove', 'parts.uploadRemove', 'parts.retry']) await expect((async () => handlers[channel]({ id: '../../x' }))()).rejects.toThrow(ZodError)
+  })
+})
