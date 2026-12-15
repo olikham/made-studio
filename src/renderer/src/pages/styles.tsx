@@ -3,25 +3,16 @@
  * follows. Any part of the guide can be changed, and more references can be trained in at any time.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Clapperboard, Ellipsis, FolderOpen, GraduationCap, History, ImageOff, Lock, Palette, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import { hasGuide, STYLE_PARTS, untrained, type Style, type StyleExample, type StylePart, type StylePatch, type TrainingProgress } from '@shared/style'
+import { Check, Clapperboard, Ellipsis, FolderOpen, GraduationCap, History, ImageOff, Lock, Palette, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { hasGuide, STYLE_PARTS, untrained, usable, workingGuide, type Style, type StyleExample, type StylePart, type StylePatch } from '@shared/style'
 import { api, attempt, cx, useApp } from '../lib'
-import { Button, Cover, Empty, IconButton, Input, Menu, Page, Spinner, Status, Textarea, Tip } from '../ui'
+import { standing, UNNAMED } from '../style-choice'
+import { Button, Cover, Dialog, Empty, Field, IconButton, Input, Menu, Page, Spinner, Status, Textarea, Tip } from '../ui'
 import { droppedPaths } from './actions'
 import { MasterDetail, Section, useRecords } from './business-ui'
 import { ChangesPanel, GuideText, HistoryDialog, QuestionsPanel, TrainingPanel } from './style-training'
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
-
-/** Where a style stands, in a few words. */
-function standing(s: Style, progress?: TrainingProgress): string {
-  if (progress) return 'Training'
-  if (s.proposal?.stage === 'questions') return `${count(s.proposal.questions.length, 'question')} waiting`
-  if (s.proposal) return 'Changes to look over'
-  const learnt = s.examples.filter((e) => e.learnt).length, fresh = untrained(s).length
-  if (s.trainedAt) return `Trained on ${count(learnt, 'reference')}${fresh ? ` · ${fresh} new` : ''}`
-  return hasGuide(s) ? 'Written by hand' : s.examples.length ? 'Ready to train' : 'Not trained yet'
-}
 
 function ReferenceCard({ example, fresh, onRemove }: { example: StyleExample; fresh: boolean; onRemove?: () => void }) {
   return (
@@ -76,24 +67,79 @@ function GuidePart({ style, part, label, covers, edit }: { style: Style; part: S
   )
 }
 
-function StyleDetail({ style, put, remove, isNew }: { style: Style; put: (s: Style) => void; remove: () => void; isNew: boolean }) {
+/** The name, in a field that looks like one. It saves itself while you type, and says so. */
+function StyleName({ style, save }: { style: Style; save: (name: string) => Promise<boolean> }) {
+  const unnamed = style.name === UNNAMED
+  const [name, setName] = useState(unnamed ? '' : style.name)
+  const [state, setState] = useState<'' | 'saving' | 'saved'>('')
+  const focused = useRef(false)
+  const latest = useRef({ name, saved: style.name, save })
+  latest.current = { name, saved: style.name, save }
+  useEffect(() => { if (!focused.current) setName(style.name === UNNAMED ? '' : style.name) }, [style.name])
+  const commit = async () => {
+    const { name, saved, save } = latest.current
+    if (!name.trim() || name.trim() === saved) return
+    setState('saving')
+    setState((await save(name.trim())) ? 'saved' : '')
+  }
+  useEffect(() => {
+    if (!name.trim() || name.trim() === style.name) return
+    const timer = setTimeout(() => void commit(), 600)
+    return () => clearTimeout(timer)
+  }, [name, style.name])
+  // Leaving the page while the last letters wait to be saved must not lose them.
+  useEffect(() => () => { const { name, saved, save } = latest.current; if (name.trim() && name.trim() !== saved) void save(name.trim()) }, [])
+  return (
+    <div className="max-w-xl">
+      <label className="block">
+        <span className="mb-1 flex h-4 items-center justify-between text-xs font-medium text-fg-2">Style name</span>
+        <Input aria-label="Style name" maxLength={120} value={name} placeholder="Type a name for this style" onChange={(e) => { setName(e.target.value); setState('') }}
+          onFocus={() => { focused.current = true }} onBlur={() => { focused.current = false; if (name.trim()) void commit(); else setName(unnamed ? '' : style.name) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setName(unnamed ? '' : style.name) }}
+          className={cx('!h-11 !px-3 !text-xl font-semibold tracking-[-0.01em]', unnamed && '!border-accent')} />
+      </label>
+      <p role="status" className="mt-1 flex h-4 items-center gap-1 text-xs text-fg-3">
+        {state === 'saved' ? <><Check size={13} className="text-ok" />Saved</> : state === 'saving' ? 'Saving' : unnamed ? <span className="text-accent">Name this style so you can pick it when you start a video.</span> : 'Saves as you type.'}
+      </p>
+    </div>
+  )
+}
+
+/** A new style starts with its name, so it can be recognised wherever styles are chosen. */
+function NameDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string) => Promise<boolean> }) {
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const create = async () => {
+    if (!name.trim() || busy) return
+    setBusy(true)
+    if (await onCreate(name.trim())) onClose()
+    else setBusy(false)
+  }
+  return (
+    <Dialog open onClose={onClose} title="New style" description="You pick it by this name when you start a video." footer={<>
+      <Button size="lg" variant="ghost" onClick={onClose}>Cancel</Button>
+      <Button size="lg" variant="primary" disabled={!name.trim()} busy={busy} onClick={() => void create()}>Create style</Button>
+    </>}>
+      <form onSubmit={(e) => { e.preventDefault(); void create() }}>
+        <Field label="Name"><Input autoFocus maxLength={120} className="!h-10 !text-lg" placeholder="Fluid mograph" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      </form>
+    </Dialog>
+  )
+}
+
+function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => void; remove: () => void }) {
   const progress = useApp((s) => s.training[style.id])
   const projects = useApp((s) => s.projects).filter((p) => p.styleId === style.id)
-  const [name, setName] = useState(style.name)
   const [busy, setBusy] = useState<'add' | 'train' | null>(null)
   const [over, setOver] = useState(false)
   const [history, setHistory] = useState(false)
   const [byHand, setByHand] = useState(false)
-  const nameField = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (isNew) nameField.current?.select() }, [isNew])
-  useEffect(() => setName(style.name), [style.name])
 
   const edit = async (patch: StylePatch) => {
     const next = await attempt(() => api('styles.edit', { id: style.id, patch }), 'Not saved')
     if (next) put(next)
     return !!next
   }
-  const rename = () => { if (!name.trim()) setName(style.name); else if (name.trim() !== style.name) void edit({ name }) }
   const add = async (paths?: string[]) => {
     if (paths && !paths.length) return
     setBusy('add')
@@ -114,18 +160,19 @@ function StyleDetail({ style, put, remove, isNew }: { style: Style; put: (s: Sty
   const trained = !!style.trainedAt
   const written = hasGuide(style)
   const waiting = !!style.proposal && !progress
+  // Studied before Made Studio measured motion, or only partly read: one more training teaches the rest.
+  const unmeasured = style.examples.filter((e) => e.kind === 'video' && !e.motion && (e.learnt || style.proposal?.exampleIds.includes(e.id))).length
+  const relearn = !progress && unmeasured > 0 && (trained || waiting)
 
   return (
     <div data-testid="style-detail">
       <header className="flex items-start gap-3 border-b border-line px-6 py-5">
         <div className="min-w-0 flex-1">
-          <Input ref={nameField} aria-label="Style name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} onBlur={rename}
-            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setName(style.name) }}
-            className="!h-11 -ml-2 border-transparent bg-transparent !px-2 font-display !text-[36px] leading-none tracking-[-0.015em] !shadow-none backdrop-blur-none hover:border-line focus:bg-field" />
-          <p className="mt-1 text-xs text-fg-3" data-testid="style-standing">{standing(style, progress)}</p>
+          <StyleName style={style} save={(name) => edit({ name })} />
+          <p className="mt-2 text-sm text-fg-2" data-testid="style-standing">{standing(style, progress)}</p>
         </div>
-        <Button className="mt-2" variant={trained && !fresh && !waiting && !progress ? 'primary' : 'secondary'} icon={Clapperboard} onClick={() => useApp.setState({ styleChoice: style.id, newProject: true })}>New video in this style</Button>
-        <Menu trigger={<button type="button" aria-label="More for this style" className="mt-2 inline-flex size-7 items-center justify-center rounded-[8px] text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={16} /></button>}
+        <Button size="lg" className="mt-5" variant={usable(style) && !progress ? 'primary' : 'secondary'} icon={Clapperboard} onClick={() => useApp.setState({ styleChoice: style.id, newProject: true })}>New video in this style</Button>
+        <Menu trigger={<button type="button" aria-label="More for this style" className="mt-5 inline-flex size-8 items-center justify-center rounded-[8px] text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={16} /></button>}
           items={[
             { label: 'History…', icon: History, onSelect: () => setHistory(true) },
             { label: 'Show the guide file', icon: FolderOpen, disabled: !written, onSelect: () => void attempt(() => api('styles.reveal', { id: style.id }), 'Could not show it') },
@@ -135,6 +182,15 @@ function StyleDetail({ style, put, remove, isNew }: { style: Style; put: (s: Sty
       </header>
 
       <div className="mx-auto max-w-[1080px]">
+        {relearn && <div data-testid="style-relearn" className="px-6 pt-5">
+          <div className="flex flex-wrap items-center gap-4 rounded-lg border border-accent/60 bg-accent-soft px-5 py-4">
+            <div className="min-w-60 flex-1">
+              <p className="text-sm font-semibold">Claude has not learnt how {unmeasured === 1 ? 'one of these videos moves' : `${unmeasured} of these videos move`}</p>
+              <p className="mt-0.5 text-xs text-fg-2">Train again so the guide covers their motion.{waiting ? ' It replaces the waiting questions.' : ''} Uses your Claude plan.</p>
+            </div>
+            <Button size="lg" variant="primary" icon={GraduationCap} busy={busy === 'train'} onClick={() => void train()}>Train again</Button>
+          </div>
+        </div>}
         {(progress || waiting) && <div className="px-6 pt-5">
           {progress ? <TrainingPanel progress={progress} onStop={() => attempt(() => api('styles.stop', { id: style.id }), 'Could not stop it')} />
             : style.proposal!.stage === 'questions' ? <QuestionsPanel key={style.proposal!.at} style={style} proposal={style.proposal!} />
@@ -158,7 +214,7 @@ function StyleDetail({ style, put, remove, isNew }: { style: Style; put: (s: Sty
               </button>
             )}
           </div>
-          {!progress && !waiting && <div className="mt-4 flex flex-wrap items-center gap-3">
+          {!progress && !waiting && !relearn && <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button size="lg" variant={fresh || !trained ? 'primary' : 'secondary'} icon={GraduationCap} disabled={!style.examples.some((e) => e.kind !== 'missing')} busy={busy === 'train'} onClick={() => void train()}>
               {!trained ? 'Train Claude' : fresh ? `Train on ${count(fresh, 'new reference')}` : 'Train again'}
             </Button>
@@ -183,8 +239,17 @@ function StyleDetail({ style, put, remove, isNew }: { style: Style; put: (s: Sty
                 </ul>
               </div>}
             </>
+          ) : style.proposal && usable(style) ? (
+            <div data-testid="first-guide">
+              <p className="-mt-2 mb-2 text-sm text-fg-2">Claude’s first guide. Videos can use it now, and your answers above finish it.</p>
+              {STYLE_PARTS.filter(([part]) => workingGuide(style)[part].trim()).map(([part, label]) => (
+                <div key={part} className="grid gap-x-6 gap-y-1.5 border-b border-line py-3.5 last:border-0 lg:grid-cols-[180px_minmax(0,1fr)]">
+                  <h4 className="font-medium">{label}</h4><GuideText text={workingGuide(style)[part]} className="text-fg-2" />
+                </div>
+              ))}
+            </div>
           ) : (
-            <p className="text-fg-3">Claude writes this when you train it.{' '}
+            <p className="text-fg-2">Claude writes this when you train it.{' '}
               <button type="button" className="underline decoration-line-strong underline-offset-2 hover:text-fg" onClick={() => setByHand(true)}>Write it yourself</button>
             </p>
           )}
@@ -225,20 +290,26 @@ function StyleRow({ style, current, onSelect }: { style: Style; current: boolean
 export function Styles() {
   const { items, save, remove, put } = useRecords('styles')
   const [selected, setSelected] = useState<string | null>(null)
-  const [created, setCreated] = useState<string | null>(null)
+  const [naming, setNaming] = useState(false)
   const [query, setQuery] = useState('')
-  const create = async () => {
-    const style = await save(null, { name: 'New style' }, 'Could not create the style')
-    if (style) { setQuery(''); setSelected(style.id); setCreated(style.id) }
+  const create = async (name: string) => {
+    const style = await save(null, { name }, 'Could not create the style')
+    if (style) { setQuery(''); setSelected(style.id) }
+    return !!style
   }
   // "Make a new style" in the command menu lands here; a style picked on Home opens selected.
-  useEffect(() => { if (sessionStorage.getItem('new-style')) { sessionStorage.removeItem('new-style'); void create() } }, [])
+  useEffect(() => {
+    const ask = () => { if (sessionStorage.getItem('new-style')) { sessionStorage.removeItem('new-style'); setNaming(true) } }
+    ask()
+    window.addEventListener('studio:new-style', ask)
+    return () => window.removeEventListener('studio:new-style', ask)
+  }, [])
   const focus = useApp((s) => s.focus)
   useEffect(() => { if (focus) { setSelected(focus); useApp.setState({ focus: null }) } }, [focus])
   useEffect(() => { if (items?.length && !items.some((s) => s.id === selected)) setSelected(items[0].id) }, [items])
   const shown = useMemo(() => (items ?? []).filter((s) => `${s.name} ${s.summary}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)), [items, query])
   const style = items?.find((s) => s.id === selected) ?? null
-  const newButton = <Button variant="primary" icon={Plus} onClick={() => void create()}>New style</Button>
+  const newButton = <Button variant="primary" icon={Plus} onClick={() => setNaming(true)}>New style</Button>
 
   return (
     <Page title="Styles" actions={newButton}>
@@ -257,8 +328,9 @@ export function Styles() {
               {shown.map((s) => <StyleRow key={s.id} style={s} current={s.id === selected} onSelect={() => setSelected(s.id)} />)}
             </div>
           </>}
-          detail={style && <StyleDetail key={style.id} style={style} put={put} isNew={created === style.id} remove={() => void remove(style.id)} />} />
+          detail={style && <StyleDetail key={style.id} style={style} put={put} remove={() => void remove(style.id)} />} />
       )}
+      {naming && <NameDialog onClose={() => setNaming(false)} onCreate={create} />}
     </Page>
   )
 }

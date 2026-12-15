@@ -1,9 +1,43 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beatsSection, type BeatMap } from '@shared/beats'
+import { targetWords, type MotionTarget } from '@shared/motion'
 import { footageSection, type FilmLine, type FootageLog } from '@shared/footage'
 import { STATUS_LABELS, type Asset, type Project, type Timeline } from '@shared/types'
 import { writeFileAtomic } from './paths'
+
+/** One reference of the project: its file, and what was measured in it (nothing yet while that runs). */
+export interface ReferenceNote { name: string; facts: string; frames: string[]; details: string | null }
+
+/**
+ * What the look must match. It comes before the house style and says so: without that, editors built
+ * from the calm house template even when the user asked for the references to be copied.
+ */
+export function referencesSection(references: ReferenceNote[], motion: MotionTarget | null, style: boolean): string {
+  if (!references.length && !motion) return ''
+  const pictures = references.some((r) => r.frames.length)
+  const list = references.map((r) => `- studio/references/${r.name}${r.facts ? `. ${r.facts}` : ''}${r.frames.length ? `\n  Pictures: ${r.frames.join(', ')}` : ''}${r.details ? `\n  Shot times: ${r.details}` : ''}`)
+  return `${references.length ? `## References
+The user chose these to show the look and motion they want. **They win over the house style, its templates and the
+quality bar** on type, colour, layout, pacing and motion${style ? '; where they differ from the saved style, they win for this video' : ''}. Only the brief is above them. Copy how they
+look and move, never their footage, logos or words; they are not media to place in the video.
+${pictures ? `Open every picture below before any creative decision. The sheets show the look. **The motion strips show consecutive
+frames of one moment: read each frame against the one before** to see what travels, how far, what it turns into, and how
+much blurs. Before you build, name at least five moves you saw (which reference, what time, what happens) and use them.
+` : ''}${list.join('\n')}
+
+` : ''}${motion ? `## How much it must move
+Measured in ${references.length ? 'the references' : 'the saved style'}: ${targetWords(motion)}.
+${motion.low < 0.02 ? 'These are calm: keep the edit as calm as they are.' : `Match that. Made Studio measures your edit the same way afterwards and sends it back when it is much calmer. Small text
+fading in on a still background measures about 2%, and is not enough when the references do more.
+What raises it, in order: whole-scene camera moves (pushes, whips, dives, orbits) that carry one scene into the next;
+shapes that morph or wipe across the full frame; words and objects big enough to run off the edges; several objects
+orbiting, fanning or flying in depth; backgrounds and lights that travel; fast moves with real motion blur. Keep
+something large moving during every hold. Never reach the number with shake, flicker or noise. How to build all of this
+is in the \`advanced-motion\` skill: read it before you plan, and start from its motion kit.`}
+
+` : ''}`
+}
 
 export interface ContextInput {
   project: Project
@@ -16,7 +50,9 @@ export interface ContextInput {
   /** The studio's own skills copied into the project. */
   skills?: { name: string; description: string }[]
   /** Files in studio/references that show the look wanted. */
-  references?: string[]
+  references?: ReferenceNote[]
+  /** How much the video should move, measured in the references or the style. */
+  motion?: MotionTarget | null
   /** The music's beats in film time, when the project has music. */
   beats?: BeatMap | null
   /** The footage log and the speech placed on the timeline. */
@@ -49,7 +85,7 @@ export function lastReportSection(report: ContextInput['lastReport'], check: Con
 
 const quoted = (text: string) => (text.trim() ? text.trim().split('\n').map((l) => `> ${l}`).join('\n') : '> (none provided)')
 
-export function buildContext({ project: p, timeline, assets, history, version, style, skills = [], references = [], beats = null, footage = [], speech = [], lastReport = null, lastCheck = null }: ContextInput, notes: string): string {
+export function buildContext({ project: p, timeline, assets, history, version, style, skills = [], references = [], motion = null, beats = null, footage = [], speech = [], lastReport = null, lastCheck = null }: ContextInput, notes: string): string {
   const scenes = timeline
     ? timeline.tracks.flatMap((t) => t.clips.map((c) => `- ${c.start.toFixed(2)}–${c.end.toFixed(2)}s [${c.kind}] ${c.label} (${c.file}${c.ref ?? ''})`)).slice(0, 80)
     : ['- Timeline could not be read. Inspect index.html.']
@@ -76,17 +112,12 @@ ${style
     ? `This project uses the saved style "${style}". Read all of studio/STYLE.md and open its frames in studio/style/ before you edit. It is the definitive guide to how this video must look, move and sound: follow every part and its numbers unless the brief says otherwise, and check the edit against it before you finish.`
     : 'No saved style. Follow the creative direction below.'}
 
-${skills.length ? `## House style
+${referencesSection(references, motion, !!style)}${skills.length ? `## House style
 These are the studio's own skills: its taste, workflow and exact numbers. When this video is the kind a skill
 describes, read that skill's SKILL.md and the files it points to before any creative decision, and follow it over
-the generic quality bar. Claude: .claude/skills/<name>/. Codex: .agents/skills/<name>/.
+the generic quality bar.${references.length || style ? ` Here ${references.length ? 'the references' : 'the saved style'} set the look and the motion: use the skill for its
+workflow, checks and pitfalls, and do not start from its templates or its calm defaults.` : ''} Claude: .claude/skills/<name>/. Codex: .agents/skills/<name>/.
 ${skills.map((s) => `- ${s.name}: ${s.description}`).join('\n')}
-
-` : ''}${references.length ? `## References
-The user chose these to show the look and feel they want. Study every one before any creative decision (open the
-images; for clips, take frames with ffprobe or snapshots where you can) and match their type, colour, pacing and
-motion unless the brief says otherwise. They are examples to learn from, not media to place in the video.
-${references.map((r) => `- studio/references/${r}`).join('\n')}
 
 ` : ''}## Creative direction
 ${quoted(p.direction)}

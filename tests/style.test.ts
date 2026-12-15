@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import * as S from '../src/shared/style'
 
 const stamp = { createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' }
-const example = (patch: Partial<S.StyleExample> = {}): S.StyleExample => ({ id: crypto.randomUUID(), path: 'E:/x/a.mp4', name: 'a', facts: '', frames: [], learnt: false, ...patch })
+const example = (patch: Partial<S.StyleExample> = {}): S.StyleExample => ({ id: crypto.randomUUID(), path: 'E:/x/a.mp4', name: 'a', facts: '', frames: [], motion: null, learnt: false, ...patch })
 const style = (patch: Partial<S.Style> = {}): S.Style => ({ ...S.styleInput.parse({ name: 'Kinetic ad' }), id: 'style-1', ...stamp, ...patch })
 const guide = (patch: Partial<S.StyleGuide> = {}): S.StyleGuide => ({ ...S.guideOf(style()), summary: 'Fast ad', pacing: 'A cut every 0.8s', typography: 'Bold sans', colour: 'Off-white', motion: 'Snappy', ...patch })
 const answer = (o: object) => `Here it is:\n\`\`\`json\n${JSON.stringify(o)}\n\`\`\``
@@ -31,6 +31,15 @@ describe('the style guide', () => {
       examples: [example({ name: 'launch', facts: '15.0s, 1080×1920. 18 shots.', frames: ['study/e1/sheet-1.jpg'], learnt: true })]
     }), (f) => `studio/style/${f.split('/').slice(1).join('-')}`)
     for (const part of ['Editing style: Kinetic ad', 'A cut every 0.8s', 'What music? House, 124 bpm', '18 shots', 'studio/style/e1-sheet-1.jpg']) expect(text).toContain(part)
+  })
+
+  it('is usable while questions wait, and says how much to move', () => {
+    const waiting = style({ proposal: { stage: 'questions', at: stamp.createdAt, guide: guide({ motion: 'Orbits and wipes' }), why: {}, questions: [], exampleIds: [] }, examples: [example({ motion: { move: 0.11, big: 0.39, still: 0 } })] })
+    expect(S.usable(waiting)).toBe(true)
+    expect(S.workingGuide(waiting).motion).toBe('Orbits and wipes')
+    expect(S.usable(style())).toBe(false)
+    expect(S.workingGuide(style({ ...guide(), proposal: waiting.proposal })).motion).toBe('Snappy')
+    expect(S.styleFile({ ...waiting, ...S.workingGuide(waiting) })).toMatch(/Orbits and wipes[\s\S]*11% of the picture/)
   })
 
   it('shares the key frames out between references, up to a limit', () => {
@@ -183,7 +192,7 @@ describe('a style on disk', () => {
     expect(given()).toEqual([expect.stringMatching(/one\.mp4$/)])
     mkdirSync(join(dirs.styles, s.id, 'study', one.id), { recursive: true })
     writeFileSync(join(dirs.styles, s.id, 'study', one.id, 'sheet-1.jpg'), 'x')
-    business.setExampleStudy(s.id, one.id, { facts: '5.0s.', frames: [`study/${one.id}/sheet-1.jpg`] })
+    business.setExampleStudy(s.id, one.id, { facts: '5.0s.', frames: [`study/${one.id}/sheet-1.jpg`], motion: null })
     business.applyTraining(s.id, proposal({ exampleIds: [one.id] }))
     business.addStyleExamples(s.id, [clip('two.mp4')])
     expect(given()).toEqual([`${one.id}-sheet-1.jpg`])
@@ -209,7 +218,7 @@ function school(name: string, replies: (string | Error | (() => Promise<string>)
       if (next instanceof Error) throw next
       return typeof next === 'function' ? next() : next ?? ''
     },
-    async (_folder, e) => (e.name.startsWith('broken') ? { facts: '', frames: [] } : { facts: `${e.name} facts.`, frames: [`study/${e.id}/sheet-1.jpg`] }))
+    async (_folder, e) => (e.name.startsWith('broken') ? { facts: '', frames: [], motion: null } : { facts: `${e.name} facts.`, frames: [`study/${e.id}/sheet-1.jpg`], motion: { move: 0.1, big: 0.3, still: 0 } }))
   const style = s.business.save('styles', null, { name: 'Ad' })
   const now = () => s.business.get('styles', style.id)
   const over = () => vi.waitFor(() => { const last = events.at(-1); if (!last || last.progress) throw new Error('still going'); return last })

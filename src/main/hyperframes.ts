@@ -5,14 +5,14 @@ import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Finding, FormatId, Timeline, TimelineClip, ValidationReport } from '@shared/types'
 import { checkArgs } from '@shared/platform-checks'
-import { hyperframesCli, log } from './env'
+import { hyperframesCli, hyperframesNodeArgs, log } from './env'
 import { childEnv, extractJson, killTree, nodeBin, run, type RunOptions } from './proc'
 import { readParams } from './parameters'
 import { houseLint } from '@shared/house-lint'
 import { parseReview } from '@shared/review'
 
 export function hf(args: string[], options: RunOptions = {}) {
-  return run(nodeBin(), [hyperframesCli, ...args], { timeoutMs: 240_000, ...options })
+  return run(nodeBin(), [...hyperframesNodeArgs, hyperframesCli, ...args], { timeoutMs: 240_000, ...options })
 }
 
 const lastLines = (text: string) => text.trim().split('\n').slice(-6).join('\n')
@@ -229,7 +229,7 @@ export class PreviewServers {
       this.stop(oldest[0])
     }
     const port = await freePort()
-    const child = spawn(nodeBin(), [hyperframesCli, 'preview', dir, '--no-open', '--foreground', '--force-new', '--port', String(port)], {
+    const child = spawn(nodeBin(), [...hyperframesNodeArgs, hyperframesCli, 'preview', dir, '--no-open', '--foreground', '--force-new', '--port', String(port)], {
       cwd: dir, env: childEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
     })
     let output = ''

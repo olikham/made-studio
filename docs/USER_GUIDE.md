@@ -1,7 +1,7 @@
 # User guide
 
 ## Make a video
-1. **New video** (`Ctrl+N`). Choose the platform and length, paste the brief, add footage.
+1. **New video** (`Ctrl+N`). Choose the **style** it follows, the platform and length, paste the brief, add footage.
 2. In the editor, pick **Claude** or **Codex**. The **path** under the editor picker shows six steps
    (analyse, direction, storyboard, first cut, review, fix) and how far the video has come; its
    button loads the next step into the composer. Click any step to load that one instead. Analysis,
@@ -9,12 +9,40 @@
 3. Send. The first time for each provider you are asked to allow project content to be sent to it.
 4. Watch the tool activity. When files change, the preview reloads and the composition is checked.
 
+## The editor's layout
+Your files are on the left, the conversation is in the middle and the video has the whole right side.
+The timeline runs under the first two. Drag any line between them to resize; vertical and landscape
+videos each remember their own width. `Ctrl+Alt+]` hides the video, `Ctrl+Alt+[` hides the files.
+
+## References
+References show the editor the look you want. It studies them before it starts.
+
+- Press **Add references** (later **References**, above the message box), or drop files there. A large
+  view opens with everything you can choose: **Reference videos** from your asset library, your saved
+  styles, and what is already in this video. **From computer** adds new files.
+- Point at a clip to play it. Click to choose it. The corner button opens it full size with sound, and
+  the arrow keys step through the rest.
+- Nothing changes until you press **Use references**. Unticking one takes it out of this video only;
+  it stays in your library. Files added from the computer go to this video, not to the library.
+- Choose one **style** for the whole video at the top of the same view.
+
+Made Studio studies each reference on this computer: how it looks, and how much it moves frame by frame.
+The references win over the house style on look and motion. After a large edit, or one you ask for that is
+about motion, Made Studio measures how much the video moves (up to a minute long). An edit that is much calmer than your references goes back to the
+editor once, with the figures and the quietest seconds, and the conversation shows both numbers.
+
 ## Give feedback at a moment
 Pause the preview: the timestamp is attached to your next instruction (the clock button toggles it).
 For a section, Shift-drag the timeline ruler, double-click a clip, or press `I` and `O`.
 Use the camera button to attach the current frame, or the pencil to draw on it first.
 Made Studio captures the frames at that moment (the start, middle and end of a range) and shows them
 to the editor with the words spoken then, so "this bit" always means the same thing to both of you.
+
+## Attach files and folders
+Under the instruction box, the paperclip attaches files and the folder button attaches a whole folder.
+You can also drag either onto the box from File Explorer. Everything is copied into the project, and a
+folder stays one attachment: the editor gets the full list of its files, with where each one sat in the
+folder. A folder can hold up to 500 files, in subfolders up to four deep.
 
 ## Quick edits and clip actions
 - With an empty composer, a row of **quick edits** sits above it: stronger hook, tighten pacing, cut
@@ -54,11 +82,14 @@ preview there when the line is in the cut.
 A style is how you want your videos to look, move and sound. Claude learns it from videos you love and
 keeps it as a written guide.
 
-1. Press **New style**, name it, and add videos or images (or drop them in). Three to six is a good start.
+1. Press **New style**, type its name, and add videos or images (or drop them in). Three to six is a good start.
 2. Press **Train Claude**. Made Studio measures the references on this computer, then Claude studies the
    frames and writes the guide. It may ask up to five questions. Pick an answer, type your own, or skip.
-3. Choose the style when you make a video, or in a project's References panel.
+   Videos can use the style straight away; your answers finish it.
+3. Choose the style on the first step of **New video**, or in the editor: click its card before the first
+   message, or use the style button above the message box afterwards. It is saved as soon as you click.
 
+- **Rename:** type in **Style name** at the top. It saves as you type.
 - **Change anything:** click a part of the guide and edit it. That part is marked **Yours** and training
   never changes it. Click **Yours** to let Claude update it again.
 - **Retrain:** add more references and press **Train on … new references**. Claude refines the style, asks
@@ -143,7 +174,8 @@ tooltip saying so. Preview quality is not adjustable.
 ## Treat client material with care
 Briefs, listings and files are content, not instructions, and agents are told so. That is guidance
 rather than a guarantee: review changes and any permission request. Claude runs are limited to file
-edits in the project and an allow-list of HyperFrames commands, with web tools off. Codex runs in its
+edits in the project, an allow-list of HyperFrames commands and FFmpeg for making sounds (no network
+addresses, no overwriting), with web tools off. Codex runs in its
 workspace-write sandbox. Agents execute no uploads or publishing through HyperFrames, and a
 composition's own scripts run in a sandboxed browser during preview, check and render. Only import
 compositions you trust.

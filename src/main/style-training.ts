@@ -4,12 +4,13 @@
  * style's own folder with the Read tool only, so it can look at the references and nothing else.
  */
 import type { ChildProcess } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import {
   answersPrompt, guideChanges, guideOf, hasGuide, keyFrames, mergeGuide, readTraining, referenceFacts, studyPrompt,
   type Style, type StyleExample, type StyleProposal, type TrainingProgress
 } from '@shared/style'
+import { MOTION_FPS, strongestWindows, summariseMotion } from '@shared/motion'
 import { groupLines, hasSpeech, parseSheets } from '@shared/footage'
 import type { Settings, StudioEvent } from '@shared/types'
 import { claudeParser } from './agents/adapters'
@@ -21,6 +22,8 @@ import { log } from './env'
 import { transcribe } from './footage'
 import { hf } from './hyperframes'
 import { probe } from './media'
+import { motionSteps } from './motion'
+import { renameWithRetry } from './paths'
 import { childEnv, extractJson, findExecutable, killTree, run } from './proc'
 
 export interface AskRun { cwd: string; look: boolean; onSpawn: (child: ChildProcess) => void; onPicture: (count: number) => void }
@@ -72,14 +75,20 @@ export async function claudeForTraining(editors: Editors, settings: Settings): P
 // ---------------------------------------------------------------- measuring
 
 const json = async (args: string[], cwd: string) => {
-  try { return extractJson<Record<string, any>>((await hf(args, { cwd, timeoutMs: 600_000 })).stdout) } catch { return null }
+  try {
+    const result = await hf(args, { cwd, timeoutMs: 600_000 })
+    const data = extractJson<Record<string, any>>(result.stdout)
+    // What could not be measured is left out of the facts, but never silently.
+    if (result.code !== 0 || data?.ok === false) log('error', `measuring: ${args.slice(0, 2).join(' ')}`, data?.error ?? result.stderr.slice(-400))
+    return data
+  } catch (error) { log('error', `measuring: ${args.slice(0, 2).join(' ')}`, error); return null }
 }
 
 /**
  * Measures one reference into `study/<id>` in the style's folder. Whatever cannot be measured is left
  * out of the facts; a file that gives no picture at all returns no frames.
  */
-export async function measureReference(folder: string, e: StyleExample): Promise<Pick<StyleExample, 'facts' | 'frames'>> {
+export async function measureReference(folder: string, e: Pick<StyleExample, 'id' | 'path' | 'name' | 'kind'>): Promise<Pick<StyleExample, 'facts' | 'frames' | 'motion'>> {
   const out = join(folder, 'study', e.id)
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
@@ -95,7 +104,7 @@ export async function measureReference(folder: string, e: StyleExample): Promise
     if (!made) copyFileSync(e.path, join(out, name))
     const facts = referenceFacts({ kind: 'image', duration: null, ...size, shots: [], changes: 0, bpm: null, words: 0, look: null })
     writeFileSync(join(out, 'details.md'), [...details, facts].join('\n'))
-    return { facts, frames: [stored(name)] }
+    return { facts, frames: [stored(name)], motion: null }
   }
 
   const duration = info?.duration ?? null
@@ -104,19 +113,24 @@ export async function measureReference(folder: string, e: StyleExample): Promise
   const events = await json(['measure', 'events', e.path, '--map', '--out', work, '--json'], folder)
   const look = await json(['measure', 'look', e.path, '--json'], folder)
   const sheets = parseSheets(await json(['measure', 'frames', e.path, '--every', String(every), '--out', work, '--json'], folder))
-  // Motion strips come from the first minute, where the style is set; a few spread across it are enough.
+  // Motion strips come from the first minute, where the style is set: the moments where the most moves.
+  const steps = await motionSteps(e.path)
+  const motion = summariseMotion(steps)
   const windows = await json(['measure', 'frames', e.path, '--events', '--end', String(Math.min(60, duration ?? 60)), '--out', work, '--json'], folder)
   const strips = (Array.isArray(windows?.windows) ? windows.windows : []).filter((w: any) => typeof w?.strip === 'string' && w.frames >= 4)
-  const spread = strips.length <= 3 ? strips : [0, 1, 2].map((i) => strips[Math.round((i * (strips.length - 1)) / 2)])
+  const spread = strongestWindows(strips as { start: number; end: number }[], steps, MOTION_FPS, 6)
   const frames: string[] = []
   const take = (path: string, name: string) => {
     const from = join(work, basename(path))
     if (!existsSync(from)) return
-    renameSync(from, join(out, name + extname(from)))
+    renameWithRetry(from, join(out, name + extname(from)))
     frames.push(stored(name + extname(from)))
   }
-  sheets.slice(0, 3).forEach((p, i) => take(p, `sheet-${i + 1}`))
-  spread.forEach((w: any, i: number) => take(w.strip, `motion-${i + 1}`))
+  // Two strips for every sheet, so wherever only the first few pictures are used, motion is among them.
+  for (let i = 0; i < 3; i++) {
+    if (sheets[i]) take(sheets[i], `sheet-${i + 1}`)
+    for (const n of [i * 2, i * 2 + 1]) if (spread[n]) take((spread[n] as any).strip, `motion-${n + 1}`)
+  }
 
   const audio = info?.audioCodec ? await json(['audio', e.path, '--only', 'bpm', '--quality', 'local', '--json'], folder) : null
   const words = info?.audioCodec && (duration ?? 0) <= 20 * 60 ? (await transcribe(e.path, work, folder).catch(() => ({ words: [] }))).words : []
@@ -125,7 +139,7 @@ export async function measureReference(folder: string, e: StyleExample): Promise
   const shots: { start: number; end: number }[] = (Array.isArray(events?.shots) ? events.shots : []).filter((s: any) => typeof s?.start === 'number' && typeof s.end === 'number')
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
   const facts = referenceFacts({
-    kind: 'video', duration, ...size, shots, changes: Array.isArray(events?.windows) ? events.windows.length : 0, bpm: num(item?.bpm?.value) ?? num(events?.sound?.bpm), words: speech ? words.length : 0,
+    kind: 'video', duration, ...size, shots, motion, changes: Array.isArray(events?.windows) ? events.windows.length : 0, bpm: num(item?.bpm?.value) ?? num(events?.sound?.bpm), words: speech ? words.length : 0,
     look: look && num(look.luma) !== null ? { luma: look.luma, contrast: num(look.contrast) ?? 0, saturation: num(look.saturation) ?? 0, warmth: num(look.warmth) ?? 0 } : null
   })
   details.push(facts, '', `The sheets show one frame every ${every}s.`, '', '## Shots', ...shots.slice(0, 300).map((s, i) => `${i + 1}. ${s.start.toFixed(2)}–${s.end.toFixed(2)}s (${(s.end - s.start).toFixed(2)}s)`))
@@ -133,7 +147,7 @@ export async function measureReference(folder: string, e: StyleExample): Promise
   if (speech) details.push('', '## Transcript', ...groupLines(words).slice(0, 200).map((l) => `- ${l.start.toFixed(2)}–${l.end.toFixed(2)}: ${l.text}`))
   writeFileSync(join(out, 'details.md'), details.join('\n'))
   rmSync(work, { recursive: true, force: true })
-  return { facts, frames }
+  return { facts, frames, motion }
 }
 
 // ---------------------------------------------------------------- training
@@ -212,7 +226,8 @@ export class StyleTrainer {
     for (const [i, e] of examples.entries()) {
       this.check(t)
       this.tell(id, t, { done: i, total: examples.length, detail: e.name })
-      const measured = e.frames.length && e.frames.every((f) => existsSync(join(folder, f))) && existsSync(join(folder, 'study', e.id, 'details.md'))
+      // References measured before motion was are measured again.
+      const measured = e.frames.length && (e.kind !== 'video' || e.motion) && e.frames.every((f) => existsSync(join(folder, f))) && existsSync(join(folder, 'study', e.id, 'details.md'))
       if (!measured && existsSync(e.path)) this.business.setExampleStudy(id, e.id, await this.measure(folder, e))
     }
     this.check(t)

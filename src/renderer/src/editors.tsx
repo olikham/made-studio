@@ -3,8 +3,8 @@ import { preferredEditorId } from '@shared/routing'
 import { useEffect, useState } from 'react'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { toast } from 'sonner'
-import { Check, ChevronDown, Copy, ExternalLink, Gauge, LogIn, LogOut, Plus, Settings2, Trash2, UserRound, type LucideIcon } from 'lucide-react'
-import { PROVIDER_LABEL, ROLES, type Editor, type Provider, type RoleId, type SignInState } from '@shared/types'
+import { Check, ChevronDown, ExternalLink, Gauge, LogIn, LogOut, Plus, Settings2, Trash2, UserRound, type LucideIcon } from 'lucide-react'
+import { PROVIDER_LABEL, ROLES, type Editor, type BrowserChoice, type Provider, type RoleId, type SignInState } from '@shared/types'
 import { NEAR_LIMIT, peakUse, usageSummary } from '@shared/limits'
 import { api, attempt, cx, useApp } from './lib'
 import { Button, Dialog, Field, IconButton, Input, Segmented, Select, Spinner } from './ui'
@@ -109,14 +109,29 @@ export function EditorPicker({ value, onChange, disabled, compact }: { value: st
 }
 
 const STAGE_TEXT: Record<SignInState['stage'], string> = {
-  starting: 'Starting the official sign-in', window: '', code: '', done: 'Signed in', failed: 'Sign-in did not finish', cancelled: 'Sign-in cancelled'
+  starting: 'Starting the official sign-in', window: '', browser: '', done: 'Signed in', failed: 'Sign-in did not finish', cancelled: 'Sign-in cancelled'
 }
 
-/** Follows one editor's sign-in. The sign-in itself happens in a private window. */
+/** The choice that keeps a ChatGPT sign-in inside Made Studio instead of a browser. */
+const PRIVATE = 'private-window'
+const LAST_BROWSER = 'sign-in-browser'
+
+/** Follows one editor's sign-in: Claude in a private window, ChatGPT in the browser you choose. */
 export function SignInDialog({ editor, onClose }: { editor: Editor | null; onClose: () => void }) {
   const [state, setState] = useState<SignInState>({ stage: 'starting' })
+  const [choosing, setChoosing] = useState(false)
+  const [browsers, setBrowsers] = useState<BrowserChoice[] | null>(null)
+  const [browser, setBrowser] = useState('')
+  const start = (id: string, chosen?: string) => {
+    setState({ stage: 'starting' })
+    void attempt(() => api('editors.signIn', { id, browser: chosen }), 'Sign-in could not start')
+      .then((r) => { if (r === undefined) setState({ stage: 'failed', error: 'Sign-in could not start.' }) })
+  }
   useEffect(() => {
     if (!editor) return
+    let current = true
+    const choose = editor.provider === 'codex'
+    setChoosing(choose)
     setState({ stage: 'starting' })
     const off = window.studio.onEvent((e) => {
       if (e.type !== 'signin' || e.editorId !== editor.id) return
@@ -127,21 +142,53 @@ export function SignInDialog({ editor, onClose }: { editor: Editor | null; onClo
         onClose()
       }
     })
-    void attempt(() => api('editors.signIn', { id: editor.id }), 'Sign-in could not start').then((r) => { if (r === undefined) setState({ stage: 'failed', error: 'Sign-in could not start.' }) })
-    return off
+    if (choose) {
+      void attempt(() => api('editors.browsers'), 'Browsers could not be listed').then((found = []) => {
+        if (!current) return
+        const last = localStorage.getItem(LAST_BROWSER)
+        setBrowsers(found)
+        setBrowser(last && (last === PRIVATE || found.some((b) => b.id === last)) ? last : found[0]?.id ?? PRIVATE)
+      })
+    } else start(editor.id)
+    return () => { current = false; off() }
   }, [editor?.id])
   if (!editor) return null
   const cancel = () => { void api('editors.signInCancel', { id: editor.id }); onClose() }
   const provider = editor.provider === 'claude' ? 'Claude' : 'ChatGPT'
+  const openChosen = () => {
+    localStorage.setItem(LAST_BROWSER, browser)
+    setChoosing(false)
+    start(editor.id, browser === PRIVATE ? undefined : browser)
+  }
+  const chooseAgain = () => { void api('editors.signInCancel', { id: editor.id }); setChoosing(true) }
+  if (choosing) return (
+    <Dialog open onClose={onClose} title={`Sign in ${editor.name}`} description={`${PROVIDER_LABEL[editor.provider]} · a separate account, kept in its own sign-in folder`}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" icon={ExternalLink} disabled={!browser} onClick={openChosen}>Open sign-in page</Button></>}>
+      <form className="min-h-36" onSubmit={(e) => { e.preventDefault(); if (browser) openChosen() }}>
+        {!browsers ? <div className="h-36"><Spinner label="Finding your browsers" /></div> : (
+          <fieldset className="flex flex-col gap-1.5" data-testid="browser-choice">
+            <legend className="mb-1 text-xs font-medium text-fg-2">Sign in with</legend>
+            {[...browsers.map((b) => ({ id: b.id, label: b.name, hint: b.isDefault ? 'Your default browser' : '' })),
+              { id: PRIVATE, label: 'Private window', hint: 'Opens in Made Studio and shares no cookies with your browsers. Google sign-in may refuse it.' }].map((b) => (
+              <label key={b.id} className={cx('flex gap-2 rounded-sm border px-2.5 py-2', browser === b.id ? 'border-accent' : 'border-line-strong')}>
+                <input type="radio" name="browser" className="mt-0.5 accent-(--accent)" checked={browser === b.id} onChange={() => setBrowser(b.id)} />
+                <span><span className="block">{b.label}</span>{b.hint && <span className="block text-2xs text-fg-3">{b.hint}</span>}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <button type="submit" hidden />
+      </form>
+    </Dialog>
+  )
   return (
     <Dialog open onClose={cancel} title={`Sign in ${editor.name}`} description={`${PROVIDER_LABEL[editor.provider]} · a separate account, kept in its own sign-in folder`}
       footer={<>
-        {(state.stage === 'window' || state.stage === 'code') && <Button variant="ghost" icon={ExternalLink} onClick={() => void attempt(() => api('editors.signInExternal', { id: editor.id }))}>Use my browser instead</Button>}
+        {editor.provider === 'codex' && state.stage !== 'done' && <Button variant="ghost" onClick={chooseAgain}>Choose another browser</Button>}
+        {editor.provider === 'claude' && state.stage === 'window' && <Button variant="ghost" icon={ExternalLink} onClick={() => void attempt(() => api('editors.signInExternal', { id: editor.id }))}>Use my browser instead</Button>}
         <span className="flex-1" />
         {state.stage === 'failed' || state.stage === 'cancelled'
-          ? <><Button variant="ghost" onClick={onClose}>Close</Button><Button variant="primary" icon={LogIn} onClick={() => {
-              setState({ stage: 'starting' }); void attempt(() => api('editors.signIn', { id: editor.id }), 'Sign-in could not start')
-            }}>Try again</Button></>
+          ? <><Button variant="ghost" onClick={onClose}>Close</Button><Button variant="primary" icon={LogIn} onClick={() => (editor.provider === 'codex' ? openChosen() : start(editor.id))}>Try again</Button></>
           : <Button onClick={cancel}>Cancel</Button>}
       </>}>
       <div className="min-h-36" role="status" aria-live="polite" data-stage={state.stage}>
@@ -150,17 +197,14 @@ export function SignInDialog({ editor, onClose }: { editor: Editor | null; onClo
           <div className="space-y-2 text-fg-2">
             <p className="text-fg">A private sign-in window has opened.</p>
             <p>Sign in with the {provider} account this editor should use. The window shares no cookies with your browser or other editors, so you can use a different account in each.</p>
-            <p className="text-xs text-fg-3">If Google sign-in refuses the window, choose “Use my browser instead” and make sure your browser is on the right account.</p>
+            <p className="text-xs text-fg-3">If Google sign-in refuses the window, choose {editor.provider === 'claude' ? '“Use my browser instead” and make sure your browser is on the right account' : '“Choose another browser”'}.</p>
           </div>
         )}
-        {state.stage === 'code' && (
-          <div className="space-y-3">
-            <p className="text-fg-2">In the private window, sign in with the ChatGPT account this editor should use, then enter this one-time code:</p>
-            <div className="flex items-center gap-2">
-              <code className="selectable tnum rounded-sm bg-chrome px-3 py-1.5 font-mono text-lg tracking-[0.12em]" data-testid="device-code">{state.code}</code>
-              <IconButton label="Copy code" icon={Copy} onClick={() => void navigator.clipboard.writeText(state.code).then(() => toast.success('Code copied'))} />
-            </div>
-            <p className="text-xs text-fg-3">The code expires in 15 minutes. If ChatGPT says device codes are turned off, enable “device code authorisation for Codex” in ChatGPT’s security settings.</p>
+        {state.stage === 'browser' && (
+          <div className="space-y-2 text-fg-2">
+            <p className="text-fg">The sign-in page is open in {state.name}.</p>
+            <p>Sign in with the ChatGPT account this editor should use and pick its workspace. This closes by itself when you’re done.</p>
+            <p className="text-xs text-fg-3">Wrong account showing? Sign out of ChatGPT in that browser, or choose another one here.</p>
           </div>
         )}
         {state.stage === 'failed' && <p role="alert" className="selectable text-bad">{state.error}</p>}
@@ -199,7 +243,7 @@ export function AddEditor({ open, onClose, onCreated }: { open: boolean; onClose
         </Field>
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1 text-xs font-medium text-fg-2">Sign-in</legend>
-          {([['new', 'A separate account', 'Signs in through a private window. Its sign-in is stored only for this editor.'],
+          {([['new', 'A separate account', `Signs in through ${provider === 'claude' ? 'a private window' : 'the browser you choose'}. Its sign-in is stored only for this editor.`],
             ['computer', 'This computer’s existing sign-in', computerTaken ? 'Already used by another editor.' : `Uses the account ${provider === 'claude' ? 'claude auth login' : 'codex login'} signed in with.`]] as const).map(([value, label, hint]) => (
             <label key={value} className={cx('flex gap-2 rounded-sm border px-2.5 py-2', mode === value ? 'border-accent' : 'border-line-strong', value === 'computer' && computerTaken && 'opacity-45')}>
               <input type="radio" name="signin" className="mt-0.5 accent-(--accent)" checked={mode === value} disabled={value === 'computer' && computerTaken} onChange={() => setMode(value)} />

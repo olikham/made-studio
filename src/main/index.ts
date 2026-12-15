@@ -97,7 +97,7 @@ let window: BrowserWindow | null = null
  * A sign-in page in its own in-memory browser session: no cookies are shared with the app, other
  * editors or the default browser, so each editor can sign in to a different account. It has no
  * preload and no access to Made Studio. Made Studio never sees the password or tokens: the page
- * hands them straight to the official CLI's own local callback or device sign-in.
+ * hands them straight to the official CLI's own local callback.
  */
 function signInWindow(url: string, title: string, onClosed: () => void): BrowserWindow {
   const partition = `signin-${randomUUID()}`

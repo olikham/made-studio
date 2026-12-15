@@ -9,6 +9,7 @@ import {
 import { keyLabel } from '@shared/shortcuts'
 import { api, attempt, cx, restart, roughAssembly, useApp, useShortcuts, type Page } from './lib'
 import { Button, IconButton, Kbd, Tip } from './ui'
+import { startNewStyle } from './style-choice'
 import { importFootage } from './pages/actions'
 import { zoomToSelection } from './workspace/timeline'
 import { FOOTAGE_FOCUS, footageFocus } from './workspace/footage'
@@ -201,6 +202,7 @@ export function CommandMenu() {
               <Command.Group heading="Actions">
                 {entry('Create a video', Plus, () => useApp.setState({ newProject: true }), 'Ctrl N')}
                 {current && entry(`Continue ${current.name}`, Clapperboard, () => app().go('workspace', current.id), 'Ctrl 3')}
+                {current && entry('References and style', Images, () => { sessionStorage.setItem('open-references', current.id); app().go('workspace', current.id); window.dispatchEvent(new Event('studio:references')) }, undefined, 'look inspiration')}
                 {current && entry(`Render ${current.name}`, Film, () => { app().go('workspace', current.id); setTimeout(() => window.dispatchEvent(new Event('studio:render')), 50) }, undefined, 'render start export')}
                 {current && entry(`Import footage into ${current.name}`, Upload, () => importFootage(current.id))}
                 {current && entry('Zoom the timeline to the selection', Scan, () => { app().go('workspace', current.id); setTimeout(zoomToSelection, 50) }, keyLabel(sc.zoomSelection), 'zoom timeline fit selection range clip')}
@@ -211,7 +213,7 @@ export function CommandMenu() {
                   const project = await attempt(() => api('projects.import', { dir }), 'Import failed')
                   if (project) { await app().loadProjects(); app().go('workspace', project.id) }
                 })}
-                {entry('Make a new style', Palette, () => { sessionStorage.setItem('new-style', '1'); app().go('styles') }, undefined, 'style new create editing look examples training')}
+                {entry('Make a new style', Palette, startNewStyle, undefined, 'style new create editing look examples training')}
                 {entry('Add or manage editors', Users, () => app().go('editors'), undefined, 'editors accounts sign in claude chatgpt codex usage limits')}
                 {entry('Create a client', UserPlus, () => openDialog('client'), undefined, 'new client customer')}
                 {entry('Add a job listing', Radar, () => openDialog('opportunity'), undefined, 'add opportunity discord job listing')}

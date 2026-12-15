@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, parse } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 /**
  * Where Made Studio keeps its own files. Kept on the drive the app is installed on (not C: by default),
@@ -36,6 +37,8 @@ app.setPath('userData', dirs.chromium)
 export const defaultRoot = process.env.MADE_STUDIO_PROJECTS_ROOT || join(parse(appRoot).root, 'Made Studio Projects')
 
 export const hyperframesCli = join(appRoot, 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs')
+/** Node options for every HyperFrames run: wait for files a virus scanner holds for a moment. */
+export const hyperframesNodeArgs = ['--import', pathToFileURL(join(appRoot, 'resources', 'retry-locks.mjs')).href]
 export const gsapFile = join(appRoot, 'node_modules', 'gsap', 'dist', 'gsap.min.js')
 export const hyperframesSkills = join(appRoot, 'node_modules', 'hyperframes', 'dist', 'skills')
 
@@ -52,9 +55,9 @@ export function log(level: 'info' | 'error', message: string, detail?: unknown):
 
 /** `hyperframes` on PATH for agent processes, pointing at the pinned local CLI. */
 export function writeShims(node: string): void {
-  writeFileSync(join(dirs.bin, 'hyperframes.cmd'), `@echo off\r\n"${node}" "${hyperframesCli}" %*\r\n`)
+  writeFileSync(join(dirs.bin, 'hyperframes.cmd'), `@echo off\r\n"${node}" ${hyperframesNodeArgs.join(' ').replaceAll('%', '%%')} "${hyperframesCli}" %*\r\n`)
   const posix = (p: string) => p.replaceAll('\\', '/')
-  writeFileSync(join(dirs.bin, 'hyperframes'), `#!/bin/sh\nexec "${posix(node)}" "${posix(hyperframesCli)}" "$@"\n`, { mode: 0o755 })
+  writeFileSync(join(dirs.bin, 'hyperframes'), `#!/bin/sh\nexec "${posix(node)}" ${hyperframesNodeArgs.join(' ')} "${posix(hyperframesCli)}" "$@"\n`, { mode: 0o755 })
   // Claude Code hands its sign-in link to $BROWSER. This writes the link to a file so Made Studio can
   // open it in a private window rather than the default browser: each editor can be a different account.
   writeFileSync(signInOpener, '@echo off\r\n>"%MS_SIGNIN_URL_FILE%" echo %*\r\n')

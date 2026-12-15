@@ -3,7 +3,8 @@ import { constants, existsSync, mkdirSync, readdirSync, readFileSync, type Diren
 import { copyFile, link, open, readdir, stat } from 'node:fs/promises'
 import { basename, extname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
-import type { Asset, Collection } from '@shared/types'
+import { MAX_FOLDER_FILES } from '@shared/attachments'
+import type { Asset, Collection, ImportResult } from '@shared/types'
 import type { Database } from './db'
 import { dirs } from './env'
 import { kindOf, probe, thumbnail } from './media'
@@ -32,6 +33,8 @@ export async function fingerprint(path: string, size: number): Promise<string> {
   return hash.digest('hex')
 }
 
+const TOO_MANY = `That folder holds more than ${MAX_FOLDER_FILES} files. Import a smaller selection.`
+
 export async function expand(paths: string[], depth = 0): Promise<string[]> {
   const files: string[] = []
   for (const path of paths) {
@@ -42,7 +45,7 @@ export async function expand(paths: string[], depth = 0): Promise<string[]> {
       const entries = await readdir(path)
       files.push(...(await expand(entries.filter((e) => !e.startsWith('.')).map((e) => join(path, e)), depth + 1)))
     }
-    if (files.length > 500) throw new Error('That folder holds more than 500 files. Import a smaller selection.')
+    if (files.length > MAX_FOLDER_FILES) throw new Error(TOO_MANY)
   }
   return files
 }
@@ -166,17 +169,35 @@ export class Assets {
   }
   removeCollection(id: string): void { this.db.run('DELETE FROM collections WHERE id = ?', id) }
 
-  async import(projectId: string, paths: string[]): Promise<{ added: number; skipped: string[] }> {
+  async import(projectId: string, paths: string[]): Promise<ImportResult> {
     const project = this.projects.require(projectId)
     const skipped: string[] = []
     let added = 0
-    for (const source of await expand(paths)) {
+    // Which chosen path each file came from, so a folder can be attached to an instruction as one thing.
+    const sources: ImportResult['sources'] = []
+    const queue: { source: string; into: ImportResult['sources'][number]; from: string }[] = []
+    for (const path of paths) {
+      const folder = (await stat(path).catch(() => null))?.isDirectory() ? basename(path) || path : null
+      const into: ImportResult['sources'][number] = { folder, files: [] }
+      sources.push(into)
+      for (const source of await expand([path])) {
+        queue.push({ source, into, from: folder === null ? basename(source) : relative(path, source).split(sep).join('/') })
+      }
+      if (queue.length > MAX_FOLDER_FILES) throw new Error(TOO_MANY)
+    }
+    // Identical files share one copy, but each is still named, or the editor would think one was missing.
+    const note = (item: (typeof queue)[number], relPath: string) => { item.into.files.push({ relPath, from: item.from }) }
+    for (const item of queue) {
+      const { source } = item
       const name = basename(source)
       const kind = kindOf(source)
       if (kind === 'other') { skipped.push(`${name}: unsupported file type`); continue }
       const info = await stat(source)
       const print = await fingerprint(source, info.size)
-      if (this.db.get('SELECT 1 FROM assets WHERE projectId = ? AND fingerprint = ?', projectId, print)) {
+      const known = this.db.all<{ relPath: string }>('SELECT relPath FROM assets WHERE projectId = ? AND fingerprint = ?', projectId, print)
+      if (known.length) {
+        const here = known.find((k) => existsSync(join(project.dir, k.relPath)))
+        if (here) note(item, here.relPath)
         skipped.push(`${name}: already in this project`)
         continue
       }
@@ -199,11 +220,12 @@ export class Assets {
         'INSERT INTO assets(id,projectId,name,kind,relPath,sourcePath,size,width,height,duration,fingerprint,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
         randomUUID(), projectId, name, kind, relPath, source, info.size, meta?.width ?? null, meta?.height ?? null,
         kind === 'image' ? null : meta?.duration ?? null, print, new Date().toISOString())
+      note(item, relPath)
       added++
     }
     this.projects.touch(projectId)
     this.projects.writeManifest(this.projects.get(projectId))
-    return { added, skipped }
+    return { added, skipped, sources }
   }
 
   update(id: string, patch: { favourite?: boolean; licence?: string }): void {

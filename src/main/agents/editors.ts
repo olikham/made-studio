@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { ROLES, type Editor, type EditorInput, type EditorUsage, type Provider, type RoleId, type SignInState, type StudioEvent, type UsageSource } from '@shared/types'
 import type { Database } from '../db'
+import { openInBrowser, type InstalledBrowser } from '../browsers'
 import { dirs, log, signInOpener } from '../env'
 import { isInside } from '../paths'
 import { childEnv, killTree, run } from '../proc'
 import type { SettingsStore } from '../settings'
+import { codexSignIn } from './codex-signin'
 import { claudeCommand, claudeStatus, codexCommand, codexStatus, type Home, type SignIn } from './detect'
 import { claudeUsage, codexUsage, NO_USAGE, planLabel, readLimitsEvent } from './usage'
 
@@ -44,13 +47,6 @@ export function readSignInUrl(raw: string): string | null {
 }
 
 const ANSI = new RegExp(String.raw`\u001b\[[0-9;]*m`, 'g')
-/** Pure: pull the link and one-time code out of `codex login --device-auth` output. */
-export function readDeviceCode(output: string): { url: string; code: string } | null {
-  const text = output.replace(ANSI, '')
-  const url = /https:\/\/auth\.openai\.com\/\S+/.exec(text)?.[0]
-  const code = /^\s*([A-Z0-9]{4}-[A-Z0-9]{4,8})\s*$/m.exec(text)?.[1]
-  return url && code ? { url, code } : null
-}
 
 interface Attempt { child: ChildProcess | null; window: Electron.BrowserWindow | null; url: string | null; external: boolean; done: boolean; urlFile: string | null }
 
@@ -220,7 +216,10 @@ export class Editors {
     if (home) {
       await this.signOut(id).catch(() => {})
       // Only ever delete inside Made Studio's own editors folder.
-      if (isInside(dirs.editors, home) && home !== dirs.editors && existsSync(home)) rmSync(home, { recursive: true, force: true })
+      if (isInside(dirs.editors, home) && home !== dirs.editors && existsSync(home)) {
+        // A sign-in cancelled a moment ago may still be letting go of its files.
+        await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+      }
     }
     this.db.run('DELETE FROM editors WHERE id = ?', id)
     this.status.delete(id)
@@ -241,8 +240,11 @@ export class Editors {
 
   private emit(editorId: string, state: SignInState) { this.send({ type: 'signin', editorId, state }) }
 
-  /** Start the official CLI sign-in for one editor, shown in a private window with its own cookies. */
-  async startSignIn(id: string, openWindow: (url: string, title: string, onClosed: () => void) => Electron.BrowserWindow): Promise<void> {
+  /**
+   * Start the official CLI sign-in for one editor. Claude always opens in a private window with its own
+   * cookies; ChatGPT opens in `browser`, or in a private window when none is given.
+   */
+  async startSignIn(id: string, openWindow: (url: string, title: string, onClosed: () => void) => Electron.BrowserWindow, browser: InstalledBrowser | null = null): Promise<void> {
     const row = this.row(id)
     if (!row.managed) throw new Error('This editor uses this computer’s own sign-in. Run "claude auth login" or "codex login" in a terminal to change it.')
     if (this.attempts.has(id)) this.cancel(id)
@@ -264,37 +266,40 @@ export class Editors {
       })
     }
 
-    let args: string[]
-    let extra: Home = env
-    let output = ''
-    let poll: NodeJS.Timeout | null = null
-    if (row.provider === 'claude') {
-      attempt.urlFile = join(dirs.temp, `signin-${id}.txt`)
-      rmSync(attempt.urlFile, { force: true })
-      extra = { ...env, BROWSER: signInOpener, MS_SIGNIN_URL_FILE: attempt.urlFile }
-      args = [...command.prefix, 'auth', 'login', '--claudeai']
-      poll = setInterval(() => {
-        if (!attempt.urlFile || !existsSync(attempt.urlFile)) return
-        const url = readSignInUrl(readFileSync(attempt.urlFile, 'utf8'))
-        rmSync(attempt.urlFile, { force: true })
-        if (!url) return
-        if (poll) clearInterval(poll)
-        this.emit(id, { stage: 'window', url })
+    if (row.provider === 'codex') {
+      codexSignIn(command, env, (child) => { attempt.child = child }, async (url) => {
+        if (attempt.done) return
+        attempt.external = !!browser
+        if (browser) await openInBrowser(browser, url)
+        if (attempt.done) return
+        this.emit(id, browser ? { stage: 'browser', name: browser.name } : { stage: 'window', url })
         show(url)
-      }, 250)
-    } else {
-      args = [...command.prefix, 'login', '--device-auth']
+      }).then(async () => {
+        const status = await this.signIn(row, true)
+        if (!status.ok) throw new Error(status.detail)
+        return status
+      }).then((status) => this.settle(id, attempt, { stage: 'done', account: status.account }),
+        (error: Error) => this.settle(id, attempt, { stage: 'failed', error: error.message.slice(0, 400) }))
+      return
     }
 
-    run(command.file, args, {
+    let poll: NodeJS.Timeout | null = null
+    attempt.urlFile = join(dirs.temp, `signin-${id}.txt`)
+    rmSync(attempt.urlFile, { force: true })
+    const extra: Home = { ...env, BROWSER: signInOpener, MS_SIGNIN_URL_FILE: attempt.urlFile }
+    poll = setInterval(() => {
+      if (!attempt.urlFile || !existsSync(attempt.urlFile)) return
+      const url = readSignInUrl(readFileSync(attempt.urlFile, 'utf8'))
+      rmSync(attempt.urlFile, { force: true })
+      if (!url) return
+      if (poll) clearInterval(poll)
+      this.emit(id, { stage: 'window', url })
+      show(url)
+    }, 250)
+
+    run(command.file, [...command.prefix, 'auth', 'login', '--claudeai'], {
       env: childEnv(extra), timeoutMs: 15 * 60_000,
-      onSpawn: (child) => { attempt.child = child },
-      onLine: (line) => {
-        if (row.provider !== 'codex' || attempt.url) return
-        output += `${line}\n`
-        const device = readDeviceCode(output)
-        if (device) { this.emit(id, { stage: 'code', ...device }); show(device.url) }
-      }
+      onSpawn: (child) => { attempt.child = child }
     }).then(async (result) => {
       if (poll) clearInterval(poll)
       if (attempt.done) return
@@ -316,6 +321,16 @@ export class Editors {
       this.attempts.delete(id)
       this.emit(id, { stage: 'failed', error: error.message })
     })
+  }
+
+  /** Finish one ChatGPT sign-in, unless it was cancelled or replaced meanwhile. */
+  private settle(id: string, attempt: Attempt, state: SignInState): void {
+    if (attempt.done) return
+    attempt.done = true
+    if (this.attempts.get(id) === attempt) this.attempts.delete(id)
+    attempt.window?.close()
+    this.emit(id, state)
+    this.send({ type: 'editors-changed' })
   }
 
   /** Continue a sign-in in the default browser instead (for providers that block embedded windows). */

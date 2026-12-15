@@ -16,15 +16,22 @@ const SAFE_HF = ['lint', 'check', 'timeline', 'snapshot', 'compositions', 'info'
   'transcribe', 'measure', 'inspect', 'media-treatment', 'normalize-audio', 'grade-compare', 'compare']
 /** Options that would send footage or frames to a cloud service. Deny rules win over the allowed ones. */
 const CLOUD_OPTIONS = ['*--engine heygen*', '*--engine=heygen*', '*-e heygen*', '*--describe*']
+/**
+ * ffmpeg only to synthesise sound (lavfi sources), since no hyperframes command makes any. Never the network, and
+ * never -y: checkpoints do not cover audio, so an overwritten file could not be brought back.
+ */
+const FFMPEG_DENIED = ['*://*', '*http*', '*ftp:*', '*tcp:*', '*udp:*', '*tls:*', '*rtp:*', '*rtmp*', '*srt:*', '* -y *', '* -y']
 export const CLAUDE_ALLOWED = [
   ...SAFE_HF.flatMap((c) => [`Bash(hyperframes ${c} *)`, `PowerShell(hyperframes ${c} *)`]),
-  'Bash(ffprobe *)', 'PowerShell(ffprobe *)'
+  'Bash(ffprobe *)', 'PowerShell(ffprobe *)',
+  'Bash(ffmpeg -f lavfi *)', 'PowerShell(ffmpeg -f lavfi *)'
 ]
 export const CLAUDE_DENIED = [
   'WebFetch', 'WebSearch', 'Task', 'Agent',
   ...['publish', 'share', 'cloud', 'lambda', 'cloudrun', 'auth', 'upgrade', 'skills', 'render', 'preview', 'feedback']
     .flatMap((c) => [`Bash(hyperframes ${c} *)`, `PowerShell(hyperframes ${c} *)`]),
-  ...CLOUD_OPTIONS.flatMap((o) => [`Bash(hyperframes ${o})`, `PowerShell(hyperframes ${o})`])
+  ...CLOUD_OPTIONS.flatMap((o) => [`Bash(hyperframes ${o})`, `PowerShell(hyperframes ${o})`]),
+  ...FFMPEG_DENIED.flatMap((o) => [`Bash(ffmpeg ${o})`, `PowerShell(ffmpeg ${o})`])
 ]
 
 export function claudeArgs(o: { model: string; effort: string; resume: string | null; allowed: string[] }): string[] {
@@ -41,11 +48,17 @@ export function claudeArgs(o: { model: string; effort: string; resume: string | 
   ]
 }
 
+/**
+ * `codex exec` has nobody to ask, so it refuses every approval request and warns about it. Saying so up front
+ * stops Codex asking; the sandbox still decides what it may touch.
+ */
+export const CODEX_NO_APPROVALS = ['-c', 'approval_policy="never"']
+
 export function codexArgs(o: { model: string; effort: string; resume: string | null; dir: string; images: string[]; windows: boolean }): string[] {
   return [
     'exec', '--json', '--skip-git-repo-check',
     // The user's global config can pin models the CLI cannot run and loads unrelated MCP servers.
-    '--ignore-user-config', '--sandbox', 'workspace-write', '-C', o.dir,
+    '--ignore-user-config', '--sandbox', 'workspace-write', '-C', o.dir, ...CODEX_NO_APPROVALS,
     ...(o.windows ? ['-c', 'windows.sandbox="elevated"'] : []),
     ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []),
     ...(o.model ? ['-m', o.model] : []),

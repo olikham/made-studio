@@ -20,6 +20,7 @@ import { resultLine, type ResultInput } from '@shared/case-study'
 import type { Project } from '@shared/types'
 import { dirs } from '../env'
 import { childEnv, extractJson, run } from '../proc'
+import { CODEX_NO_APPROVALS } from './adapters'
 import { claudeCommand, codexCommand } from './detect'
 import type { Editors } from './editors'
 
@@ -39,7 +40,7 @@ export function askArgs(provider: 'claude' | 'codex', o: { model: string; effort
   return [
     // Live web search is a top-level flag; the sandbox still keeps it from touching files.
     ...(o.web ? ['--search'] : []),
-    'exec', '--skip-git-repo-check', '--ignore-user-config', '--ephemeral', '--sandbox', 'read-only', '-C', o.dir,
+    'exec', '--skip-git-repo-check', '--ignore-user-config', '--ephemeral', '--sandbox', 'read-only', '-C', o.dir, ...CODEX_NO_APPROVALS,
     ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []),
     ...(o.model ? ['-m', o.model] : []),
     '-o', o.out, '-'

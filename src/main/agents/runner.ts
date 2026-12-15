@@ -10,14 +10,17 @@ import { beatMap, cachedBeatMap } from '../beats'
 import { cachedFootage, logFootage, needsLogging } from '../footage'
 import { spokenDuring, type FilmLine } from '@shared/footage'
 import { syncHouseSkills } from '../skills'
-import { listReferences } from '../references'
+import { needsStudy, referenceNotes, studyReferences } from '../reference-study'
+import { editMotion } from '../motion'
+import { MOTION_FPS, quietSeconds, summariseMotion, type MotionTarget } from '@shared/motion'
 import { AGENT_INSTRUCTIONS, LEGACY_INSTRUCTIONS } from '../instructions'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Database } from '../db'
 import { log } from '../env'
 import { framesAt, reviewSnapshot, timeline, validate } from '../hyperframes'
-import { decideRound, finalStatus, isCompositionEdit, isImage, reviewedByEditor, reviewPrompt } from '@shared/review'
+import { MAX_ATTACHMENTS, MAX_FOLDER_FILES, MAX_FOLDERS } from '@shared/attachments'
+import { decideRound, finalStatus, isCompositionEdit, isImage, motionGap, motionMatters, reviewedByEditor, reviewPrompt } from '@shared/review'
 import type { Locks } from '../locks'
 import { insideOnly, within } from '../paths'
 import { childEnv, killTree, run } from '../proc'
@@ -27,6 +30,9 @@ import { authHint, claudeArgs, claudeParser, codexArgs, codexParser } from './ad
 import { claudeCommand, codexCommand } from './detect'
 import type { Editors } from './editors'
 import { readLimitsEvent } from './usage'
+
+/** Images handed to Codex directly. The prompt lists every attachment, so it opens the rest itself. */
+const MAX_SENT_IMAGES = 8
 
 export const agentRequest = z.object({
   projectId: z.string().uuid(),
@@ -38,7 +44,11 @@ export const agentRequest = z.object({
   text: z.string().trim().min(1, 'Write an instruction first').max(20_000),
   time: z.number().min(0).nullable(),
   range: z.tuple([z.number().min(0), z.number().min(0)]).nullable(),
-  attachments: z.array(z.string().max(400)).max(8),
+  attachments: z.array(z.string().max(400)).max(MAX_ATTACHMENTS),
+  folders: z.array(z.object({
+    name: z.string().min(1).max(260),
+    files: z.array(z.object({ relPath: z.string().max(400), from: z.string().max(1000) })).min(1).max(MAX_FOLDER_FILES)
+  })).max(MAX_FOLDERS).default([]),
   resume: z.boolean(),
   /** This request is itself a review round (Send back to fix): no automatic round follows it. */
   review: z.boolean().default(false)
@@ -96,6 +106,9 @@ export function composePrompt(req: AgentRequest, line: Timeline | null, extras: 
   }
   if (req.attachments.length) {
     parts.push(`Attached files (project-relative, open and look at them):\n${req.attachments.map((a) => `  - ${a}`).join('\n')}`)
+  }
+  for (const folder of req.folders ?? []) {
+    parts.push(`The user attached the whole folder “${folder.name}” (${folder.files.length} ${folder.files.length === 1 ? 'file' : 'files'}, copied into the project; the place in the original folder is in brackets). Go through all of it before you decide what to use:\n${folder.files.map((f) => `  - ${f.relPath} (${f.from})`).join('\n')}`)
   }
   if (req.role === 'storyboard' || (req.role !== 'qa' && req.text.includes('studio/STORYBOARD.md') && /\b(write|draft)\b/i.test(req.text))) parts.push(`Storyboard file format (studio/STORYBOARD.md). ${STORYBOARD_FORMAT}`)
   if (req.role === 'qa') parts.push(QA_FORMAT)
@@ -172,6 +185,20 @@ export class AgentRunner {
   /** Writes the project's saved style into its folder and returns the style's name. Set by the IPC layer. */
   prepareStyle: (project: Project) => string | null = () => null
 
+  /** How much the project's saved style moves. Set by the IPC layer. */
+  styleMotion: (project: Project) => MotionTarget | null = () => null
+
+  /** Studies the project's references in the background, so the next request does not wait for it. */
+  studyReferences(projectId: string): void {
+    const { dir } = this.projects.require(projectId)
+    void studyReferences(dir).catch((error) => log('error', 'study references', error))
+  }
+
+  /** What the edit should move like: its own references first, then its saved style. */
+  private motionWanted(project: Project): MotionTarget | null {
+    return referenceNotes(project.dir).motion ?? this.styleMotion(project)
+  }
+
   /** The latest finished edit's own report and the latest check, for the next editor to start from. */
   private lastOutcome(projectId: string): { lastReport: { editor: string; at: string; text: string } | null; lastCheck: { ok: boolean; errors: number; warnings: number } | null } {
     let lastReport = null, lastCheck = null
@@ -206,7 +233,7 @@ export class AgentRunner {
     const assets = this.assets.list(projectId)
     const footage = cachedFootage(project.dir, assets)
     writeContext({
-      project, timeline: line, assets, footage: footage.logs, speech: footage.film, style, skills, references: listReferences(project.dir).map((r) => r.name),
+      project, timeline: line, assets, footage: footage.logs, speech: footage.film, style, skills, references: referenceNotes(project.dir).notes, motion: this.motionWanted(project),
       // Never wait for a measurement here: an editor must start at once. Unmeasured beats arrive next time.
       beats: cachedBeatMap(project.dir, line),
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
@@ -234,7 +261,7 @@ export class AgentRunner {
     const project = this.projects.require(req.projectId)
     const settings = this.settings.get()
     if (!settings.consent[agent]) throw new Error(`Allow project content to be sent to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'} before using ${agent}.`)
-    for (const path of req.attachments) within(project.dir, path)
+    for (const path of [...req.attachments, ...req.folders.flatMap((f) => f.files.map((x) => x.relPath))]) within(project.dir, path)
 
     const release = this.locks.acquire(project.id, 'agent')
     const sessionId = randomUUID()
@@ -259,7 +286,7 @@ export class AgentRunner {
       }
       this.send({ type: 'agent', projectId: project.id, sessionId, event })
     }
-    emit({ t: 'user', text: req.text, time: req.time, range: req.range, attachments: req.attachments, role: req.role })
+    emit({ t: 'user', text: req.text, time: req.time, range: req.range, attachments: req.attachments, folders: req.folders, role: req.role })
     entry.done = this.execute({ ...req, agent }, agent, project.dir, entry, emit, started, release)
       .catch((error: Error) => {
         log('error', 'agent run', error)
@@ -310,6 +337,13 @@ export class AgentRunner {
     if (needsLogging(dir, this.assets.list(req.projectId))) {
       emit({ t: 'status', text: 'Logging the footage: transcripts, shots and overview sheets' })
       await Promise.race([this.logFootage(req.projectId).catch(() => null), new Promise((r) => setTimeout(r, 180_000))])
+      if (entry.cancelled) return this.finish(entry.sessionId, 'cancelled', started, emit)
+    }
+    // Without this an editor sees a few stills of a reference at best, and cannot copy how it moves.
+    if (needsStudy(dir)) {
+      emit({ t: 'status', text: 'Studying how your references look and move' })
+      const study = studyReferences(dir, (name, n, total) => emit({ t: 'status', text: `Studying reference ${n} of ${total}: ${name}` })).catch((error) => log('error', 'study references', error))
+      await Promise.race([study, new Promise((r) => setTimeout(r, 600_000))])
       if (entry.cancelled) return this.finish(entry.sessionId, 'cancelled', started, emit)
     }
     emit({ t: 'status', text: 'Saving a checkpoint and updating project context' })
@@ -368,7 +402,7 @@ export class AgentRunner {
     }
 
     const first = await invoke(composePrompt(req, line, extras), previous,
-      [...req.attachments.filter(isImage), ...frames].map((a) => within(dir, a)))
+      [...req.attachments.filter(isImage).slice(0, MAX_SENT_IMAGES), ...frames].map((a) => within(dir, a)))
     let status = first.outcome
     const { after, files } = await saveAfter(before, `${editor.name}${status === 'completed' ? '' : ` (${status})`}: ${req.text}`)
     const edited = status === 'completed' && files.some((f) => isCompositionEdit(f.path))
@@ -394,21 +428,23 @@ export class AgentRunner {
       emit({ t: 'status', text: 'Taking the review frames' })
       const shot = await reviewSnapshot(dir, entry.sessionId, 1).catch((error: Error) => ({ images: [] as string[], error: error.message }))
       const reviewed = agent === 'claude' && reviewedByEditor(seen)
-      const sent = decideRound({ agent, reviewed, enabled: settings.automation.reviewRound, images: shot.images, cancelled: entry.cancelled, requested: req.review, checkErrors })
+      const lines = (await this.checkpoints.changedLines(req.projectId, dir, before, after).catch(() => [])).filter((f) => isCompositionEdit(f.path)).reduce((n, f) => n + f.lines, 0)
+      const gap = motionMatters(req.text, lines) ? await this.measureEdit(req.projectId, entry, emit) : { gap: null, shown: {} }
+      const sent = decideRound({ agent, reviewed, enabled: settings.automation.reviewRound, images: shot.images, cancelled: entry.cancelled, requested: req.review, checkErrors, weakMotion: !!gap.gap })
       roundSent = sent
       if (!sent) unlock()
-      emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, sent, ...(checkErrors ? { checkErrors } : {}), ...(shot.error ? { error: shot.error } : {}) })
+      emit({ t: 'review', round: 1, images: shot.images, reviewedByEditor: reviewed, sent, ...(checkErrors ? { checkErrors } : {}), ...gap.shown, ...(shot.error ? { error: shot.error } : {}) })
       if (sent) {
         emit({ t: 'status', text: `Sending a review round to ${editor.name}` })
         // Without the editor's conversation id the round starts a new conversation: tell it what was asked.
-        const round = await invoke(reviewPrompt(shot.images, agent, first.nativeId ? undefined : req.text, checkErrors ? report!.findings : []), first.nativeId, insideOnly(dir, shot.images))
+        const round = await invoke(reviewPrompt(shot.images, agent, first.nativeId ? undefined : req.text, checkErrors ? report!.findings : [], gap.gap), first.nativeId, insideOnly(dir, shot.images))
         if (round.outcome !== 'completed') status = round.outcome
         await saveAfter(after, `${editor.name} review round${round.outcome === 'completed' ? '' : ` (${round.outcome})`}: ${req.text}`)
         unlock()
         if (round.outcome === 'completed') {
           emit({ t: 'status', text: 'Taking the frames after the review round' })
           const again = await reviewSnapshot(dir, entry.sessionId, 2).catch((error: Error) => ({ images: [] as string[], error: error.message }))
-          emit({ t: 'review', round: 2, images: again.images, reviewedByEditor: true, ...(again.error ? { error: again.error } : {}) })
+          emit({ t: 'review', round: 2, images: again.images, reviewedByEditor: true, ...(gap.gap ? (await this.measureEdit(req.projectId, entry, emit)).shown : {}), ...(again.error ? { error: again.error } : {}) })
         }
       }
     }
@@ -434,6 +470,18 @@ export class AgentRunner {
     this.finish(entry.sessionId, status, started, emit)
     try { this.onFinished({ projectId: req.projectId, editor: editor.name, status, edited, checked }) } catch (error) { log('error', 'after run', error) }
     await this.refreshContext(req.projectId).catch(() => null)
+  }
+
+  /** Measures how much the edit moves beside what it should match. Long videos are left out: the render would take too long. */
+  private async measureEdit(projectId: string, entry: Running, emit: (e: AgentEvent) => void) {
+    const project = this.projects.require(projectId)
+    const target = this.motionWanted(project)
+    if (!target || target.low < 0.02 || project.duration > 60 || entry.cancelled) return { gap: null, shown: {} }
+    emit({ t: 'status', text: 'Measuring the motion against your references' })
+    const steps = await editMotion(project.dir).catch((error: Error) => { log('error', 'measure the edit', error); return [] })
+    const edit = summariseMotion(steps)
+    const gap = motionGap(edit, target, quietSeconds(steps, MOTION_FPS, target.low * 0.5))
+    return { gap, shown: edit ? { motion: { move: edit.move, low: target.low, weak: !!gap } } : {} }
   }
 
   stop(projectId: string): void {

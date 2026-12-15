@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { MAX_ATTACHMENTS, MAX_FOLDERS, addAttachment, addFolder, type AttachedFolder } from '@shared/attachments'
 import type { BeatMap } from '@shared/beats'
 import type { Api, RoleId } from '@shared/types'
 import { toast } from 'sonner'
@@ -32,6 +33,7 @@ interface Workspace {
   validation: ValidationReport | null
   checking: boolean
   attachments: { relPath: string; url: string | null }[]
+  folders: AttachedFolder[]
   draft: string
   /** The footage log: transcripts, shots and overview sheets of the imported clips. */
   footage: Api['footage.get'][1] | null
@@ -42,12 +44,13 @@ interface Workspace {
   check(): Promise<void>
   onEvent(event: StudioEvent): void
   attach(file: { relPath: string; url: string | null }): void
+  attachFolder(folder: AttachedFolder): void
 }
 
 const initial = {
   busy: null, urls: null, previewError: null, version: 0, ready: false, duration: 0, time: 0, playing: false, rate: 1, loop: false,
   range: null, timeline: null, timelineError: null, markers: [], beats: null, checkpoints: [], sessions: null, validation: null, checking: false,
-  attachments: [], draft: '', footage: null
+  attachments: [], folders: [], draft: '', footage: null
 }
 
 
@@ -131,7 +134,16 @@ export const useWork = create<Workspace>((set, get) => ({
     }
   },
   attach(file) {
-    if (!get().attachments.some((a) => a.relPath === file.relPath)) set({ attachments: [...get().attachments, file].slice(-8) })
+    const { attachments } = get()
+    const next = addAttachment(attachments, file)
+    if (next !== attachments) set({ attachments: next })
+    else if (!attachments.some((a) => a.relPath === file.relPath)) toast.warning(`Only ${MAX_ATTACHMENTS} files fit on one instruction`, { id: 'attach-limit', description: 'Attach the folder instead to send them all.' })
+  },
+  attachFolder(folder) {
+    const { folders } = get()
+    const next = addFolder(folders, folder)
+    if (next !== folders) set({ folders: next })
+    else toast.warning(`Only ${MAX_FOLDERS} folders fit on one instruction`, { id: 'attach-limit' })
   }
 }))
 

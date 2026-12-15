@@ -12,7 +12,9 @@ const sandbox = vi.hoisted(() => {
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: () => {} }, shell: { trashItem: async () => {} } }))
 
 const { childEnv } = await import('../src/main/proc')
-const { homeEnv, readSignInUrl, readDeviceCode, Editors } = await import('../src/main/agents/editors')
+const { homeEnv, readSignInUrl, Editors } = await import('../src/main/agents/editors')
+const { codexSignIn, readChatGptUrl } = await import('../src/main/agents/codex-signin')
+const { readBrowsers } = await import('../src/main/browsers')
 const { readClaudeStatus, readCodexStatus } = await import('../src/main/agents/detect')
 const { composePrompt, agentRequest } = await import('../src/main/agents/runner')
 const { parseStoryboard, serializeStoryboard, parseQa, setQaDone, appendQa, parseSeconds, qaBlockers, blankScene } = await import('../src/shared/formats')
@@ -45,10 +47,56 @@ describe('editors: separate sign-ins', () => {
     expect(readSignInUrl('http://claude.com/insecure')).toBeNull()
     expect(readSignInUrl('not a url')).toBeNull()
   })
-  it('reads the Codex device code', () => {
-    const out = '\u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\n\n2. Enter this one-time code \u001b[90m(expires in 15 minutes)\u001b[0m\n   \u001b[94mA0XV-9UDRZ\u001b[0m\n'
-    expect(readDeviceCode(out)).toEqual({ url: 'https://auth.openai.com/codex/device', code: 'A0XV-9UDRZ' })
-    expect(readDeviceCode('Starting…')).toBeNull()
+  it('opens only ChatGPT’s own sign-in links', () => {
+    expect(readChatGptUrl('https://auth.openai.com/oauth/authorize?state=x')).toBe('https://auth.openai.com/oauth/authorize?state=x')
+    for (const bad of ['http://auth.openai.com/', 'https://auth.openai.com.evil.example/', 'file:///c:/x.exe', undefined]) expect(readChatGptUrl(bad)).toBeNull()
+  })
+  it('follows a ChatGPT browser sign-in to the end', async () => {
+    const dir = temp()
+    const fake = (completed: object) => {
+      const file = join(dir, `codex-${Math.random()}.mjs`)
+      writeFileSync(file, `import { createInterface } from 'node:readline'
+const send = (m) => console.log(JSON.stringify(m))
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line)
+  if (m.id === 1) send({ id: 1, result: {} })
+  if (m.id === 2) {
+    send({ id: 2, result: { type: m.params.type, authUrl: 'https://auth.openai.com/oauth/authorize' } })
+    setTimeout(() => send({ method: 'account/login/completed', params: ${JSON.stringify(completed)} }), 50)
+  }
+})`)
+      return { file: process.execPath, prefix: [file] }
+    }
+    mkdirSync(dirs.temp, { recursive: true })
+    const opened: string[] = []
+    const open = async (url: string) => { opened.push(url) }
+    await codexSignIn(fake({ success: true, error: null }), {}, () => {}, open)
+    expect(opened).toEqual(['https://auth.openai.com/oauth/authorize'])
+    await expect(codexSignIn(fake({ success: false, error: 'Access denied' }), {}, () => {}, open)).rejects.toThrow('Access denied')
+    await expect(codexSignIn(fake({ success: true }), {}, () => {}, async () => { throw new Error('Edge could not be opened.') })).rejects.toThrow('Edge could not be opened.')
+  })
+  it('lists installed browsers, the default one first', () => {
+    const machine = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Clients\\StartMenuInternet'
+    const user = 'HKEY_CURRENT_USER\\SOFTWARE\\Clients\\StartMenuInternet'
+    const entry = (root: string, key: string, name: string, command: string, prog: string, urls = 'URLAssociations') => [
+      `${root}\\${key}`, `    (Default)    REG_SZ    ${name}`, '',
+      `${root}\\${key}\\Capabilities\\${urls}`, `    https    REG_SZ    ${prog}`, '',
+      `${root}\\${key}\\shell\\open\\command`, `    (Default)    REG_SZ    ${command}`, ''].join('\r\n')
+    const clients = [
+      `${machine}\r\n    (Default)    REG_SZ    IEXPLORE.EXE\r\n`,
+      entry(machine, 'IEXPLORE.EXE', 'Internet Explorer', 'C:\\Program Files\\Internet Explorer\\iexplore.exe', 'IE'),
+      entry(machine, 'Microsoft Edge', 'Microsoft Edge', '"C:\\Edge\\msedge.exe"', 'MSEdgeHTM'),
+      entry(machine, 'Gone', 'Gone', '"C:\\gone.exe"', 'Gone'),
+      entry(user, 'Opera GXStable', 'Opera GX Stable', '"C:\\Opera GX\\opera.exe"', 'Opera GXStable', 'UrlAssociations')
+    ].join('\r\n')
+    const choice = (id: string) => `HKEY_CURRENT_USER\\x\\UserChoice\r\n    ProgId    REG_SZ    ${id}\r\n`
+    const exists = (file: string) => !file.includes('gone')
+    expect(readBrowsers(clients, choice('Opera GXStable'), exists)).toEqual([
+      { id: 'Opera GXStable', name: 'Opera GX', isDefault: true, file: 'C:\\Opera GX\\opera.exe' },
+      { id: 'Microsoft Edge', name: 'Microsoft Edge', isDefault: false, file: 'C:\\Edge\\msedge.exe' }
+    ])
+    expect(readBrowsers(clients, choice('Unknown'), exists).map((b) => b.name)).toEqual(['Default browser', 'Microsoft Edge', 'Opera GX'])
+    expect(readBrowsers('', '', exists).map((b) => b.id)).toEqual(['default'])
   })
   it('reads sign-in status and refuses pay-per-use sign-ins', () => {
     expect(readClaudeStatus('{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro","email":"a@b.c"}')).toEqual({ ok: true, detail: 'Claude Pro', account: 'a@b.c' })

@@ -210,7 +210,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, p
     <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-[10px] border border-[var(--glass-edge)] bg-field p-[3px] shadow-[inset_0_1px_2px_oklch(0_0_0/25%)] backdrop-blur-md">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)} aria-label={o.label}
-          className={cx('flex h-5.5 items-center gap-1.5 rounded-[7px] px-2.5 text-xs transition-[color,background-color,box-shadow] duration-150', value === o.value ? 'bg-raised text-fg font-medium shadow-[0_1px_3px_oklch(0_0_0/35%),inset_0_1px_0_var(--glass-top)]' : 'text-fg-3 hover:text-fg')}>
+          className={cx('flex h-5.5 items-center gap-1.5 rounded-[7px] px-2.5 text-xs whitespace-nowrap transition-[color,background-color,box-shadow] duration-150', value === o.value ? 'bg-raised text-fg font-medium shadow-[0_1px_3px_oklch(0_0_0/35%),inset_0_1px_0_var(--glass-top)]' : 'text-fg-3 hover:text-fg')}>
           {o.icon ? <o.icon size={13} /> : o.label}
         </button>
       ))}

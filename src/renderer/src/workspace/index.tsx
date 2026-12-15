@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
-import { ArrowLeft, Copy, Redo2, Sparkles, Wand, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Copy, Redo2, Sparkles, Wand, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Images, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { CAPTION_LOOKS, captionBrand, onAccent, type CaptionLook } from '@shared/caption-track'
@@ -332,6 +332,9 @@ export function Workspace({ projectId }: { projectId: string }) {
   if (!project) return <Empty icon={Film} title="Project not found" action={<Button onClick={() => useApp.getState().go('projects')}>Back to projects</Button>} />
   if (open !== projectId) return <Spinner label="Opening project" />
 
+  // A landscape video needs a wider side than a vertical one; each shape remembers its own width.
+  const shape = project.width > project.height ? 'wide' : project.width === project.height ? 'square' : 'tall'
+
   return (
     <div className="flex h-full min-h-0 flex-col pl-2">
       {/* The header sits on the sky like every other page; the work sits in four cards below it. */}
@@ -355,11 +358,12 @@ export function Workspace({ projectId }: { projectId: string }) {
           items={[
             { label: collapsed.left ? 'Show assets' : 'Hide assets', icon: PanelLeft, keys: keyLabel(sc.toggleLeft), onSelect: () => flip(left) },
             { label: collapsed.bottom ? 'Show timeline' : 'Hide timeline', icon: PanelBottom, keys: keyLabel(sc.toggleBottom), onSelect: () => flip(bottom) },
-            { label: collapsed.right ? 'Show editor panel' : 'Hide editor panel', icon: PanelRight, keys: keyLabel(sc.toggleRight), onSelect: () => flip(right) },
+            { label: collapsed.right ? 'Show video' : 'Hide video', icon: PanelRight, keys: keyLabel(sc.toggleRight), onSelect: () => flip(right) },
             'separator',
             { label: 'Undo last change', icon: Undo2, keys: 'Ctrl Z', disabled: !!busy, onSelect: () => void stepHistory(-1) },
             { label: 'Redo', icon: Redo2, keys: 'Ctrl Shift Z', disabled: !!busy, onSelect: () => void stepHistory(1) },
             'separator',
+            { label: 'References and style…', icon: Images, onSelect: () => window.dispatchEvent(new Event('studio:references')) },
             { label: 'Open storyboard', icon: Clapperboard, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'storyboard' })) },
             { label: 'Open QA', icon: ListChecks, onSelect: () => window.dispatchEvent(new CustomEvent('studio:dock', { detail: 'qa' })) },
             { label: 'Add captions to the video…', icon: Subtitles, disabled: !!busy, onSelect: () => setBurning(true) },
@@ -375,26 +379,32 @@ export function Workspace({ projectId }: { projectId: string }) {
           ]} />
       </header>
 
-      <PanelGroup direction="horizontal" autoSaveId="workspace-columns" className="ws ws-card min-h-0 flex-1">
-        <Panel ref={left} id="left" order={1} defaultSize={18} minSize={13} maxSize={32} collapsible collapsedSize={0}
-          onCollapse={() => setCollapsed((c) => ({ ...c, left: true }))} onExpand={() => setCollapsed((c) => ({ ...c, left: false }))}>
-          {!collapsed.left && <LeftPanel project={project} />}
-        </Panel>
-        <PanelResizeHandle />
-        <Panel id="centre" order={2} minSize={30}>
-          <PanelGroup direction="vertical" autoSaveId="workspace-rows">
-            <Panel id="preview" order={1} minSize={30}><Preview project={project} /></Panel>
+      {/* The video has the whole right side. The work sits beside it: assets and conversation, over the timeline. */}
+      <PanelGroup key={shape} direction="horizontal" autoSaveId={`workspace-video-${shape}`} className="ws ws-card min-h-0 flex-1">
+        <Panel id="work" order={1} minSize={40}>
+          <PanelGroup direction="vertical" autoSaveId="workspace-work-rows">
+            <Panel id="top" order={1} minSize={35}>
+              <PanelGroup direction="horizontal" autoSaveId="workspace-work-columns">
+                <Panel ref={left} id="left" order={1} defaultSize={30} minSize={22} maxSize={50} collapsible collapsedSize={0}
+                  onCollapse={() => setCollapsed((c) => ({ ...c, left: true }))} onExpand={() => setCollapsed((c) => ({ ...c, left: false }))}>
+                  {!collapsed.left && <LeftPanel project={project} />}
+                </Panel>
+                <PanelResizeHandle />
+                <Panel id="conversation" order={2} minSize={45}><AgentPanel project={project} /></Panel>
+              </PanelGroup>
+            </Panel>
             <PanelResizeHandle />
-            <Panel ref={bottom} id="dock" order={2} defaultSize={32} minSize={16} collapsible collapsedSize={6}
+            <Panel ref={bottom} id="dock" order={2} defaultSize={30} minSize={16} collapsible collapsedSize={6}
               onCollapse={() => setCollapsed((c) => ({ ...c, bottom: true }))} onExpand={() => setCollapsed((c) => ({ ...c, bottom: false }))}>
               <Dock project={project} />
             </Panel>
           </PanelGroup>
         </Panel>
         <PanelResizeHandle />
-        <Panel ref={right} id="right" order={3} defaultSize={28} minSize={21} maxSize={45} collapsible collapsedSize={0}
+        {/* Hidden, the player stays loaded: it drives the playhead. */}
+        <Panel ref={right} id="video" order={2} defaultSize={shape === 'tall' ? 32 : shape === 'square' ? 37 : 41} minSize={20} maxSize={60} collapsible collapsedSize={0}
           onCollapse={() => setCollapsed((c) => ({ ...c, right: true }))} onExpand={() => setCollapsed((c) => ({ ...c, right: false }))}>
-          <div className={cx('h-full', collapsed.right && 'hidden')}><AgentPanel project={project} /></div>
+          <div className="h-full" inert={collapsed.right}><Preview project={project} /></div>
         </Panel>
       </PanelGroup>
       <Validation open={validate} onClose={() => setValidate(false)} />

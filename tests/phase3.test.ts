@@ -177,6 +177,7 @@ describe('editor questions', () => {
     const x = askArgs('codex', { model: '', effort: 'low', web: false, dir: 'D', out: 'O' })
     expect(x.slice(x.indexOf('--sandbox'), x.indexOf('--sandbox') + 2)).toEqual(['--sandbox', 'read-only'])
     expect(x).toContain('--ephemeral')
+    expect(x[x.indexOf('approval_policy="never"') - 1]).toBe('-c')
     expect(x.at(-1)).toBe('-')
   })
   it('reads the Claude answer and reports errors', () => {

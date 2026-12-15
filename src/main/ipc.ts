@@ -7,6 +7,7 @@ import { FORMATS, type Api, type Channel, type FormatId, type PromptPreset } fro
 import { AgentRunner } from './agents/runner'
 import { agentInfo } from './agents/detect'
 import { Editors } from './agents/editors'
+import { listBrowsers } from './browsers'
 import { Library } from './library'
 import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
@@ -45,7 +46,7 @@ import { RenderQueue } from './render'
 import { Storage } from './storage'
 import { SettingsStore } from './settings'
 import { houseSkills } from './skills'
-import { addReferences, listReferences, removeReference } from './references'
+import { addReferences, listReferences, removeReference, withFingerprints } from './references'
 import { checkInput } from './ipc-input'
 
 export function createServices(db: Database, window: () => BrowserWindow | null, notify: (title: string, body: string) => void) {
@@ -80,6 +81,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const business = new Business(db, projects, settings, library)
   const storage = new Storage(db, projects, renders, checkpoints, settings, locks, (path) => shell.trashItem(path), (dir) => previews.stopFor(dir))
   agents.prepareStyle = (project) => business.prepareStyle(project)
+  agents.styleMotion = (project) => business.motionOf(project)
   business.deliveries = () => {
     const live = new Map(projects.list().map((p) => [p.id, p]))
     return renders.all().filter((j) => j.delivered && live.has(j.projectId))
@@ -419,13 +421,21 @@ export function createHandlers(
     'agent.handoff': (request) => agents.handoff(request),
     'agent.allow': ({ projectId, rule }) => agents.allow(projectId, rule),
     'skills.list': () => houseSkills(settings.get().houseSkills),
-    'references.list': ({ projectId }) => listReferences(projects.get(id.parse(projectId)).dir),
+    'references.list': ({ projectId }) => {
+      const { dir } = projects.get(id.parse(projectId))
+      return withFingerprints(dir, listReferences(dir))
+    },
     'references.add': async ({ projectId, paths }) => {
       const project = projects.get(id.parse(projectId))
       const files = paths ? z.array(z.string().max(1000)).max(100).parse(paths) : await pick('Choose references: images or clips of the look you want', ['openFile', 'multiSelections'])
-      return addReferences(project.dir, files)
+      const refs = await withFingerprints(project.dir, addReferences(project.dir, files))
+      agents.studyReferences(project.id)
+      return refs
     },
-    'references.remove': ({ projectId, name }) => removeReference(projects.get(id.parse(projectId)).dir, z.string().max(260).parse(name)),
+    'references.remove': ({ projectId, name }) => {
+      const { dir } = projects.get(id.parse(projectId))
+      return withFingerprints(dir, removeReference(dir, z.string().max(260).parse(name)))
+    },
     'presets.list': () => db.all<PromptPreset>('SELECT * FROM presets ORDER BY title'),
     'presets.save': ({ title, text }) => {
       const preset = { id: randomUUID(), title: z.string().trim().min(1).max(80).parse(title), text: z.string().trim().min(1).max(4000).parse(text) }
@@ -469,7 +479,12 @@ export function createHandlers(
     'editors.create': (input) => editors.create(input),
     'editors.update': ({ id: eid, ...patch }) => editors.update(id.parse(eid), patch),
     'editors.remove': ({ id: eid }) => editors.remove(id.parse(eid)),
-    'editors.signIn': ({ id: eid }) => editors.startSignIn(id.parse(eid), signInWindow),
+    'editors.browsers': async () => (await listBrowsers()).map(({ id: bid, name, isDefault }) => ({ id: bid, name, isDefault })),
+    'editors.signIn': async ({ id: eid, browser }) => {
+      const chosen = browser ? (await listBrowsers()).find((b) => b.id === browser) : null
+      if (chosen === undefined) throw new Error('That browser is no longer installed. Choose another one.')
+      await editors.startSignIn(id.parse(eid), signInWindow, chosen)
+    },
     'editors.signInCancel': ({ id: eid }) => editors.cancel(id.parse(eid)),
     'editors.signInExternal': ({ id: eid }) => editors.external(id.parse(eid), (url) => void shell.openExternal(url)),
     'editors.signOut': ({ id: eid }) => editors.signOut(id.parse(eid)),

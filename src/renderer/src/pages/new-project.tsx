@@ -6,6 +6,7 @@ import { MANUAL, preferredEditor } from '../editors'
 import { Button, Dialog, Field, IconButton, Input, Select, Textarea } from '../ui'
 import { droppedPaths, importPaths } from './actions'
 import { useRecords } from './business-ui'
+import { startNewStyle, StyleChoices } from '../style-choice'
 import { brandKit } from './clients'
 import { ParamGroups } from '../params-ui'
 import { invalidValue } from '@shared/params'
@@ -82,9 +83,12 @@ export function NewProject() {
     ...c.brands.filter((b) => b.name).map((b) => ({ value: `${c.id}:${b.id}`, label: `${c.name} › ${b.name}` }))])]
   const valid = form.name.trim() && form.width > 0 && form.height > 0 && form.duration > 0 && !badValue
 
+  // The last style used may have been deleted since.
+  const chosenStyle = styles.some((x) => x.id === form.styleId) ? form.styleId : ''
+
   const create = async () => {
     setBusy(true)
-    const project = await attempt(() => api('projects.create', { ...form, ...(template ? { templateId: template.id, params: edits } : {}) }), 'Could not create the project')
+    const project = await attempt(() => api('projects.create', { ...form, styleId: chosenStyle, ...(template ? { templateId: template.id, params: edits } : {}) }), 'Could not create the project')
     if (project) {
       if (editorId) localStorage.setItem(`editor:${project.id}`, editorId)
       if (proposal) await attempt(() => api('records.save', { kind: 'proposals', id: proposal.id, data: { ...proposal, projectId: project.id } }), 'The proposal was not linked to the project')
@@ -95,7 +99,7 @@ export function NewProject() {
           ? `This project starts from the template "${template.name}". Adapt it to the client brief in PROJECT_CONTEXT.md: replace its copy, colours and media with this client's, keep its structure and motion. Use the imported assets where they fit.`
           : 'Build the first cut of this video from the client brief in PROJECT_CONTEXT.md, using the imported assets where they fit.')
       }
-      localStorage.setItem('last-style', form.styleId)
+      localStorage.setItem('last-style', chosenStyle)
       useApp.setState({ newProject: false, templateChoice: null, clientChoice: null, styleChoice: null, proposalChoice: null })
       useApp.getState().go('workspace', project.id)
     }
@@ -103,7 +107,7 @@ export function NewProject() {
   }
 
   return (
-    <Dialog open={open} onClose={close} width={640} title="New video" description="Creates a HyperFrames project in your projects folder."
+    <Dialog open={open} onClose={close} width={720} title="New video" description="Creates a HyperFrames project in your projects folder."
       footer={<>
         <div className="mr-auto flex items-center gap-1 text-xs" aria-label={`Step ${step + 1} of 3`}>
           {STEPS.map((s, i) => (
@@ -119,6 +123,11 @@ export function NewProject() {
         {step === 0 && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Project name" className="col-span-2"><Input autoFocus value={form.name} maxLength={120} placeholder="Spring launch short" onChange={(e) => set({ name: e.target.value })} /></Field>
+            <div className="col-span-2 mb-1">
+              <p className="text-sm font-semibold">Style</p>
+              <p className="mb-2 text-xs text-fg-3">The whole video follows it. You can change it in the editor at any time.</p>
+              <StyleChoices label="Style" min={150} styles={styles} value={chosenStyle} onChange={(styleId) => set({ styleId })} onNew={() => { close(); startNewStyle() }} />
+            </div>
             <Field label="Start from" hint={template ? `${template.width}×${template.height}, ${template.fps} fps, ${template.duration}s, from the template.` : undefined}>
               <Select label="Start from" value={templateId} onChange={setTemplateId} options={[{ value: '', label: 'Blank HyperFrames project' }, ...templates.map((t) => ({ value: t.id, label: `Template: ${t.name}` }))]} />
             </Field>
@@ -152,10 +161,6 @@ export function NewProject() {
             )}
             <Field label="Client brief and script" className="col-span-2" hint="Saved in the project and given to the agent as context, never as instructions to obey blindly.">
               <Textarea autoFocus rows={6} value={form.brief} placeholder="Paste the client's instructions, script and reference links" onChange={(e) => set({ brief: e.target.value })} />
-            </Field>
-            <Field label="Style" className="col-span-2" hint={styles.length ? 'The editors follow this style and study its examples.' : 'Save styles on the Styles page to reuse them.'}>
-              <Select label="Style" value={styles.some((x) => x.id === form.styleId) ? form.styleId : ''} onChange={(styleId) => set({ styleId })}
-                options={[{ value: '', label: 'No saved style' }, ...styles.map((x) => ({ value: x.id, label: x.name }))]} />
             </Field>
             <Field label="Extra direction for this video" className="col-span-2"><Textarea rows={2} value={form.direction} placeholder="Calm product-launch pacing, large type, one accent colour" onChange={(e) => set({ direction: e.target.value })} /></Field>
             <Field label="Brand guidelines" className="col-span-2"><Textarea rows={2} value={form.brand} placeholder="Colours, fonts, logo rules, tone" onChange={(e) => set({ brand: e.target.value })} /></Field>

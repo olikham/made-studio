@@ -103,6 +103,12 @@ describe('Codex adapter', () => {
     expect(args).not.toContain('--dangerously-bypass-approvals-and-sandbox')
     expect(args.slice(-4)).toEqual(['resume', 'abc', '--image=C:/p/a b.png', '-'])
   })
+  it('never asks for approval, since nobody can answer, for new and continued sessions', () => {
+    for (const resume of [null, 'abc']) {
+      const args = codexArgs({ model: '', effort: '', resume, dir: 'C:/p', images: [], windows: true })
+      expect(args[args.indexOf('approval_policy="never"') - 1]).toBe('-c')
+    }
+  })
   it('parses a real session and a model error once', () => {
     const events: AgentEvent[] = []
     const parser = codexParser((e) => events.push(e))
@@ -160,15 +166,15 @@ ${body}`); writeFileSync(join(home, '.claude', 'skills', name, 'references', 're
   afterAll(() => { process.env.USERPROFILE = before.USERPROFILE; process.env.HOME = before.HOME })
 
   it('turns on skills written for HyperFrames until the user chooses', () => {
-    expect(listSkills().map((s) => [s.name, s.video, s.adobe, s.bundled])).toEqual([['mograph', true, false, false], ['talking-head', true, false, true], ['podcast', false, true, false]])
+    expect(listSkills().map((s) => [s.name, s.video, s.adobe, s.bundled])).toEqual([['advanced-motion', true, false, true], ['mograph', true, false, false], ['talking-head', true, false, true], ['podcast', false, true, false]])
     const dir = temp()
-    expect(syncHouseSkills(dir, null).map((s) => s.name)).toEqual(['mograph', 'talking-head'])
+    expect(syncHouseSkills(dir, null).map((s) => s.name)).toEqual(['advanced-motion', 'mograph', 'talking-head'])
     expect(existsSync(join(dir, '.claude', 'skills', 'talking-head', 'SKILL.md'))).toBe(true)
     expect(readFileSync(join(dir, '.claude', 'skills', 'mograph', 'references', 'recipes.md'), 'utf8')).toBe('timings')
     expect(existsSync(join(dir, '.agents', 'skills', 'mograph', 'SKILL.md'))).toBe(true)
     expect(existsSync(join(dir, '.claude', 'skills', 'podcast'))).toBe(false)
-    expect(syncHouseSkills(dir, ['podcast']).map((s) => s.name)).toEqual(['talking-head', 'podcast'])
-    expect(syncHouseSkills(dir, ['podcast', '-talking-head']).map((s) => s.name)).toEqual(['podcast'])
+    expect(syncHouseSkills(dir, ['podcast']).map((s) => s.name)).toEqual(['advanced-motion', 'talking-head', 'podcast'])
+    expect(syncHouseSkills(dir, ['podcast', '-talking-head', '-advanced-motion']).map((s) => s.name)).toEqual(['podcast'])
   })
   it('tells skills that build in Adobe tools from ones that refuse them', () => {
     expect(usesAdobe('Build the comp in After Effects with ExtendScript.')).toBe(true)
@@ -209,7 +215,7 @@ describe('references', () => {
     expect(existsSync(join(dir, 'keep.txt'))).toBe(true)
     expect(removeReference(dir, 'cut.mp4').map((r) => r.name).sort()).toEqual(['look 2.png', 'look.png'])
     const project = projectInput.parse({ name: 'Ad', client: '', type: '', description: '', brief: '', direction: '', brand: '', platform: 'shorts', width: 1080, height: 1920, fps: 30, duration: 15, deadline: '', price: 0 })
-    const text = buildContext({ project: { ...project, id: 'p', dir, status: 'brief', createdAt: '', updatedAt: '' }, timeline: null, assets: [], history: [], version: null, references: listReferences(dir).map((r) => r.name) }, '')
+    const text = buildContext({ project: { ...project, id: 'p', dir, status: 'brief', createdAt: '', updatedAt: '' }, timeline: null, assets: [], history: [], version: null, references: listReferences(dir).map((r) => ({ name: r.name, facts: '', frames: [], details: null })) }, '')
     expect(text).toContain('## References')
     expect(text).toContain('- studio/references/look.png')
   })

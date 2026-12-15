@@ -30,7 +30,7 @@ export const SHORTCUTS = [
   { id: 'zoomSelection', label: 'Zoom the timeline to the selection', scope: 'editor', keys: 'Shift+Z' },
   { id: 'render', label: 'Render', scope: 'editor', keys: 'Ctrl+R' },
   { id: 'toggleLeft', label: 'Toggle assets panel', scope: 'editor', keys: 'Ctrl+Alt+[' },
-  { id: 'toggleRight', label: 'Toggle agent panel', scope: 'editor', keys: 'Ctrl+Alt+]' },
+  { id: 'toggleRight', label: 'Toggle video', scope: 'editor', keys: 'Ctrl+Alt+]' },
   { id: 'toggleBottom', label: 'Toggle timeline', scope: 'editor', keys: 'Ctrl+Alt+J' }
 ] as const satisfies readonly ShortcutDef[]
 export type ShortcutId = (typeof SHORTCUTS)[number]['id']

@@ -5,6 +5,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import type { Reference } from '@shared/types'
+import { fingerprint } from './assets'
 import { mediaUrl } from './paths'
 
 const IMAGE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.svg'])
@@ -43,6 +44,22 @@ export function addReferences(dir: string, paths: string[]): Reference[] {
 
 export function removeReference(dir: string, name: string): Reference[] {
   // Only a bare file name inside the folder can be removed.
-  if (name === basename(name) && name !== '..') rmSync(join(referencesDir(dir), name), { force: true })
+  if (name === basename(name) && name !== '..') rmSync(join(referencesDir(dir), name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   return listReferences(dir)
+}
+
+const prints = new Map<string, string>()
+
+/** Adds each file's content fingerprint, so a reference that came from the asset library is recognised there. */
+export async function withFingerprints(dir: string, refs: Reference[]): Promise<Reference[]> {
+  return Promise.all(refs.map(async (ref) => {
+    const path = join(referencesDir(dir), ref.name)
+    try {
+      const { size, mtimeMs } = statSync(path)
+      const key = `${path}|${size}|${mtimeMs}`
+      const print = prints.get(key) ?? await fingerprint(path, size)
+      prints.set(key, print)
+      return { ...ref, fingerprint: print }
+    } catch { return ref }
+  }))
 }

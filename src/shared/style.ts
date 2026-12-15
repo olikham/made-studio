@@ -4,6 +4,7 @@
  * Pure: the measuring and the Claude run live in src/main/style-training.ts.
  */
 import { z } from 'zod'
+import { motionFacts, motionTarget, targetWords, type Motion, type MotionTarget } from './motion'
 
 const text = (max: number) => z.string().max(max).default('')
 
@@ -13,7 +14,7 @@ export const STYLE_PARTS = [
   ['pacing', 'Pacing and structure', 'how it opens, the cut rhythm with numbers, how it builds and ends'],
   ['typography', 'Type', 'typefaces or the closest match, weight, size against the frame, case, placement, how words arrive'],
   ['colour', 'Colour and look', 'background, palette as hex values, contrast, grade, texture'],
-  ['motion', 'Motion and transitions', 'how things move, with durations and easing, camera moves, transition types and how often'],
+  ['motion', 'Motion and transitions', 'how things move and how far: the size of moves against the frame, scale changes, camera moves, morphs, rotation and depth, with durations and easing, transition types and how often'],
   ['sound', 'Music and sound', 'kind of music, tempo, how cuts sit on the beat, voice, effects'],
   ['captions', 'Captions', 'lines, position, size, highlighting, timing'],
   ['dos', 'Always', 'rules every video must follow'],
@@ -37,6 +38,8 @@ export const styleExampleSchema = z.object({
   facts: text(2000),
   /** Contact sheets and motion strips, relative to the style's folder. */
   frames: z.array(z.string().max(300)).max(12).default([]),
+  /** How much it moves, measured. Null for stills and for references measured before this was added. */
+  motion: z.object({ move: z.number(), big: z.number(), still: z.number() }).nullable().default(null),
   /** True once a training that included it was kept. */
   learnt: z.boolean().default(false)
 })
@@ -97,6 +100,14 @@ export type StylePatch = z.infer<typeof stylePatch>
 
 export const guideOf = (s: StyleGuide): StyleGuide => Object.fromEntries(PARTS.map((p) => [p, s[p] ?? ''])) as StyleGuide
 export const hasGuide = (s: StyleGuide) => PARTS.some((p) => s[p].trim())
+/**
+ * The guide editors follow now. A first training waiting on questions already has a complete guide, so it
+ * counts until the answers refine it: a style is never silently empty.
+ */
+export const workingGuide = (s: Pick<Style, 'proposal'> & StyleGuide): StyleGuide => (!hasGuide(s) && s.proposal ? s.proposal.guide : guideOf(s))
+export const usable = (s: Pick<Style, 'proposal'> & StyleGuide): boolean => hasGuide(workingGuide(s))
+/** How much videos in this style should move. */
+export const styleMotion = (s: { trainedAt: string; examples: StyleExample[] }): MotionTarget | null => motionTarget(taught(s).map((e) => e.motion))
 export const untrained = (s: Pick<Style, 'examples'>) => s.examples.filter((e) => !e.learnt && e.kind !== 'missing')
 
 /** The proposed guide, with locked parts kept as they are and nothing lost where the proposal is empty. */
@@ -135,6 +146,7 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
 export function styleFile(s: Pick<Style, 'name' | 'examples' | 'decisions' | 'trainedAt'> & StyleGuide, place: (file: string) => string = (f) => f): string {
   const examples = taught(s)
   const frames = keyFrames(examples)
+  const target = motionTarget(examples.map((e) => e.motion))
   const references = examples.map((e) => {
     const shown = frames.get(e.id) ?? []
     const look = shown.length ? ` Frames: ${shown.map(place).join(', ')}` : e.frames.length || !e.path ? '' : ` File: ${place(fileName(e.path))}`
@@ -149,7 +161,7 @@ finish, check the edit against each part below and fix what does not match. Copy
 references' footage, logos or words.
 
 ${written(guideOf(s)) || '(Not trained yet: study the references and match them.)'}
-${s.decisions.length ? `\n## Decided by the user\nThese settle any doubt above.\n${s.decisions.map((d) => `- ${oneLine(d.question)} ${oneLine(d.answer)}`).join('\n')}\n` : ''}
+${s.decisions.length ? `\n## Decided by the user\nThese settle any doubt above.\n${s.decisions.map((d) => `- ${oneLine(d.question)} ${oneLine(d.answer)}`).join('\n')}\n` : ''}${target ? `\n## How much it must move\nThe references were measured: ${targetWords(target)}. Aim for that. Made Studio measures the edit the same way and sends it back when it is much calmer.\n` : ''}
 ## References, as measured
 ${references.join('\n') || '- None yet.'}
 `
@@ -163,6 +175,7 @@ export interface RawReference {
   /** Moments when something on screen changes, hard cuts included. */
   changes: number
   look: { luma: number; contrast: number; saturation: number; warmth: number } | null
+  motion?: Motion | null
 }
 
 export function referenceFacts(r: RawReference): string {
@@ -174,6 +187,7 @@ export function referenceFacts(r: RawReference): string {
     out.push(`${r.shots.length} shots between hard cuts, first cut at ${r.shots[0].end.toFixed(2)}s, typical shot ${lengths[Math.floor(lengths.length / 2)].toFixed(2)}s (shortest ${lengths[0].toFixed(2)}s, longest ${lengths.at(-1)!.toFixed(2)}s).`)
   } else if (r.shots.length === 1) out.push('One shot with no hard cuts.')
   if (r.changes > r.shots.length && r.duration) out.push(`Something new on screen every ${(r.duration / r.changes).toFixed(2)}s on average.`)
+  if (r.motion) out.push(motionFacts(r.motion))
   if (r.bpm) out.push(`Music about ${Math.round(r.bpm)} bpm.`)
   if (r.words && r.duration) out.push(`Speech at ${(r.words / r.duration).toFixed(1)} words a second.`)
   if (r.look) out.push(`Brightness ${Math.round(r.look.luma)} of 255, contrast ${r.look.contrast.toFixed(0)}, saturation ${r.look.saturation.toFixed(2)}, warmth ${r.look.warmth.toFixed(0)}.`)
@@ -199,6 +213,7 @@ const GUIDE_RULES = `How to write the guide:
 - Write rules ("Cut every 0.6–0.9s; hold the payoff for 2s"), not descriptions of one video. Keep what the references share. Mention a one-off only as an exception.
 - Every video in this style has its own size, frame rate, length, loudness and script, set elsewhere. Never make those of the references a rule. Give sizes as a percent of the frame, and say how the structure stretches to a shorter or longer video.
 - Only state what you can see or what was measured. You cannot hear: take tempo and speech from the measurements, and never guess the kind of music. Never write that something is unknown: leave it out, and ask if it matters.
+- Motion is what gets lost most often. Say how big every move is (percent of the frame travelled, scale from and to, degrees turned), what keeps moving during holds, how one scene becomes the next, and what makes it feel the way it does. Use the measured motion figures. Never soften it: if the references are wild, write rules that force wild.
 - Plain, short lines starting with "- " (the summary is one sentence). At most 1,500 characters a part. If a part does not apply, say so in a few words, such as "No captions".
 - Describe the style, never the references' brands, people or words.`
 
@@ -209,7 +224,7 @@ const listDecisions = (s: Style) => s.decisions.map((d) => `- ${oneLine(d.questi
 export function studyPrompt(s: Style, refs: StudyReference[]): string {
   const known = hasGuide(s)
   const parts = [
-    `You are a senior video editor learning a client's editing style called "${oneLine(s.name)}", so that every later edit matches it. Open and study every picture listed below before you write anything. The sheets read left to right, top to bottom; the strips show consecutive frames of one moment, so read the motion and easing from them. The details files hold each shot's times and the transcript.`,
+    `You are a senior video editor learning a client's editing style called "${oneLine(s.name)}", so that every later edit matches it. Open and study every picture listed below before you write anything. The sheets read left to right, top to bottom; the strips show consecutive frames of one moment, so read the motion and easing from them: compare each frame with the one before and work out what travelled, how far, and what it turned into. The details files hold each shot's times and the transcript.`,
     SOURCE_RULE,
     `## References\n${refs.map((r) => `- ${known ? (r.isNew ? 'NEW: ' : 'already learnt: ') : ''}${oneLine(r.name)}. ${r.facts}${r.frames.length ? `\n  Pictures: ${r.frames.join(', ')}` : ''}\n  Details: ${r.details}`).join('\n')}`
   ]

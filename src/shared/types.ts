@@ -1,4 +1,5 @@
 /** Types shared by the main process, preload and renderer. */
+import type { AttachedFolder, FolderFile } from './attachments'
 import type { LibraryCategory, LibraryItem } from './library'
 import type { Param } from './params'
 import type { Analysis, FinanceSummary, InferableField, Opportunity, PortfolioPiece, Prospect, RecordKind, Reminder } from './business'
@@ -152,7 +153,7 @@ export const EDIT_ROLES: RoleId[] = ['editor', 'motion', 'sound', 'revision']
 export type RoleId = keyof typeof ROLES
 
 export type AgentEvent =
-  | { t: 'user'; text: string; time: number | null; range: [number, number] | null; attachments: string[]; role: RoleId }
+  | { t: 'user'; text: string; time: number | null; range: [number, number] | null; attachments: string[]; folders?: AttachedFolder[]; role: RoleId }
   | { t: 'status'; text: string }
   | { t: 'text'; id: string; text: string }
   | { t: 'thinking'; id: string; text: string }
@@ -161,7 +162,7 @@ export type AgentEvent =
   | { t: 'files'; files: { path: string; change: string }[]; before: string; after: string }
   | { t: 'validation'; ok: boolean; errors: number; warnings: number }
   /** Frames Made Studio took after an edit; round 2 is after the automatic review round. */
-  | { t: 'review'; round: number; images: string[]; reviewedByEditor: boolean; sent?: boolean; error?: string; checkErrors?: number }
+  | { t: 'review'; round: number; images: string[]; reviewedByEditor: boolean; sent?: boolean; error?: string; checkErrors?: number; /** How much the edit moves beside its calmest reference. */ motion?: { move: number; low: number; weak: boolean } }
   | { t: 'usage'; input: number; output: number; cached: number }
   | { t: 'limits'; windows: { label: string; used: number; resetsAt: number; key?: string }[] }
   | { t: 'error'; text: string; hint?: string }
@@ -194,6 +195,13 @@ export interface AgentSession {
   events: AgentEvent[]
 }
 
+/** What an import did. `sources` follows the chosen paths: the project copy of each, including files it already had. */
+export interface ImportResult {
+  added: number
+  skipped: string[]
+  sources: { folder: string | null; files: FolderFile[] }[]
+}
+
 export interface AgentRequest {
   projectId: string
   agent: AgentId
@@ -206,6 +214,8 @@ export interface AgentRequest {
   time: number | null
   range: [number, number] | null
   attachments: string[]
+  /** Whole folders, already copied into the project. */
+  folders?: AttachedFolder[]
   /** Continue the agent's previous conversation for this project. */
   resume: boolean
   /** A review round you asked for (Send back to fix): no automatic round follows it. */
@@ -262,12 +272,15 @@ export interface EditorUsage {
 }
 export interface EditorInput { provider: Provider; name: string; managed: boolean; model?: string; effort?: string; role?: RoleId }
 
+/** A browser a ChatGPT sign-in can open in. */
+export interface BrowserChoice { id: string; name: string; isDefault: boolean }
+
 export type SignInState =
   | { stage: 'starting' }
-  /** Claude: a private sign-in window is open on this URL. */
+  /** A private sign-in window is open on this URL. */
   | { stage: 'window'; url: string }
-  /** Codex: enter `code` at `url` (device sign-in). */
-  | { stage: 'code'; url: string; code: string }
+  /** ChatGPT: the sign-in page was opened in the browser called `name`. */
+  | { stage: 'browser'; name: string }
   | { stage: 'done'; account: string | null }
   | { stage: 'failed'; error: string }
   | { stage: 'cancelled' }
@@ -461,7 +474,11 @@ export interface HouseSkill {
 }
 
 /** An image or clip in studio/references that shows the look the user wants. */
-export interface Reference { name: string; kind: 'image' | 'video' | 'other'; url: string; addedAt: number }
+export interface Reference {
+  name: string; kind: 'image' | 'video' | 'other'; url: string; addedAt: number
+  /** Identifies the file by its content, the same way library items are. */
+  fingerprint?: string
+}
 
 export interface Automation {
   /** Run hyperframes check after an editor changes the composition. */
@@ -542,7 +559,7 @@ export interface Api {
   'projects.version': [{ id: string; aspect: import('./versions').VersionAspect }, { project: Project; instruction: string }]
   'projects.remove': [{ id: string; deleteFiles: boolean }, void]
   'assets.list': [{ projectId: string | null }, Asset[]]
-  'assets.import': [{ projectId: string; paths: string[] }, { added: number; skipped: string[] }]
+  'assets.import': [{ projectId: string; paths: string[] }, ImportResult]
   'assets.update': [{ id: string; favourite?: boolean; licence?: string }, void]
   'assets.remove': [{ id: string }, void]
   'assets.peaks': [{ projectId: string; src: string }, number[]]
@@ -602,7 +619,9 @@ export interface Api {
   'editors.create': [EditorInput, Editor]
   'editors.update': [{ id: string; name?: string; model?: string; effort?: string; role?: RoleId }, Editor]
   'editors.remove': [{ id: string }, void]
-  'editors.signIn': [{ id: string }, void]
+  'editors.browsers': [void, BrowserChoice[]]
+  /** `browser` is an id from editors.browsers; without one the page opens in a private window. */
+  'editors.signIn': [{ id: string; browser?: string }, void]
   'editors.signInCancel': [{ id: string }, void]
   'editors.signInExternal': [{ id: string }, void]
   'editors.signOut': [{ id: string }, void]

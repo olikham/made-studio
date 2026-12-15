@@ -139,11 +139,20 @@ describe('requests', () => {
     expect(suggestRule('Bash', { command: 'hyperframes snapshot . --describe' })).toBeNull()
   })
 
+  it('lets the editor synthesise sound with ffmpeg, without the network or overwriting files', () => {
+    for (const shell of ['Bash', 'PowerShell']) {
+      expect(CLAUDE_ALLOWED).toContain(`${shell}(ffmpeg -f lavfi *)`)
+      expect(CLAUDE_ALLOWED).not.toContain(`${shell}(ffmpeg *)`)
+      for (const o of ['*://*', '*http*', '* -y *', '* -y']) expect(CLAUDE_DENIED).toContain(`${shell}(ffmpeg ${o})`)
+    }
+    expect(AGENT_INSTRUCTIONS).toContain('ffmpeg -f lavfi -i')
+  })
+
   it('teaches editing craft and upgrades projects holding the previous instructions', () => {
     expect(AGENT_INSTRUCTIONS).toContain('## Editing craft')
     expect(AGENT_INSTRUCTIONS).toContain('studio/FOOTAGE.md')
-    expect(LEGACY_INSTRUCTIONS).toHaveLength(2)
-    expect(LEGACY_INSTRUCTIONS[0]).toContain('## Quality bar\nA senior motion designer will judge this frame by frame.')
+    expect(LEGACY_INSTRUCTIONS).toHaveLength(4)
+    expect(LEGACY_INSTRUCTIONS[2]).toContain('## Quality bar\nA senior motion designer will judge this frame by frame.')
     expect(LEGACY_INSTRUCTIONS.some((l) => l === AGENT_INSTRUCTIONS)).toBe(false)
   })
 

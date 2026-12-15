@@ -12,7 +12,7 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 ## Phase 2: working
 - **Editors.** An editor is one Claude or ChatGPT account. Add as many as you like in Settings ›
   Editors or from the editor picker. Each separate account signs in through a private window (Claude)
-  or a one-time device code (ChatGPT) and keeps its sign-in in its own folder under
+  or the browser you choose (ChatGPT) and keeps its sign-in in its own folder under
   `data/editors/<id>`, so several accounts work at the same time. Made Studio never sees passwords or
   tokens. "This computer's existing sign-in" reuses `claude auth login` / `codex login`. Each editor
   has its own name, model, effort and default role. You choose the editor when creating a video and
@@ -215,10 +215,8 @@ Gaps inside built areas:
 
 ## Known issues
 - Signing a *separate* account all the way in has not been tested end to end (it needs your own
-  login). The sign-in windows and device code open correctly. If Google sign-in refuses the private
-  window, use "Use my browser instead".
-- ChatGPT device sign-in may need "device code authorisation for Codex" turned on in ChatGPT's
-  security settings; the dialog says so.
+  login). The sign-in pages open correctly. If Google sign-in refuses the private window, use "Use my
+  browser instead" (Claude) or "Choose another browser" (ChatGPT).
 - Codex's Windows sandbox cannot start the render browser or FFprobe, so Codex only lints. Made
   Studio runs the full check after it finishes. Unknown whether a separate ChatGPT editor needs the
   sandbox set up again.

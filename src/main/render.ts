@@ -6,7 +6,7 @@ import type { ChildProcess } from 'node:child_process'
 import { z } from 'zod'
 import { FORMATS, type FormatId, type Project, type QaItem, type RenderJob, type RenderSettings, type StudioEvent } from '@shared/types'
 import type { Database } from './db'
-import { dirs, hyperframesCli, log } from './env'
+import { dirs, hyperframesCli, hyperframesNodeArgs, log } from './env'
 import { hf, timeline } from './hyperframes'
 import { flashItems, loudnessItems, loudnessPlan, loudnormArgs, loudnormFilter, parseLoudnorm } from '@shared/platform-checks'
 import type { Locks } from './locks'
@@ -216,7 +216,7 @@ export class RenderQueue {
     const logFile = createWriteStream(this.logPath(job.id), { flags: 'a' })
     logFile.on('error', (error) => log('error', 'render log', error))
     const gate = progressGate()
-    const result = await run(nodeBin(), [hyperframesCli, ...args], {
+    const result = await run(nodeBin(), [...hyperframesNodeArgs, hyperframesCli, ...args], {
       cwd: project.dir, timeoutMs: 4 * 3600_000,
       env: childEnv(concurrency > 1 ? { HYPERFRAMES_RENDER_LOCK: 'off' } : {}),
       onSpawn: (child) => { handle.child = child; if (handle.cancelled) killTree(child) },

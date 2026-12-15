@@ -7,9 +7,10 @@ import {
   type Analysis, type BinEntry, type FinanceSummary, type PortfolioPiece, type RecordKind, type RecordTypes, type Reminder
 } from '@shared/business'
 import {
-  guideOf, hasGuide, keyFrames, mergeGuide, partLabel, styleFile, stylePatch, taught,
+  guideOf, hasGuide, keyFrames, mergeGuide, partLabel, styleFile, stylePatch, styleMotion, taught, workingGuide,
   type Style, type StyleExample, type StyleInput, type StylePatch, type StyleProposal, type StyleVersion
 } from '@shared/style'
+import type { MotionTarget } from '@shared/motion'
 import { clientFromProspect, prospectFromLead, type LeadSuggestion } from '@shared/outreach'
 import { balanceToInvoice, nextInvoiceNumber } from '@shared/invoice'
 import { split } from '@shared/proposals'
@@ -261,7 +262,7 @@ export class Business {
   }
 
   /** What was measured in one reference. A reference removed meanwhile is left out. */
-  setExampleStudy(id: string, exampleId: string, study: Pick<StyleExample, 'facts' | 'frames'>): Style {
+  setExampleStudy(id: string, exampleId: string, study: Pick<StyleExample, 'facts' | 'frames' | 'motion'>): Style {
     const style = this.get('styles', id)
     return this.save('styles', id, { ...style, examples: style.examples.map((e) => (e.id === exampleId ? { ...e, ...study } : e)) })
   }
@@ -297,7 +298,7 @@ export class Business {
       const exampleId = randomUUID()
       const target = join(folder, `${exampleId.slice(0, 8)}-${basename(source).replace(/[^\w.-]+/g, '-').slice(-80)}`)
       copyFileSync(source, target)
-      return { id: exampleId, path: target, name: basename(source, extname(source)).slice(0, 300), facts: '', frames: [], learnt: false }
+      return { id: exampleId, path: target, name: basename(source, extname(source)).slice(0, 300), facts: '', frames: [], motion: null, learnt: false }
     })
     return this.save('styles', id, { ...style, examples: [...style.examples, ...added] })
   }
@@ -309,6 +310,12 @@ export class Business {
     if (gone?.path && isInside(dirs.styles, gone.path)) rmSync(gone.path, { force: true })
     if (gone) rmSync(join(this.styleFolder(id), 'study', gone.id), { recursive: true, force: true })
     return this.save('styles', id, { ...style, examples: style.examples.filter((e) => e.id !== exampleId) })
+  }
+
+  /** How much the project's style moves, as measured in its references. */
+  motionOf(project: Project): MotionTarget | null {
+    const style = project.styleId ? this.list('styles').find((s) => s.id === project.styleId) : undefined
+    return style ? styleMotion(style) : null
   }
 
   /**
@@ -334,7 +341,7 @@ export class Business {
     // Files removed from the style, or left by a style the project no longer uses, go too.
     const wanted = new Set(sources.map((s) => s.name))
     for (const name of readdirSync(folder)) if (!wanted.has(name)) rmSync(join(folder, name), { force: true })
-    writeFileAtomic(file, styleFile({ ...style, examples }, (f) => `studio/style/${flat(f)}`))
+    writeFileAtomic(file, styleFile({ ...style, ...workingGuide(style), examples }, (f) => `studio/style/${flat(f)}`))
     return style.name
   }
 

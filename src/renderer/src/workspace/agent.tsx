@@ -1,18 +1,19 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
-  ArrowUp, Bookmark, Brain, Check, ChevronRight, CircleAlert, CircleX, Clock, Copy, FileDiff, FileText, LoaderCircle,
+  ArrowUp, Bookmark, Brain, Check, ChevronRight, CircleAlert, CircleX, Clock, Copy, FileDiff, FileText, Folder, FolderPlus, LoaderCircle,
   Paperclip, Pencil, Eye, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen, ChevronDown
 } from 'lucide-react'
 import { EDIT_ROLES, ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId, type StudioProgress } from '@shared/types'
 import { pathSteps, quickEdits, type PathStep } from '@shared/quick-edits'
 import { ago, api, attempt, cx, duration, roughAssembly, timecode, useApp } from '../lib'
 import { NEAR_LIMIT, peakUse, roomiestEditor, usageSummary } from '@shared/limits'
-import { Button, Dialog, IconButton, Menu, Segmented, Select, Textarea, Tip } from '../ui'
+import { Button, Dialog, IconButton, Menu, Select, Textarea, Tip } from '../ui'
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
 import { VERSION_BRIEF, compose, seek, useWork } from './store'
-import { References } from './references'
+import { ReferenceBoard, ReferenceStrip, useReferences } from './references'
 import { isCompositionEdit, projectFileUrl, reviewLabel, reviewPrompt } from '@shared/review'
+import { folderLabel } from '@shared/attachments'
 import { droppedPaths, importAndAttach } from '../pages/actions'
 
 type Starter = { label: string; short: string; note: string; role: RoleId; text: string }
@@ -117,7 +118,7 @@ const Session = memo(function Session({ session, latest, dir, onResend, onFix, o
               {(e.range || e.time !== null) && <button type="button" onClick={() => seek(e.range ? e.range[0] : e.time!)} className="tnum rounded-sm bg-accent-soft px-1 font-mono text-accent">{e.range ? `${timecode(e.range[0])}–${timecode(e.range[1])}` : timecode(e.time!)}</button>}
             </div>
             <p className="selectable whitespace-pre-wrap">{e.text}</p>
-            {e.attachments.length > 0 && <p className="mt-1 truncate text-2xs text-fg-3">{e.attachments.map((a) => a.split('/').pop()).join(', ')}</p>}
+            {e.attachments.length + (e.folders?.length ?? 0) > 0 && <p className="mt-1 truncate text-2xs text-fg-3">{[...(e.folders ?? []).map(folderLabel), ...e.attachments.map((a) => a.split('/').pop())].join(', ')}</p>}
           </div>
         )
         if (e.t === 'text') return <p key={e.id} data-testid="agent-text" className="selectable py-0.5 whitespace-pre-wrap">{rich(e.text)}</p>
@@ -269,7 +270,7 @@ function QuickEdits({ built, moment }: { built: boolean; moment: boolean }) {
 }
 
 export function AgentPanel({ project }: { project: Project }) {
-  const { sessions, busy, draft, attachments, time, range, projectId } = useWork()
+  const { sessions, busy, draft, attachments, folders, time, range, projectId } = useWork()
   const [dropping, setDropping] = useState(false)
   const { settings, agents } = useApp()
   const editors = useApp((s) => s.editors) ?? []
@@ -290,7 +291,7 @@ export function AgentPanel({ project }: { project: Project }) {
   const [consent, setConsent] = useState<AgentRequest | null>(null)
   const [handoff, setHandoff] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  const [view, setView] = useState<'chat' | 'refs'>('chat')
+  const { refs, styles, styleId, setStyle, choose, picker } = useReferences(project)
   const recall = useRef(-1)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
@@ -317,12 +318,12 @@ export function AgentPanel({ project }: { project: Project }) {
   useEffect(() => { const on = (e: Event) => setRole((e as CustomEvent<RoleId>).detail); window.addEventListener('studio:role', on); return () => window.removeEventListener('studio:role', on) }, [])
   // A quick edit, a path step or a clip action filled the composer: put the caret at the end, ready to add detail.
   useEffect(() => {
-    const on = () => requestAnimationFrame(() => { const el = input.current; if (!el) return; setView('chat'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); el.scrollTop = el.scrollHeight })
+    const on = () => requestAnimationFrame(() => { const el = input.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); el.scrollTop = el.scrollHeight })
     window.addEventListener('studio:compose', on)
     return () => window.removeEventListener('studio:compose', on)
   }, [])
   useEffect(() => { sessionStorage.setItem(`draft:${projectId}`, draft) }, [draft, projectId])
-  useLayoutEffect(() => { if (pinned.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight }, [sessions])
+  useLayoutEffect(() => { if (sessions?.length && pinned.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight }, [sessions])
 
   const request = (text: string, over: Partial<AgentRequest> = {}): AgentRequest => ({
     projectId: project.id, agent, editorId: editor?.id ?? null, model, effort: efforts.includes(effort) ? effort : '', role, text,
@@ -341,11 +342,10 @@ export function AgentPanel({ project }: { project: Project }) {
     const sent = await attempt(() => api('agent.send', req), 'Not sent')
     setSending(false)
     if (!sent) return
-    setView('chat')
-    if (clear) { useWork.setState({ draft: '', attachments: [] }); setUseTime(false); recall.current = -1 }
+    if (clear) { useWork.setState({ draft: '', attachments: [], folders: [] }); setUseTime(false); recall.current = -1 }
     await useWork.getState().loadHistory()
   }
-  const send = () => { if (draft.trim() && !busy && !sending) void submit(request(draft.trim()), true) }
+  const send = () => { if (draft.trim() && !busy && !sending) void submit(request(draft.trim(), { folders }), true) }
   // A version just made (W2): its reflow brief fills the composer, and goes to the editor when asked to.
   const editorsLoaded = editors.length > 0
   useEffect(() => {
@@ -361,7 +361,7 @@ export function AgentPanel({ project }: { project: Project }) {
     const same = editors.find((e) => e.id === s.editorId)
     void submit(request(text ?? s.prompt, {
       ...(same ? { agent: same.provider, editorId: same.id, model: s.model, effort: s.effort } : {}), role: s.role, resume: !!text,
-      time: user?.time ?? null, range: user?.range ?? null, attachments: user?.attachments ?? []
+      time: user?.time ?? null, range: user?.range ?? null, attachments: user?.attachments ?? [], folders: user?.folders ?? []
     }), false)
   }
   const prompts = (sessions ?? []).map((s) => s.prompt).reverse()
@@ -419,29 +419,30 @@ export function AgentPanel({ project }: { project: Project }) {
             <Button size="sm" onClick={() => pickEditor(roomier.id)}>Use {roomier.name}</Button>
           </div>
         )}
-        {!!sessions?.length && <div className="px-1"><Segmented plain label="Editor panel" value={view} onChange={setView} options={[{ value: 'chat', label: 'Conversation' }, { value: 'refs', label: 'References and style' }]} /></div>}
       </div>
 
       {agent !== 'manual' && <Path project={project} built={built} onFix={() => void fixIssues()} />}
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto" aria-live="polite"
         onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
-        {sessions === null ? <div className="space-y-2 p-3"><div className="skeleton h-14 rounded-md" /><div className="skeleton h-7 rounded-sm" /></div>
-          : !sessions.length || view === 'refs' ? <References project={project} />
+        {sessions === null || refs === null ? <div className="space-y-2 p-3"><div className="skeleton h-14 rounded-md" /><div className="skeleton h-7 rounded-sm" /></div>
+          : !sessions.length ? <ReferenceBoard refs={refs} styles={styles} styleId={styleId} onStyle={setStyle} onChoose={choose} />
           : sessions.map((s, i) => <Session key={s.id} session={s} latest={i === sessions.length - 1} dir={project.dir} onResend={resend} onFix={fixIssues} onReview={sendReview} />)}
       </div>
 
       <div className="shrink-0 p-2.5 pt-2">
+        {refs && !!sessions?.length && <ReferenceStrip refs={refs} styles={styles} styleId={styleId} onStyle={setStyle} onChoose={choose} />}
         {!running && !draft.trim() && agent !== 'manual' && <QuickEdits built={built} moment={!!range || useTime} />}
-        {/* Files dropped here (from File Explorer or the asset library) are copied into the project and attached. */}
+        {/* Files and folders dropped here (from File Explorer or the asset library) are copied into the project and attached. */}
         <div data-testid="prompt-box" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDropping(true) } }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false) }}
-          onDrop={(e) => { e.preventDefault(); setDropping(false); void importAndAttach(projectId, droppedPaths(e.dataTransfer.files), useWork.getState().attach) }}
+          onDrop={(e) => { e.preventDefault(); setDropping(false); void importAndAttach(projectId, droppedPaths(e.dataTransfer.files), useWork.getState()) }}
           className={cx('rounded-[12px] border border-[var(--glass-edge)] bg-field shadow-[inset_0_1px_0_var(--glass-top)] transition-[border-color,box-shadow] duration-100 focus-within:border-accent focus-within:shadow-[0_0_0_3px_var(--accent-ring)]', dropping && 'border-accent bg-accent-soft')}>
-          {(attachments.length > 0 || range || useTime) && (
-            <div className="flex flex-wrap gap-1 px-2 pt-2" data-testid="context-chips">
+          {(attachments.length > 0 || folders.length > 0 || range || useTime) && (
+            <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto px-2 pt-2" data-testid="context-chips">
               {range ? <Chip icon={Clock} label={`${timecode(range[0])}–${timecode(range[1])}`} onRemove={() => useWork.setState({ range: null })} />
                 : useTime && <Chip icon={Clock} label={`At ${timecode(time)}`} onRemove={() => setUseTime(false)} />}
+              {folders.map((f) => <Chip key={f.files[0].relPath} icon={Folder} label={folderLabel(f)} onRemove={() => useWork.setState({ folders: folders.filter((x) => x !== f) })} />)}
               {attachments.map((a) => <Chip key={a.relPath} icon={Paperclip} label={a.relPath.split('/').pop()!} image={a.url} onRemove={() => useWork.setState({ attachments: attachments.filter((x) => x !== a) })} />)}
             </div>
           )}
@@ -460,7 +461,11 @@ export function AgentPanel({ project }: { project: Project }) {
           <div className="flex items-center gap-1 px-1.5 pb-1.5">
             <IconButton label={useTime ? 'Remove timestamp' : 'Reference the current timestamp'} icon={Clock} active={useTime || !!range} disabled={!!range} onClick={() => setUseTime(!useTime)} />
             <IconButton label="Attach project files" icon={Paperclip} onClick={async () => {
-              await importAndAttach(projectId, await api('dialog.files', { title: 'Choose files to import and attach' }), useWork.getState().attach)
+              await importAndAttach(projectId, await api('dialog.files', { title: 'Choose files to import and attach' }), useWork.getState())
+            }} />
+            <IconButton label="Attach a folder" icon={FolderPlus} onClick={async () => {
+              const folder = await api('dialog.folder', { title: 'Choose a folder to import and attach' })
+              if (folder) await importAndAttach(projectId, [folder], useWork.getState())
             }} />
             <Presets draft={draft} />
             {agent !== 'manual' && <Select label="Role" className="w-fit !h-6 !rounded-full !border-transparent !bg-transparent !px-2 !text-2xs !text-fg-3 !shadow-none hover:!bg-hover" value={role} options={(Object.keys(ROLES) as RoleId[]).map((value) => ({ value, label: ROLES[value].label }))} onChange={(v) => { setRole(v); localStorage.setItem('role', v) }} />}
@@ -473,6 +478,7 @@ export function AgentPanel({ project }: { project: Project }) {
         {(busy === 'render' || agent === 'manual') && <p className="mt-1.5 truncate px-1 text-2xs text-fg-4">{busy === 'render' ? 'Editing is paused while this project renders.' : 'Nothing is sent. You paste the prompt where you choose.'}</p>}
       </div>
 
+      {picker}
       <SignInDialog editor={signing} onClose={() => setSigning(null)} />
       <Dialog open={!!consent} onClose={() => setConsent(null)} title={`Send project content to ${consent?.agent === 'claude' ? 'Anthropic' : 'OpenAI'}?`}
         footer={<><Button variant="ghost" onClick={() => setConsent(null)}>Cancel</Button><Button variant="primary" onClick={async () => {

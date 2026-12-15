@@ -79,13 +79,20 @@ try {
     assert((await app.windows()).length === 1, 'cancel should close the sign-in window')
   })
 
-  await check('a ChatGPT account signs in with a device code in a private window', async () => {
+  await check('a ChatGPT account offers the installed browsers and opens the sign-in page', async () => {
     await page.getByRole('button', { name: 'Add editor' }).click()
     await page.getByRole('radio', { name: 'ChatGPT · Codex' }).click()
     await page.getByLabel('Name', { exact: true }).fill('ChatGPT second account')
     await page.getByRole('button', { name: 'Add and sign in' }).click()
-    const code = await page.getByTestId('device-code').textContent({ timeout: 60_000 })
-    assert(/^[A-Z0-9]{4}-[A-Z0-9]{4,8}$/.test(code.trim()), `odd device code ${code}`)
+    const choice = page.getByTestId('browser-choice')
+    await choice.waitFor({ timeout: 20_000 })
+    const listed = await call('editors.browsers')
+    assert(listed.length && listed.every((b) => !('file' in b)), 'browsers should be listed without their paths')
+    assert(await choice.getByRole('radio').count() === listed.length + 1, 'every browser and the private window should be offered')
+    await s.shot('p2-02-codex-browsers')
+    // The private window keeps this test out of your real browser.
+    await choice.getByRole('radio', { name: /Private window/ }).check()
+    await page.getByRole('button', { name: 'Open sign-in page' }).click()
     let urls = []
     for (let i = 0; i < 40 && !urls.some((u) => u.startsWith('https://auth.openai.com/')); i++) {
       await page.waitForTimeout(500)
