@@ -111,6 +111,7 @@ export function rebuildPrompt(e: PartExample, sheets: string[]): string {
 export interface CorrectInput {
   score: { pass: boolean; mean: number; worst: number[]; missing: string[] } | null
   pairs: string[]; errors: string[]; /** The last look: nothing more may be changed. */ last: boolean
+  /** The answer before this one could not be read. */ again?: boolean
 }
 export function correctPrompt(e: PartExample, o: CorrectInput): string {
   const at = (t: number) => `${t.toFixed(2)}s (frame ${Math.round(t * e.fps) + 1})`
@@ -121,17 +122,20 @@ export function correctPrompt(e: PartExample, o: CorrectInput): string {
     o.pairs.length ? `Open every one of these pictures: ${o.pairs.join(', ')}. In each, the original is above and yours is below, at the same moments. Every frame of yours is also in compare/frames, with the same numbers as study/frames, so open matching frames wherever something moves fast.` : '',
     o.score ? `The measurement ${o.score.pass ? 'passed' : 'has NOT passed, so there is at least one fault to find'}. It differs most at ${o.score.worst.map(at).join(', ') || 'no one moment'}.${o.score.missing.length ? ` Something in the original is missing from yours at ${o.score.missing.join(', ')}.` : ''}` : '',
     'Be a hard judge. Look for: wrong timing, a move that is too slow or too even, missing blur, a layer that does not move on its own, wrong sizes, weights or spacing of type, missing shadows or texture, anything that pops. A slightly different font is not a fault when the size, weight and width match.',
+    o.again ? 'You were asked this before, and your answer could not be read. Answer with the JSON at the end of this message and nothing else, with "faults" as a list of plain sentences. Write any double quote inside a sentence as \\".' : '',
     o.last ? 'This is the last look. Change nothing: only list the faults that remain.' : 'List the faults you see, then fix every one in rebuild/index.html, worst first, and check your snapshots. If there are none worth fixing, change nothing.',
     PHOTOS, BUILD_RULES, MOVES_HELP,
     `${JSON_ONLY}\n{${MOVES_SHAPE.replace('"faults":[]', '"faults":[],"small":[]')}}\nBoth lists are about the version you were shown, in plain words a video maker understands, even where you have now fixed it.\nfaults: only those someone would notice if they watched the two one after the other at normal speed. Be honest: this decides whether the rebuild is good enough to learn from.\nsmall: everything else, such as a slightly different font or a few pixels.`
   ].filter(Boolean).join('\n\n')
 }
 
+/** Null when it cannot be read. An answer without a usable list of faults says nothing, which is not the same as no faults. */
 export function readRebuild(text: string): { moves: Move[]; fontNote: string; faults: string[]; small: string[] } | null {
   const data = objectIn(text)
-  if (!data) return null
+  const faults = strings(data?.faults, 12, 300)
+  if (!data || !Array.isArray(data.faults) || (data.faults.length && !faults.length)) return null
   const moves = listOf(data.moves).flatMap((m) => { const r = moveSchema.safeParse({ ...m, name: oneLine(m.name).slice(0, 80) }); return r.success ? [r.data] : [] }).slice(0, 60)
-  return { moves, fontNote: oneLine(data.fontNote).slice(0, 300), faults: strings(data.faults, 12, 300), small: strings(data.small, 12, 300) }
+  return { moves, fontNote: oneLine(data.fontNote).slice(0, 300), faults, small: strings(data.small, 12, 300) }
 }
 
 // ---------------------------------------------------------------- learning a part
