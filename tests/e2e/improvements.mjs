@@ -113,8 +113,9 @@ try {
     await index.waitFor()
     await index.getByRole('button', { name: 'Business' }).click()
     await wait(400)
-    const top = await page.locator('#settings-business').boundingBox()
-    assert(top && top.y < 200, `Business not scrolled into view (y=${top?.y})`)
+    // Measured from the top of the scrolling area, so the height of the page header does not matter.
+    const below = await page.locator('#settings-business').evaluate((el) => el.getBoundingClientRect().top - el.closest('.overflow-auto').getBoundingClientRect().top)
+    assert(below >= 0 && below <= 30, `Business not scrolled into view (${below}px below the top)`)
     await page.getByLabel('Payment details').waitFor()
     await page.getByLabel('Find a setting').fill('invoice')
     await wait(200)

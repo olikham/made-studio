@@ -1,5 +1,17 @@
 # User guide
 
+## Your name, and business on or off
+- The first time Made Studio opens it asks for **your name or studio**. It goes on delivery notes and review pages.
+  Skip it and no name is shown. Change it any time in **Settings › Studio**.
+- **Settings › Studio › Business tools** turns clients, leads, proposals, invoices and money on or off, at once.
+  It starts off in a new install, and on if you already used Made Studio.
+- **Off**, Home shows your videos, styles, editors and renders, and nothing about business appears anywhere.
+  Reminders are about deadlines only, and the **Graph** sits under **Make**.
+- Nothing is deleted. Clients, prices and records are kept and come back when you turn it on again. Business items
+  in the bin wait too, and get a fresh 30 days.
+
+Parts of this guide marked *Business tools* need it on.
+
 ## Make a video
 1. **New video** (`Ctrl+N`). Choose the **style** it follows, the platform and length, paste the brief, add footage.
 2. In the editor, pick **Claude** or **Codex**. The **path** under the editor picker shows six steps
@@ -180,12 +192,14 @@ Your references stay on this computer, apart from the frames the editor you chos
 - **Deliver** asks you to confirm the visual checklist, then creates
   `Exports\client\project\v1\` with the video, `captions.srt` and `captions.vtt` (when there is
   logged speech), the cover (when chosen), a plain `README.txt` for the client and `delivery.json`.
+  With *Business tools* off the folder is `Exports\videos\project\v1\`.
   From the second delivery on, the README lists the QA issues closed since the last one. **Also make
   a .zip** puts one archive beside the folder. Source files are included only if you switch that on.
   Nothing is sent: attach the folder or zip yourself.
 - **Review page.** **More → Make review page…** creates `review-v1\` with the video and
   `review.html`. The client opens it in any browser, pauses where something should change, writes a
-  note (or presses `N`), then **Copy notes**. Paste what they send back into **QA → Client notes**:
+  note (or presses `N`), then **Copy notes**. Paste what they send back into **QA → Client notes**
+  (**Paste feedback** with *Business tools* off):
   every note becomes a timed issue. The page works offline and uploads nothing. Browsers cannot play
   ProRes MOV, so review an MP4.
 - **Compare.** **More → Compare with…** plays two renders of the project together, side by side or
@@ -223,6 +237,8 @@ composition's own scripts run in a sandboxed browser during preview, check and r
 compositions you trust.
 
 ## Clients
+*Business tools*
+
 **Clients** holds contact details, socials, pricing, retainer, notes and testimonials. Add a brand kit
 per brand; choosing that client and brand in **New video** copies the kit into the brief. A client's
 page lists its projects, invoices and payments.
@@ -234,6 +250,8 @@ piece or style moves it to the bin straight away: it leaves every list and figur
 links come back too) and **Delete for good**, which asks first. After 30 days it goes for good.
 
 ## Opportunities and analysis
+*Business tools*
+
 Paste a listing with **Add opportunity**. "Read it with an editor" fills the empty fields; values
 marked **AI** are the editor's reading, and editing a field confirms it. **Draft reply** writes an
 application using portfolio pieces you are allowed to show. Copy it, send it yourself, then press
@@ -241,6 +259,8 @@ application using portfolio pieces you are allowed to show. Copy it, send it you
 there so foreign budgets count in pounds.
 
 ## Outreach
+*Business tools*
+
 Add prospects or import a CSV. Import only adds people who are not already in the list. Research and
 drafts run on the editor you choose beside each button. Made Studio never sends anything: after sending a message yourself,
 press "I sent it" to log it and set a follow-up.
@@ -266,6 +286,8 @@ press "I sent it" to log it and set a follow-up.
   lead source.
 
 ## Portfolio
+*Business tools*
+
 Add pieces by hand or from a project's latest render. Client work needs the client's permission
 before it can be marked published or used in replies.
 
@@ -295,6 +317,8 @@ queue. **Deliver** can include them beside the main video as `…-hook-a.mp4`, `
 `…-hook-c.mp4`, with a README line on how to test them.
 
 ## Results and case studies
+*Business tools*
+
 A week after a delivery, Home lists it under **Results** until you record how it did (it stops asking
 after 45 days). Type the numbers from the platform's own analytics: views, how much was watched,
 average watch time, clicks, sales, the date you read them. Nothing is fetched from any platform.
@@ -307,6 +331,8 @@ page in the house style. Client work needs the client's permission first. A prop
 three case studies, which print after its options.
 
 ## Your weeks (capacity)
+*Business tools*
+
 Home and Finances show the next six weeks as bars: the hours your booked projects still need, against
 **Hours a week for client work** (Settings → Business; 30 to start). Each project counts what its kind
 of video usually takes (the median of your last ten finished ones, from logged time, or the editors'
@@ -318,6 +344,8 @@ job lands. If there are not enough free hours before the deadline it says so and
 earliest deadline that fits (on a listing, **Use …** sets it). It never stops you accepting.
 
 ## Finances
+*Business tools*
+
 Create invoices, record payments against them, and log expenses and time. Received money, outstanding
 invoices, booked work and profit before tax are shown separately. Goals are set in Settings; the
 December 2026 target is 2,000 GBP profit.

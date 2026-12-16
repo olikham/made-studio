@@ -1,5 +1,17 @@
 # Status — 16 December 2026
 
+## Business on or off: built
+- **Settings › Studio › Business tools** hides or shows everything about clients, leads, proposals, invoices and money,
+  at once and without deleting anything. Off for a new install, on for existing data. The rules are in `src/shared/mode.ts`.
+- A new install asks once for a name or studio, which can be skipped. It replaces "Made by Ollie" on delivery notes,
+  review pages and template sign-offs; existing data keeps "Made by Ollie" and is not asked.
+- **Tested** in `tests/mode.test.ts` and `tests/e2e/business-mode.mjs`, which searches every main screen for business words
+  with it off, switches it on, off and on, and checks the saved records are unchanged.
+- **Left as it is:** the instructions sent to editors behind the scenes still speak of "client video" as a standard of
+  quality.
+- **Before selling the app:** prices are in pounds only, and each buyer needs their own Claude or ChatGPT plan, whose
+  terms for use inside a paid app have not been checked. The app's publisher name and id are still the owner's.
+
 ## Parts library (stage 1 of the storyboard overhaul): built, not yet trained on real examples
 - **Library › Parts**: add references, review the pieces found, keep some, and the editor you choose rebuilds each
   one, learns the part and makes two samples to approve or send back. A part is only learnt when you press **Learn** on it,
