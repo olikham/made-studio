@@ -6,7 +6,7 @@ import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import type { Client, Invoice } from '@shared/business'
 import type { AgentSession, Asset, Project, ProjectStatus } from '@shared/types'
-import { api, useApp, type Page, type Ref } from './lib'
+import { api, useApp, useBusiness, type Page, type Ref } from './lib'
 
 export const NODE_KINDS = ['client', 'brand', 'project', 'asset', 'tag', 'editor', 'invoice'] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
@@ -131,16 +131,20 @@ export function buildGraph(projects: Project[], clients: Client[], invoices: Inv
   return { nodes, links, byId, neighbours }
 }
 
+/** The kinds shown: clients, their brand kits and invoices belong to the business side. */
+export const kindsFor = (business: boolean): readonly NodeKind[] => (business ? NODE_KINDS : NODE_KINDS.filter((k) => k !== 'client' && k !== 'brand' && k !== 'invoice'))
+
 export function useStudioGraph(): StudioGraph {
   useWatchSources()
   const projects = useApp((s) => s.projects)
   const editors = useApp((s) => s.editors)
+  const business = useBusiness()
   const { clients, invoices, assets, sessions } = useSources()
   return useMemo(() => ({
-    ...buildGraph(projects, clients ?? [], invoices ?? [], assets ?? [], editors ?? [], sessions),
-    clients: clients ?? [],
+    ...buildGraph(projects, (business && clients) || [], (business && invoices) || [], assets ?? [], editors ?? [], sessions),
+    clients: (business && clients) || [],
     ready: clients !== null
-  }), [projects, clients, invoices, assets, editors, sessions])
+  }), [projects, clients, invoices, assets, editors, sessions, business])
 }
 
 /** Nodes within `depth` links of a node, including it. */

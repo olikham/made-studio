@@ -2,11 +2,14 @@
  * One-click instructions a professional editor gives most often, written out in full so every editor
  * gets the same precise brief. Which ones show depends on what the project has and what is selected.
  */
+import { plainPrompt } from './mode'
 import type { RoleId } from './types'
 
 export interface QuickEdit { id: string; label: string; hint: string; role: RoleId; text: string }
 
 export interface QuickContext {
+  /** Business is on, so there may be a client to please. */
+  business?: boolean
   /** A range or a moment is attached to the request. */
   moment: boolean
   /** The footage log found speech. */
@@ -63,7 +66,7 @@ const MOMENT: QuickEdit[] = [
 /** The quick edits that make sense now, most useful first. */
 export function quickEdits(c: QuickContext): QuickEdit[] {
   if (c.moment) return MOMENT
-  return VIDEO.filter((q) => !q.when || q.when(c)).map(({ when: _when, ...q }) => q)
+  return VIDEO.filter((q) => !q.when || q.when(c)).map(({ when: _when, ...q }) => ({ ...q, hint: plainPrompt(q.hint, c.business ?? true), text: plainPrompt(q.text, c.business ?? true) }))
 }
 
 export interface PathStep { id: 'analyse' | 'direction' | 'storyboard' | 'build' | 'review' | 'fix'; label: string; done: boolean }

@@ -11,7 +11,7 @@ import { hf, timeline } from './hyperframes'
 import { flashItems, loudnessItems, loudnessPlan, loudnormArgs, loudnormFilter, parseLoudnorm } from '@shared/platform-checks'
 import type { Locks } from './locks'
 import { audioLevels, probe, thumbnail, type Probe } from './media'
-import { mediaUrl, renameWithRetry, slugify, writeFileAtomic } from './paths'
+import { exportFolder, mediaUrl, renameWithRetry, slugify, writeFileAtomic } from './paths'
 import { coverPaths } from './covers'
 import { zipFolder } from './zip'
 import { writeReviewPage } from './review-page'
@@ -330,11 +330,13 @@ export class RenderQueue {
     if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render can be reviewed.')
     if (job.settings.format === 'mov') throw new Error('Browsers cannot play ProRes MOV. Render an MP4 (a Review quality render is enough) for the review page.')
     const project = this.projects.require(job.projectId)
-    const root = join(this.settings.get().exportsDir, slugify(project.client || 'no-client'), slugify(project.name))
+    const { exportsDir, businessTools, businessName: by } = this.settings.get()
+    const root = exportFolder(exportsDir, project, businessTools)
+    const client = businessTools ? project.client : ''
     let version = 1
     while (existsSync(join(root, `review-v${version}`))) version++
     const folder = join(root, `review-v${version}`)
-    const page = await writeReviewPage(folder, job.output, { title: project.name, client: project.client, version, key: `${project.id}:${job.id}` })
+    const page = await writeReviewPage(folder, job.output, { title: project.name, client, by, version, key: `${project.id}:${job.id}` })
     const archive = zip ? `${folder}-${slugify(project.name)}.zip` : null
     if (archive) await zipFolder(folder, archive)
     return { folder, page, zip: archive }
@@ -388,7 +390,9 @@ export class RenderQueue {
     if (job.status !== 'completed' || !existsSync(job.output)) throw new Error('Only a completed render can be delivered.')
     if (job.qa.some((q) => q.status === 'fail')) throw new Error('This render failed a quality check. Fix it and render again before delivering.')
     const project = this.projects.require(job.projectId)
-    const root = join(this.settings.get().exportsDir, slugify(project.client || 'no-client'), slugify(project.name))
+    const { exportsDir, businessTools, businessName: by } = this.settings.get()
+    const root = exportFolder(exportsDir, project, businessTools)
+    const client = businessTools ? project.client : ''
     let version = 1
     while (existsSync(join(root, `v${version}`))) version++
     const folder = join(root, `v${version}`)
@@ -436,7 +440,7 @@ export class RenderQueue {
       hooks.push({ name: h.name, file, jobId: hjob.id })
     }
     const note = deliveryNote({
-      project: project.name, client: project.client, version, file: name, job,
+      project: project.name, client, by, version, file: name, job,
       width: info?.width ?? project.width, height: info?.height ?? project.height, duration: info?.duration ?? project.duration,
       captions, cover, sourceIncluded: includeSource, fixed, deliveredAt
     })
@@ -446,7 +450,7 @@ export class RenderQueue {
     ].filter(Boolean)
     writeFileAtomic(join(folder, 'README.txt'), sections.length ? `${note.trimEnd()}\n\n${sections.join('\n\n')}\n` : note)
     writeFileAtomic(join(folder, 'delivery.json'), JSON.stringify({
-      project: project.name, client: project.client, version, file: name, deliveredAt: deliveredAt.toISOString(),
+      project: project.name, ...(businessTools ? { client } : {}), version, file: name, deliveredAt: deliveredAt.toISOString(),
       settings: job.settings, checks: job.qa, sourceIncluded: includeSource, captions, cover,
       closedIssues: closed.map((i) => i.id), versions: versions.map(({ size, file }) => ({ size, file })),
       hooks: hooks.map(({ name, file }) => ({ name, file }))

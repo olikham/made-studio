@@ -4,7 +4,7 @@ import type { Reminder } from '@shared/business'
 import type { Style } from '@shared/style'
 import type { Project } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
-import { ago, api, attempt, cx, daysUntil, deadlineText, useApp, useShortcuts, type Page as PageId } from '../lib'
+import { ago, api, attempt, cx, daysUntil, deadlineText, useApp, useBusiness, useShortcuts, type Page as PageId } from '../lib'
 import { Button, Cover, Empty, Kbd, Progress, Status } from '../ui'
 import { importFootage } from './actions'
 import { useAssets } from './assets'
@@ -68,6 +68,7 @@ function Frame({ project, still, className }: { project: Project; still?: string
 
 function Continue({ project }: { project: Project }) {
   const sc = useShortcuts()
+  const business = useBusiness()
   const { assets } = useAssets(project.id)
   const still = assets?.find((a) => a.thumbUrl && !a.missing)?.thumbUrl
   const due = deadlineText(project.deadline)
@@ -86,9 +87,9 @@ function Continue({ project }: { project: Project }) {
           Pick up where you left off
         </p>
         <p className="mt-4 truncate font-display text-[64px] leading-[0.9] tracking-[-0.02em]">{project.name}</p>
-        <p className="mt-2 truncate text-[15px] text-fg-3">{[project.client || 'No client', project.type, `${project.width}×${project.height}`].filter(Boolean).join(' · ')}</p>
+        <p className="mt-2 truncate text-[15px] text-fg-3">{[business && (project.client || 'No client'), project.type, `${project.width}×${project.height}`].filter(Boolean).join(' · ')}</p>
         <dl className="mt-6 flex flex-wrap gap-2 text-xs">
-          {[['Status', <Status key="s" status={project.status} />], ['Deadline', <span key="d" className={cx('tnum', due.tone || 'text-fg-2')}>{due.text}</span>], ['Edited', <span key="e" className="text-fg-2">{ago(project.updatedAt)}</span>]].map(([k, v]) => (
+          {[['Status', <Status key="s" status={project.status} />], ...(business || project.deadline ? [['Deadline', <span key="d" className={cx('tnum', due.tone || 'text-fg-2')}>{due.text}</span>]] : []), ['Edited', <span key="e" className="text-fg-2">{ago(project.updatedAt)}</span>]].map(([k, v]) => (
             <div key={k as string} className="flex items-center gap-2 rounded-full border border-line-strong bg-chrome/40 px-3 py-1.5 backdrop-blur-sm"><dt className="text-fg-4">{k}</dt><dd>{v}</dd></div>
           ))}
         </dl>
@@ -191,16 +192,154 @@ function StyleTile({ style }: { style: Style }) {
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening' }
 
-export function Home() {
-  const { projects, renders, editors } = useApp()
+/** A turning sky of everything saved, with the greeting set over it. */
+function Hero({ summary }: { summary: string | null }) {
+  const business = useBusiness()
+  return (
+    <header className="relative isolate h-[500px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_62%,transparent_98%)]">
+      {/* The rim of a planet with light rising behind it, under the turning sky. */}
+      <div aria-hidden className="horizon rise absolute top-[80%] left-[8%] aspect-square w-[130%] rounded-full" style={{ '--i': 2 } as CSSProperties} />
+      <Suspense fallback={null}><Constellation className="absolute inset-y-0 right-0 left-[26%]" /></Suspense>
+      {[[62, 6, 7, 0.5], [84, 2, 9, 3.2], [48, 14, 11, 6], [96, 22, 8, 8.5]].map(([left, top, dur, delay], i) => (
+        <span key={i} aria-hidden className="meteor" style={{ left: `${left}%`, top: `${top}%`, '--dur': `${dur}s`, '--delay': `${delay}s` } as CSSProperties} />
+      ))}
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-chrome/70 via-chrome/20 to-transparent to-55%" />
+      <div className="pointer-events-none relative mx-auto flex h-full max-w-[1200px] flex-col justify-end px-8 pb-28">
+        <p className="rise text-xs font-medium tracking-[0.08em] text-fg-3 uppercase">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <h1 aria-label={greeting()} className="mt-3 font-display text-[92px] leading-[0.88] tracking-[-0.02em]">
+          <span aria-hidden>{[...greeting().split(' ')[0]].map((ch, i) => <span key={i} className="letter-in" style={{ '--i': i, '--d': '150ms' } as CSSProperties}>{ch}</span>)}</span>{' '}
+          <em aria-hidden className="letter-in pr-2" style={{ '--i': 6, '--d': '200ms' } as CSSProperties}><span className="shimmer">{greeting().split(' ')[1]}</span></em>
+        </h1>
+        {summary && <p className="rise mt-4 max-w-md text-[15px] text-fg-2" style={{ '--i': 5 } as CSSProperties}>{summary}</p>}
+        <div className="rise pointer-events-auto mt-6 flex gap-2" style={{ '--i': 6 } as CSSProperties}>
+          <Button variant="primary" size="lg" icon={Plus} className="halo" onClick={() => useApp.setState({ newProject: true })}>Create a video</Button>
+          {business && <Button size="lg" variant="ghost" icon={Network} onClick={() => useApp.getState().go('graph')}>Open the graph</Button>}
+        </div>
+      </div>
+    </header>
+  )
+}
+
+function Styles() {
   const styles = useRecords('styles').items
+  return (
+    <Group title="Styles" count={styles?.length} bare action={<More page="styles" label={styles?.length ? 'All styles' : 'Make one'} />}>
+      {styles?.length ? (
+        <div className={cx('grid gap-3', styles.length > 1 && 'grid-cols-2')}>{styles.slice(0, 4).map((st) => <StyleTile key={st.id} style={st} />)}</div>
+      ) : styles && (
+        <div className="rounded-lg border border-dashed border-line-strong px-4 py-5 text-xs text-fg-3">Save how you like videos cut, with example edits, and every editor follows it.</div>
+      )}
+    </Group>
+  )
+}
+
+function Editors() {
+  const { projects, editors } = useApp()
+  const now = useNow()
+  return (
+    <Group title="Editors" count={editors?.length} action={<More page="editors" label="Manage" />}>
+      {editors?.length ? editors.map((e) => (
+        <button key={e.id} type="button" onClick={() => useApp.getState().go('editors')} className={cx(row, 'relative isolate grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-4 px-5 py-4')}>
+          <span aria-hidden className="absolute inset-y-0 left-0 -z-10 w-40" style={{ background: `radial-gradient(80% 90% at 0% 50%, color-mix(in oklab, ${AURA[e.provider] ?? 'var(--accent)'} ${e.signedIn ? 16 : 5}%, transparent), transparent)` }} />
+          <span className="flex min-w-0 items-center gap-3.5">
+            <span className={cx('relative shrink-0 rounded-full', e.working.length > 0 && 'lit')} style={{ filter: `drop-shadow(0 0 8px color-mix(in oklab, ${AURA[e.provider] ?? 'var(--accent)'} 45%, transparent))` }}>
+              <Monogram editor={e} size={36} />
+              <span className={cx('absolute -right-px -bottom-px size-2.5 rounded-full ring-2 ring-panel', !e.signedIn ? 'bg-fg-4' : e.working.length ? 'bg-accent' : 'bg-ok')} />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[15px] font-semibold tracking-[-0.01em]">{e.name}</span>
+              <span className="block truncate text-2xs text-fg-3">
+                {!e.signedIn ? 'Not signed in' : e.working.length ? `Editing ${projects.find((p) => p.id === e.working[0])?.name ?? 'a project'}` : 'Ready'}
+              </span>
+            </span>
+          </span>
+          {e.signedIn ? <Meter label="5 hours" window={e.usage.fiveHour} now={now} editor={e.name} /> : <span />}
+        </button>
+      )) : editors && (
+        <Empty icon={Bot} title="No editors yet" action={<Button icon={Plus} onClick={() => useApp.setState({ editorsDialog: true })}>Add an editor</Button>}>
+          An editor is one Claude or ChatGPT account that does the editing.
+        </Empty>
+      )}
+    </Group>
+  )
+}
+
+function Renders() {
+  const renders = useApp((s) => s.renders)
+  const running = renders.filter((r) => r.status === 'rendering' || r.status === 'queued')
+  const recent = renders.filter((r) => r.status !== 'rendering' && r.status !== 'queued').slice(0, Math.max(0, 3 - running.length))
+  if (!running.length && !recent.length) return null
+  return (
+    <Group title="Renders" action={<More page="renders" />}>
+      {[...running, ...recent].map((r) => (
+        <button key={r.id} type="button" onClick={() => useApp.getState().go('renders')} className={cx(row, 'flex flex-col gap-1.5 px-4 py-2.5')}>
+          <span className="flex items-center gap-3">
+            <span className="min-w-0 flex-1 truncate">{r.projectName}</span>
+            <span className={cx('tnum text-xs', r.status === 'failed' ? 'text-bad' : r.status === 'completed' ? 'text-ok' : 'text-fg-3')}>
+              {r.status === 'rendering' ? `${Math.round(r.progress)}%` : r.status === 'completed' ? 'Done' : r.status === 'queued' ? 'Waiting' : r.status === 'failed' ? 'Failed' : 'Cancelled'}
+            </span>
+            <span className="w-16 text-right text-2xs text-fg-4">{ago(r.createdAt)}</span>
+          </span>
+          {r.status === 'rendering' && <Progress value={r.progress} label={`Render progress for ${r.projectName}`} />}
+        </button>
+      ))}
+    </Group>
+  )
+}
+
+/** A recent project as its first picture, with when it is due or was last edited. */
+function RecentTile({ project }: { project: Project }) {
+  const { assets } = useAssets(project.id)
+  const due = deadlineText(project.deadline), open = !['delivered', 'archived'].includes(project.status)
+  return (
+    <button type="button" onClick={() => useApp.getState().go('workspace', project.id)} className="lit-hover flex min-w-0 flex-col overflow-hidden rounded-2xl glass text-left">
+      <Frame project={project} still={assets?.find((a) => a.thumbUrl && !a.missing)?.thumbUrl} className="h-36 w-full rounded-none" />
+      <span className="block w-full px-4 py-3">
+        <span className="block truncate text-[14px] font-medium">{project.name}</span>
+        <span className={cx('tnum block truncate text-xs', project.deadline && open ? due.tone : 'text-fg-3')}>{project.deadline && open ? due.text : ago(project.updatedAt)}</span>
+      </span>
+    </button>
+  )
+}
+
+/** Home with business off: the videos, the styles they follow, and who is making them. */
+function EditingHome() {
+  const projects = useApp((s) => s.projects)
+  const [last, ...rest] = projects.filter((p) => p.status !== 'archived')
+  const days = projects.filter((p) => !['delivered', 'archived'].includes(p.status)).map((p) => daysUntil(p.deadline) ?? 99)
+  const due = days.filter((d) => d >= 0 && d <= 7).length, late = days.filter((d) => d < 0).length
+  const count = (n: number, what: string) => (n ? `${n} video${n === 1 ? '' : 's'} ${what}.` : '')
+  return (
+    <div className="h-full overflow-auto">
+      <Hero summary={[count(late, 'overdue'), count(due, 'due this week')].filter(Boolean).join(' ') || null} />
+      <div className="relative z-10 mx-auto -mt-20 flex max-w-[1200px] flex-col gap-12 px-8 pb-16">
+        {last && <div className="rise" style={{ '--i': 6 } as CSSProperties}><Continue project={last} /></div>}
+        {rest.length > 0 && (
+          <div className="rise" style={{ '--i': 7 } as CSSProperties}>
+            <Group title="Recent projects" bare action={<More page="projects" label="All projects" />}>
+              <div className="grid grid-cols-4 gap-3">{rest.slice(0, 4).map((p) => <RecentTile key={p.id} project={p} />)}</div>
+            </Group>
+          </div>
+        )}
+        <div className="rise grid grid-cols-2 items-start gap-9" style={{ '--i': 8 } as CSSProperties}>
+          <Styles />
+          <div className="flex min-w-0 flex-col gap-9"><Editors /><Renders /></div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export const Home = () => (useBusiness() ? <BusinessHome /> : <EditingHome />)
+
+function BusinessHome() {
+  const { projects, editors } = useApp()
   const payments = useRecords('payments').items ?? []
   const invoices = useRecords('invoices').items ?? []
   const opportunities = useRecords('opportunities').items ?? []
   const [reminders, setReminders] = useState<Reminder[]>([])
   const [recording, setRecording] = useState<Reminder | null>(null)
   const results = useRecords('results').items ?? []
-  const now = useNow()
   // Deadlines, unpaid invoices and follow-ups follow any record saved anywhere in the app.
   useEffect(() => {
     void attempt(() => api('business.reminders', { days: 7 })).then((x) => x && setReminders(x))
@@ -216,8 +355,6 @@ export function Home() {
     })
     .filter((x) => !!x).sort((a, b) => a.order - b.order)
   const last = projects.find((p) => p.status !== 'archived')
-  const running = renders.filter((r) => r.status === 'rendering' || r.status === 'queued')
-  const recent = renders.filter((r) => r.status !== 'rendering' && r.status !== 'queued').slice(0, Math.max(0, 3 - running.length))
   const needs = attention.length + reminders.length
   const dueSoon = active.filter((p) => { const d = daysUntil(p.deadline); return d !== null && d !== undefined && d >= 0 && d <= 7 }).length
   const ready = (editors ?? []).filter((e) => e.signedIn && !e.working.length).length
@@ -229,28 +366,7 @@ export function Home() {
 
   return (
     <div className="h-full overflow-auto">
-      {/* The studio at a glance: a turning sky of everything saved, with the greeting set over it. */}
-      <header className="relative isolate h-[500px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_62%,transparent_98%)]">
-        {/* The rim of a planet with light rising behind it, under the turning sky. */}
-        <div aria-hidden className="horizon rise absolute top-[80%] left-[8%] aspect-square w-[130%] rounded-full" style={{ '--i': 2 } as CSSProperties} />
-        <Suspense fallback={null}><Constellation className="absolute inset-y-0 right-0 left-[26%]" /></Suspense>
-        {[[62, 6, 7, 0.5], [84, 2, 9, 3.2], [48, 14, 11, 6], [96, 22, 8, 8.5]].map(([left, top, dur, delay], i) => (
-          <span key={i} aria-hidden className="meteor" style={{ left: `${left}%`, top: `${top}%`, '--dur': `${dur}s`, '--delay': `${delay}s` } as CSSProperties} />
-        ))}
-        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-chrome/70 via-chrome/20 to-transparent to-55%" />
-                <div className="pointer-events-none relative mx-auto flex h-full max-w-[1200px] flex-col justify-end px-8 pb-28">
-          <p className="rise text-xs font-medium tracking-[0.08em] text-fg-3 uppercase">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-          <h1 aria-label={greeting()} className="mt-3 font-display text-[92px] leading-[0.88] tracking-[-0.02em]">
-            <span aria-hidden>{[...greeting().split(' ')[0]].map((ch, i) => <span key={i} className="letter-in" style={{ '--i': i, '--d': '150ms' } as CSSProperties}>{ch}</span>)}</span>{' '}
-            <em aria-hidden className="letter-in pr-2" style={{ '--i': 6, '--d': '200ms' } as CSSProperties}><span className="shimmer">{greeting().split(' ')[1]}</span></em>
-          </h1>
-          <p className="rise mt-4 max-w-md text-[15px] text-fg-2" style={{ '--i': 5 } as CSSProperties}>{summary}.</p>
-          <div className="rise pointer-events-auto mt-6 flex gap-2" style={{ '--i': 6 } as CSSProperties}>
-            <Button variant="primary" size="lg" icon={Plus} className="halo" onClick={() => useApp.setState({ newProject: true })}>Create a video</Button>
-            <Button size="lg" variant="ghost" icon={Network} onClick={() => useApp.getState().go('graph')}>Open the graph</Button>
-          </div>
-        </div>
-      </header>
+      <Hero summary={`${summary}.`} />
 
       <div className="relative z-10 mx-auto -mt-20 flex max-w-[1200px] flex-col gap-12 px-8 pb-16">
         {/* The studio in four numbers, floating over the bottom of the sky. */}
@@ -287,55 +403,11 @@ export function Home() {
               <div className="rounded-2xl glass px-5 py-4"><Capacity /></div>
             </Group>
 
-            <Group title="Styles" count={styles?.length} bare action={<More page="styles" label={styles?.length ? 'All styles' : 'Make one'} />}>
-              {styles?.length ? (
-                <div className={cx('grid gap-3', styles.length > 1 && 'grid-cols-2')}>{styles.slice(0, 4).map((st) => <StyleTile key={st.id} style={st} />)}</div>
-              ) : styles && (
-                <div className="rounded-lg border border-dashed border-line-strong px-4 py-5 text-xs text-fg-3">Save how you like videos cut, with example edits, and every editor follows it.</div>
-              )}
-            </Group>
+            <Styles />
 
-            <Group title="Editors" count={editors?.length} action={<More page="editors" label="Manage" />}>
-              {editors?.length ? editors.map((e) => (
-                <button key={e.id} type="button" onClick={() => useApp.getState().go('editors')} className={cx(row, 'relative isolate grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-4 px-5 py-4')}>
-                  <span aria-hidden className="absolute inset-y-0 left-0 -z-10 w-40" style={{ background: `radial-gradient(80% 90% at 0% 50%, color-mix(in oklab, ${AURA[e.provider] ?? 'var(--accent)'} ${e.signedIn ? 16 : 5}%, transparent), transparent)` }} />
-                  <span className="flex min-w-0 items-center gap-3.5">
-                    <span className={cx('relative shrink-0 rounded-full', e.working.length > 0 && 'lit')} style={{ filter: `drop-shadow(0 0 8px color-mix(in oklab, ${AURA[e.provider] ?? 'var(--accent)'} 45%, transparent))` }}>
-                      <Monogram editor={e} size={36} />
-                      <span className={cx('absolute -right-px -bottom-px size-2.5 rounded-full ring-2 ring-panel', !e.signedIn ? 'bg-fg-4' : e.working.length ? 'bg-accent' : 'bg-ok')} />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[15px] font-semibold tracking-[-0.01em]">{e.name}</span>
-                      <span className="block truncate text-2xs text-fg-3">
-                        {!e.signedIn ? 'Not signed in' : e.working.length ? `Editing ${projects.find((p) => p.id === e.working[0])?.name ?? 'a project'}` : 'Ready'}
-                      </span>
-                    </span>
-                  </span>
-                  {e.signedIn ? <Meter label="5 hours" window={e.usage.fiveHour} now={now} editor={e.name} /> : <span />}
-                </button>
-              )) : editors && (
-                <Empty icon={Bot} title="No editors yet" action={<Button icon={Plus} onClick={() => useApp.setState({ editorsDialog: true })}>Add an editor</Button>}>
-                  An editor is one Claude or ChatGPT account that does the editing.
-                </Empty>
-              )}
-            </Group>
+            <Editors />
 
-            {(running.length > 0 || recent.length > 0) && (
-              <Group title="Renders" action={<More page="renders" />}>
-                {[...running, ...recent].map((r) => (
-                  <button key={r.id} type="button" onClick={() => useApp.getState().go('renders')} className={cx(row, 'flex flex-col gap-1.5 px-4 py-2.5')}>
-                    <span className="flex items-center gap-3">
-                      <span className="min-w-0 flex-1 truncate">{r.projectName}</span>
-                      <span className={cx('tnum text-xs', r.status === 'failed' ? 'text-bad' : r.status === 'completed' ? 'text-ok' : 'text-fg-3')}>
-                        {r.status === 'rendering' ? `${Math.round(r.progress)}%` : r.status === 'completed' ? 'Done' : r.status === 'queued' ? 'Waiting' : r.status === 'failed' ? 'Failed' : 'Cancelled'}
-                      </span>
-                      <span className="w-16 text-right text-2xs text-fg-4">{ago(r.createdAt)}</span>
-                    </span>
-                    {r.status === 'rendering' && <Progress value={r.progress} label={`Render progress for ${r.projectName}`} />}
-                  </button>
-                ))}
-              </Group>
-            )}
+            <Renders />
           </div>
         </div>
       </div>

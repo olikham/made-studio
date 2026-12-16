@@ -137,7 +137,7 @@ describe('V4 delivery pack', async () => {
 
   it('writes a plain README that lists what is in the folder and what changed', () => {
     const note = deliveryNote({
-      project: 'Spring launch', client: 'Acme', version: 2, file: 'spring-launch-v2.mp4',
+      project: 'Spring launch', client: 'Acme', by: 'Sam Cuts', version: 2, file: 'spring-launch-v2.mp4',
       job: { settings: { preset: 'reels', format: 'mp4', quality: 'delivery', fps: 30, resolution: 'native', gpu: false }, qa: [{ label: 'Loudness', status: 'pass', detail: '-14.1 LUFS (target -14)' }], size: 5_242_880 },
       width: 1080, height: 1920, duration: 75, captions: true, cover: false, sourceIncluded: false,
       fixed: ['00:03.2 Make the logo bigger'], deliveredAt: new Date('2026-12-08T12:00:00Z')
@@ -185,7 +185,7 @@ describe('V5 offline review page', async () => {
   })
 
   it('is one offline page: only its own script runs, titles are escaped', () => {
-    const html = reviewPageHtml({ title: 'Launch <script>x</script>', client: 'A & B', version: 2, video: 'launch v2.mp4', storageKey: 'k' })
+    const html = reviewPageHtml({ title: 'Launch <script>x</script>', client: 'A & B', by: '', version: 2, video: 'launch v2.mp4', storageKey: 'k' })
     expect(html).toContain('Launch &lt;script&gt;x&lt;/script&gt;')
     expect(html).toContain('A &amp; B · Version 2')
     expect(html).toContain('src="launch%20v2.mp4"')

@@ -4,6 +4,8 @@ import { FORMATS, type RenderJob } from './types'
 export interface DeliveryNoteInput {
   project: string
   client: string
+  /** Who made it. Empty leaves the name out. */
+  by: string
   version: number
   file: string
   job: Pick<RenderJob, 'settings' | 'qa' | 'size'>
@@ -26,7 +28,7 @@ export function deliveryNote(d: DeliveryNoteInput): string {
   const loud = d.job.qa.find((q) => q.label === 'Loudness')?.detail
   const lines = [
     `${d.project}${d.client ? ` for ${d.client}` : ''}, version ${d.version}`,
-    `Delivered ${d.deliveredAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} by Made by Ollie`,
+    `Delivered ${d.deliveredAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}${d.by.trim() ? ` by ${d.by.trim()}` : ''}`,
     '',
     'In this folder',
     `- ${d.file}: the video. ${d.width}×${d.height}, ${s.fps} fps, ${clock(d.duration)} long, ${s.format.toUpperCase()}, ${mb(d.job.size)}.`,

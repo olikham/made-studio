@@ -10,6 +10,7 @@ import {
   guideOf, hasGuide, keyFrames, mergeGuide, partLabel, styleFile, stylePatch, styleMotion, taught, workingGuide,
   type Style, type StyleExample, type StyleInput, type StylePatch, type StyleProposal, type StyleVersion
 } from '@shared/style'
+import { isBusinessKind } from '@shared/mode'
 import type { MotionTarget } from '@shared/motion'
 import { clientFromProspect, prospectFromLead, type LeadSuggestion } from '@shared/outreach'
 import { balanceToInvoice, nextInvoiceNumber } from '@shared/invoice'
@@ -190,9 +191,15 @@ export class Business {
     rmSync(this.binFolder(kind, id), { recursive: true, force: true })
   }
 
-  /** Records binned more than BIN_DAYS ago are removed for good (once per start). Returns how many. */
+  /** When business comes back on, what was deleted before gets its full time in the bin again: it could not be seen. */
+  resumeBin(now = new Date()): void {
+    this.db.run("UPDATE records SET deletedAt = ? WHERE deletedAt IS NOT NULL AND kind <> 'styles'", now.toISOString())
+  }
+
+  /** Records binned more than BIN_DAYS ago are removed for good (once per start), but never ones hidden because business is off. Returns how many. */
   purgeExpired(now = new Date()): number {
-    const old = this.bin().filter((e) => e.purgeAt <= now.toISOString())
+    const business = this.settings.get().businessTools
+    const old = this.bin().filter((e) => e.purgeAt <= now.toISOString() && (business || !isBusinessKind(e.kind)))
     for (const e of old) this.purge(e.kind, e.id)
     return old.length
   }
@@ -409,6 +416,10 @@ export class Business {
 
   reminders(days = 7): Reminder[] {
     const now = today()
+    if (!this.settings.get().businessTools) {
+      return reminders({ today: now, horizon: addDays(now, days), projects: this.projects.list(), states: [], opportunities: [], prospects: [], clients: [] })
+        .map((r) => ({ ...r, detail: 'Deadline' }))
+    }
     const base = reminders({
       today: now, horizon: addDays(now, days), projects: this.projects.list(),
       states: invoiceStates(this.list('invoices'), this.list('payments'), now),

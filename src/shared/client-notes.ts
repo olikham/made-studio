@@ -40,7 +40,7 @@ export function parseClientNotes(text: string): ClientNote[] {
 }
 
 /** Where a project stands on revision rounds: "Round 2 of 2", and whether this one is beyond the deal. */
-export function roundStatus(rounds: number, included: number | null): { label: string; over: boolean } {
-  if (included === null) return { label: `Client round ${rounds}`, over: false }
+export function roundStatus(rounds: number, included: number | null, business = true): { label: string; over: boolean } {
+  if (included === null) return { label: business ? `Client round ${rounds}` : `Round ${rounds}`, over: false }
   return { label: rounds > included ? `Round ${rounds} of ${included}: extra round, consider quoting` : `Round ${rounds} of ${included}`, over: rounds > included }
 }

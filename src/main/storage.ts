@@ -15,7 +15,7 @@ import type { Checkpoints } from './checkpoints'
 import type { Database } from './db'
 import { dirs } from './env'
 import type { Locks } from './locks'
-import { isInside, slugify } from './paths'
+import { exportFolder, isInside, slugify } from './paths'
 import type { Projects } from './projects'
 import type { RenderQueue } from './render'
 import type { SettingsStore } from './settings'
@@ -102,7 +102,7 @@ export class Storage {
   private orphanedReviews(): string[] {
     const root = this.settings.get().exportsDir
     if (!existsSync(root)) return []
-    const live = new Set(this.projects.list().map((p) => resolve(join(root, slugify(p.client || 'no-client'), slugify(p.name))).toLowerCase()))
+    const live = new Set(this.projects.list().flatMap((p) => [true, false].map((business) => resolve(exportFolder(root, p, business)).toLowerCase())))
     const out: string[] = []
     const dirsIn = (path: string) => { try { return readdirSync(path, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(path, d.name)) } catch { return [] } }
     for (const client of dirsIn(root)) {
@@ -182,7 +182,8 @@ export class Storage {
       const meta: ArchiveMeta = { schema: 1, archivedAt: new Date().toISOString(), originalDir: project.dir, project: row, tables: this.projectRows(projectId) }
       const folder = this.archiveDir()
       mkdirSync(folder, { recursive: true })
-      const base = `${slugify(project.client || 'no-client')}-${slugify(project.name)}-${meta.archivedAt.slice(0, 10)}`
+      const owner = this.settings.get().businessTools ? `${slugify(project.client || 'no-client')}-` : ''
+      const base = `${owner}${slugify(project.name)}-${meta.archivedAt.slice(0, 10)}`
       let target = join(folder, `${base}.zip`)
       for (let n = 2; existsSync(target); n++) target = join(folder, `${base}-${n}.zip`)
       mkdirSync(dirs.temp, { recursive: true })

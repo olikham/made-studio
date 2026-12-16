@@ -3,9 +3,10 @@ import { CircleAlert, CircleCheck, CircleX, FolderOpen, RotateCcw, Trash2 } from
 import { FORMATS, PROVIDER_LABEL, type FormatId, type HealthCheck, type HouseSkill, type Settings } from '@shared/types'
 import { toast } from 'sonner'
 import { comboOf, keyLabel, SHORTCUTS, shortcutProblem, type ShortcutId } from '@shared/shortcuts'
-import { api, attempt, cx, useApp, useShortcuts } from '../lib'
+import { api, attempt, cx, useApp, useBusiness, useShortcuts } from '../lib'
 import { EditorsManager, MANUAL } from '../editors'
 import { Button, Dialog, Field, Input, Page, Segmented, Select, Switch, Textarea } from '../ui'
+import { isBusinessKind } from '@shared/mode'
 import { BIN_DAYS, KIND_LABELS, type BinEntry } from '@shared/business'
 import { formatBytes, TIDY_DAYS, type ArchiveInfo, type StorageUsage, type TidyPlan } from '@shared/storage'
 
@@ -94,13 +95,15 @@ const ALWAYS_ON = [
   'Every finished render is verified and recorded',
   'Delivery folders are created when you deliver'
 ]
-const ALWAYS_ASKS = [
-  ['Messages', 'Never sent by Made Studio. Drafts are copied and sent by you.'],
-  ['Publishing', 'Portfolio pieces are marked published only by you, and client work needs permission. Your website is never changed.'],
-  ['Money', 'Nothing is bought or paid. Finance records are what you enter.'],
+const alwaysAsks = (business: boolean) => [
+  ...(business ? [
+    ['Messages', 'Never sent by Made Studio. Drafts are copied and sent by you.'],
+    ['Publishing', 'Portfolio pieces are marked published only by you, and client work needs permission. Your website is never changed.'],
+    ['Money', 'Nothing is bought or paid. Finance records are what you enter.']
+  ] : [['Sharing', 'Nothing is sent or published. Videos and review pages stay on this computer until you share them.']]),
   ['Deleting', 'Files go to the Recycle Bin after you confirm.'],
-  ['Client data', 'Project content goes to Anthropic or OpenAI only after you allow it below, and only when you start an edit or ask an editor.']
-] as const
+  [business ? 'Client data' : 'Your files', 'Project content goes to Anthropic or OpenAI only after you allow it below, and only when you start an edit or ask an editor.']
+]
 
 function Automation() {
   const s = useApp((st) => st.settings!)
@@ -110,8 +113,8 @@ function Automation() {
       <Switch checked={s.automation.checkAfterEdit} onChange={(checkAfterEdit) => save({ checkAfterEdit })} label="Check the composition after each edit" hint="Runs hyperframes check when an editor changes the video, and shows the result in the conversation." />
       <Switch checked={s.automation.reviewRound} onChange={(reviewRound) => save({ reviewRound })} label="Send a fix round when an editor skips its review" hint="Made Studio always takes the review frames after an edit. When Claude did not look at its own, or the editor is ChatGPT, it sends them back once to fix." />
       <Switch checked={s.automation.draftRender} onChange={(draftRender) => save({ draftRender })} label="Queue a draft render after a successful edit" hint="Only when the check passes. Renders run on this computer and land in the project's renders folder." />
-      <Switch checked={s.automation.briefFile} onChange={(briefFile) => save({ briefFile })} label="Write a standard brief when a video is created" hint="Saves studio/BRIEF.md from the New video form: client, canvas, deadline, price, brief, style and brand." />
-      <Switch checked={s.automation.reminders} onChange={(reminders) => save({ reminders })} label="Remind me about deadlines, invoices and follow-ups" hint="Shown on Home, and as a desktop notification when daily reminders are on." />
+      <Switch checked={s.automation.briefFile} onChange={(briefFile) => save({ briefFile })} label="Write a standard brief when a video is created" hint={`Saves studio/BRIEF.md from the New video form: ${s.businessTools ? 'client, canvas, deadline, price, brief' : 'canvas, deadline, brief'}, style and brand.`} />
+      <Switch checked={s.automation.reminders} onChange={(reminders) => save({ reminders })} label={s.businessTools ? 'Remind me about deadlines, invoices and follow-ups' : 'Remind me about deadlines'} hint={s.businessTools ? 'Shown on Home, and as a desktop notification when daily reminders are on.' : 'As a desktop notification when daily reminders are on.'} />
       <div className="grid grid-cols-2 gap-4 pt-1" data-testid="automation-policy">
         <div>
           <h3 className="label mb-1.5">Always on</h3>
@@ -119,7 +122,7 @@ function Automation() {
         </div>
         <div>
           <h3 className="label mb-1.5">Always left to you</h3>
-          <dl className="flex flex-col gap-1 text-xs">{ALWAYS_ASKS.map(([k, v]) => <div key={k}><dt className="inline font-medium">{k}. </dt><dd className="inline text-fg-2">{v}</dd></div>)}</dl>
+          <dl className="flex flex-col gap-1 text-xs">{alwaysAsks(s.businessTools).map(([k, v]) => <div key={k}><dt className="inline font-medium">{k}. </dt><dd className="inline text-fg-2">{v}</dd></div>)}</dl>
         </div>
       </div>
     </Group>
@@ -177,13 +180,14 @@ function Shortcuts() {
 }
 
 function Backups() {
+  const business = useBusiness()
   const keep = useApp((st) => st.settings!.backupKeep)
   const [info, setInfo] = useState<{ count: number; latest: string | null; dir: string } | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { void api('app.backups').then(setInfo, () => setInfo(null)) }, [])
   return (
     <Group title="Backups">
-      <p className="text-xs text-fg-3">The database (projects list, conversations, clients, finances) is backed up when Made Studio starts, once a day. Your projects folder holds footage and compositions; back it up separately.</p>
+      <p className="text-xs text-fg-3">The database ({business ? 'projects list, conversations, clients, finances' : 'projects list, conversations, styles'}) is backed up when Made Studio starts, once a day. Your projects folder holds footage and compositions; back it up separately.</p>
       <Field label="Backups to keep"><Select label="Backups to keep" value={String(keep)} onChange={(v) => void useApp.getState().saveSettings({ backupKeep: Number(v) })} options={[3, 7, 14, 30, 90].map((n) => ({ value: String(n), label: `${n}` }))} /></Field>
       {info && <p className="tnum text-xs text-fg-2" role="status">{info.count ? `${info.count} kept · latest ${new Date(info.latest!).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'No backups yet'}</p>}
       <div className="flex gap-2">
@@ -196,6 +200,7 @@ function Backups() {
 
 /** Space used, a tidy to the Recycle Bin, and archived projects (W4). */
 function Storage() {
+  const business = useBusiness()
   const [usage, setUsage] = useState<StorageUsage | null>(null)
   const [measuring, setMeasuring] = useState(false)
   const [archives, setArchives] = useState<ArchiveInfo[] | null>(null)
@@ -236,7 +241,7 @@ function Storage() {
               <li key={a.path} className="flex items-center gap-3 px-3 py-2 text-xs">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{a.name}</span>
-                  <span className="tnum block text-2xs text-fg-3">{[a.client, new Date(a.archivedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), formatBytes(a.size)].filter(Boolean).join(' · ')}</span>
+                  <span className="tnum block text-2xs text-fg-3">{[business && a.client, new Date(a.archivedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }), formatBytes(a.size)].filter(Boolean).join(' · ')}</span>
                 </span>
                 {a.restored ? <span className="text-2xs text-fg-3">In Made Studio</span> : (
                   <Button size="sm" icon={RotateCcw} busy={restoring === a.path} disabled={!!restoring} onClick={async () => {
@@ -304,9 +309,11 @@ function TidyDialog({ open, onClose, onDone }: { open: boolean; onClose: () => v
   )
 }
 
-/** Deleted business records, kept for 30 days (W5). */
+/** Deleted styles and business records, kept for 30 days (W5). */
 function Bin() {
-  const [items, setItems] = useState<BinEntry[] | null>(null)
+  const business = useBusiness()
+  const [saved, setItems] = useState<BinEntry[] | null>(null)
+  const items = saved && saved.filter((e) => business || !isBusinessKind(e.kind))
   const [confirm, setConfirm] = useState<BinEntry | null>(null)
   const load = () => void api('records.bin').then(setItems, () => setItems([]))
   useEffect(() => {
@@ -319,7 +326,7 @@ function Bin() {
   const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
   return (
     <Group title="Bin">
-      <p className="text-xs text-fg-3">Deleted clients, invoices, proposals and other business records stay here for {BIN_DAYS} days, out of every list and figure. Restore puts them back as they were, payment links included.</p>
+      <p className="text-xs text-fg-3">{business ? `Deleted clients, invoices, proposals and other business records stay here for ${BIN_DAYS} days, out of every list and figure. Restore puts them back as they were, payment links included.` : `Deleted styles stay here for ${BIN_DAYS} days. Restore puts them back as they were.`}</p>
       {items === null ? null : !items.length ? <p className="text-xs text-fg-3" role="status">The bin is empty.</p> : (
         <ul className="divide-y divide-line rounded-md border border-line" data-testid="bin-list">
           {items.map((e) => (
@@ -345,6 +352,7 @@ function Bin() {
 
 /** Jump list beside the settings, with a filter that hides sections that do not mention the words typed. */
 function SettingsIndex({ root }: { root: React.RefObject<HTMLDivElement | null> }) {
+  const business = useBusiness()
   const [sections, setSections] = useState<string[]>([])
   const [active, setActive] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -363,7 +371,7 @@ function SettingsIndex({ root }: { root: React.RefObject<HTMLDivElement | null> 
     update()
     scroller?.addEventListener('scroll', update, { passive: true })
     return () => scroller?.removeEventListener('scroll', update)
-  }, [root])
+  }, [root, business])
   const [matches, setMatches] = useState<string[] | null>(null)
   useEffect(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -374,7 +382,7 @@ function SettingsIndex({ root }: { root: React.RefObject<HTMLDivElement | null> 
       if (!n.hidden) hits.push(n.dataset.settingsSection!)
     }
     setMatches(words.length ? hits : null)
-  }, [query, root])
+  }, [query, root, business])
   const shown = (title: string) => !matches || matches.includes(title)
   return (
     <nav aria-label="Settings sections" className="sticky top-0 hidden w-52 shrink-0 flex-col gap-0.5 self-start p-4 xl:flex">
@@ -401,6 +409,10 @@ export function SettingsPage() {
     <Page title="Settings" bare>
       <div className="flex">
       <div ref={body} className="min-w-0 flex-1">
+      <Group title="Studio">
+        <Saved name="businessName" label="Your name or studio" hint="Shown on delivery notes and review pages." />
+        <Switch checked={s.businessTools} onChange={(businessTools) => saveSettings({ businessTools })} label="Business tools" hint="Clients, leads, proposals, invoices and money." />
+      </Group>
       <Group title="Appearance">
         <div className="flex items-center justify-between"><span>Theme</span><Segmented label="Theme" value={s.theme} onChange={(theme) => saveSettings({ theme })} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} /></div>
         <div className="flex items-center justify-between"><span>Accent colour</span><Segmented label="Accent colour" value={s.accent} onChange={(accent) => saveSettings({ accent })}
@@ -410,7 +422,7 @@ export function SettingsPage() {
       <Group title="Notifications">
         <Switch checked={s.notifications} onChange={(notifications) => saveSettings({ notifications })} label="When a render finishes" />
         <Switch checked={s.notifyAgents} onChange={(notifyAgents) => saveSettings({ notifyAgents })} label="When an editor finishes while Made Studio is in the background" />
-        <Switch checked={s.notifyReminders} onChange={(notifyReminders) => saveSettings({ notifyReminders })} label="Daily reminders" hint="Deadlines, unpaid invoices and follow-ups that are due today or overdue. Each is shown once a day." />
+        <Switch checked={s.notifyReminders} onChange={(notifyReminders) => saveSettings({ notifyReminders })} label="Daily reminders" hint={`${s.businessTools ? 'Deadlines, unpaid invoices and follow-ups' : 'Deadlines'} that are due today or overdue. Each is shown once a day.`} />
       </Group>
       <Group title="Folders">
         <Saved name="projectsRoot" label="Projects folder" folder hint="New projects are created here. Existing projects stay where they are." />
@@ -453,8 +465,7 @@ export function SettingsPage() {
         <Switch checked={s.renderGpu} onChange={(renderGpu) => saveSettings({ renderGpu })} label="GPU video encoding by default" hint="Uses NVENC for the encode step only. Frame capture already uses the browser GPU where it can. CPU encoding usually looks slightly better at the same size." />
         <Field label="Renders at once" hint="One keeps the computer responsive. Two share the processor."><Select label="Renders at once" value={String(s.renderConcurrency)} onChange={(v) => saveSettings({ renderConcurrency: Number(v) })} options={[{ value: '1', label: '1' }, { value: '2', label: '2' }]} /></Field>
       </Group>
-      <Group title="Business">
-        <Saved name="businessName" label="Business name" />
+      {s.businessTools && <Group title="Business">
         <Saved name="businessEmail" label="Business email" hint="Used only in drafts you review." />
         <Saved name="businessWebsite" label="Website" hint="Editors may mention it in drafted replies. Made Studio never changes your website." />
         <Saved name="businessAddress" label="Address" rows={3} hint="Printed at the top of invoice PDFs." />
@@ -465,7 +476,7 @@ export function SettingsPage() {
         <Saved name="monthlyRevenueGoal" label="Monthly revenue goal (£)" type="number" hint="Money received in a month. 0 means no goal." />
         <Saved name="weeklyHours" label="Hours a week for client work" type="number" hint="The capacity view on Home and Finances, and the warning before you take a job." />
         <Saved name="defaultJobHours" label="Hours a new kind of job takes" type="number" hint="Used until three jobs of that kind have been measured from your logged time." />
-      </Group>
+      </Group>}
       <Storage />
       <Bin />
       <Health />

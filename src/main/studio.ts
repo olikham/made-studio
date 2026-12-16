@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { QA_MANUAL, SCENE_STATUSES, type Project, type QaState, type Storyboard, type ValidationReport } from '@shared/types'
 import { appendQa, parseQa, qaBlockers, parseStoryboard, serializeStoryboard, setQaDone } from '@shared/formats'
+import { noteSource } from '@shared/mode'
 import { parseClientNotes } from '@shared/client-notes'
 import type { Assets } from './assets'
 import type { Checkpoints } from './checkpoints'
@@ -109,14 +110,14 @@ export class Studio {
    * A client's notes, pasted as they sent them: each line becomes a QA issue (with its time when it has
    * one, marked as from the client), and the paste counts as one revision round.
    */
-  addClientNotes(projectId: string, text: string): QaState {
+  addClientNotes(projectId: string, text: string, business = true): QaState {
     const project = this.projects.require(projectId)
     const notes = parseClientNotes(z.string().max(20_000).parse(text))
-    if (!notes.length) throw new Error('Paste the client’s notes first.')
+    if (!notes.length) throw new Error(business ? 'Paste the client’s notes first.' : 'Paste the feedback first.')
     mkdirSync(join(project.dir, 'studio'), { recursive: true })
     const path = this.file(project, 'QA.md')
     let markdown = readText(path)
-    for (const n of notes) markdown = appendQa(markdown, `Client: ${n.text}`, n.time)
+    for (const n of notes) markdown = appendQa(markdown, `${noteSource(business)}: ${n.text}`, n.time)
     writeFileAtomic(path, markdown)
     mkdirSync(join(project.dir, '.studio'), { recursive: true })
     writeFileAtomic(this.roundsPath(project), JSON.stringify([...this.rounds(project), { at: new Date().toISOString(), notes: notes.length }]))

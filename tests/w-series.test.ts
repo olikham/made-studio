@@ -16,6 +16,7 @@ const { dirs } = await import('../src/main/env')
 const store = () => {
   const db = new Database(join(mkdtempSync(join(tmpdir(), 'msw-')), 'db.sqlite'))
   const settings = new SettingsStore(db)
+  settings.set({ businessTools: true })
   const projects = { list: () => [], get: () => { throw new Error('none') } } as never
   return { db, business: new Business(db, projects, settings, { listTemplates: () => [] } as never) }
 }

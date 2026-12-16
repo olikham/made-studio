@@ -265,8 +265,9 @@ export function createHandlers(
     'app.backupNow': () => { s.db.backup(dirs.backups, settings.get().backupKeep, true); return backupInfo() },
     'settings.get': () => settings.get(),
     'settings.set': (patch) => {
-      const before = settings.get().libraryDir
+      const { libraryDir: before, businessTools: was } = settings.get()
       const next = settings.set(patch)
+      if (next.businessTools && !was) business.resumeBin()
       if (patch.theme) themed(next.theme)
       if (next.libraryDir !== before) void assetLibrary.scan().catch((error) => log('error', 'library scan', error))
       return next
@@ -581,7 +582,7 @@ export function createHandlers(
     'qa.issue': ({ projectId, id: issue, done }) => studio.setIssue(projectId, issue, !!done),
     'qa.addIssue': ({ projectId, text, time }) => studio.addIssue(projectId, text, time ?? null),
     'qa.clientNotes': ({ projectId, text }) => {
-      const state = studio.addClientNotes(id.parse(projectId), text)
+      const state = studio.addClientNotes(id.parse(projectId), text, settings.get().businessTools)
       window()?.webContents.send('studio:event', { type: 'project-changed', projectId })
       return state
     },

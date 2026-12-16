@@ -29,7 +29,7 @@ hyperframes preview server   ◄──────    projects · assets · chec
 ## Business data
 Clients, opportunities, prospects, portfolio pieces, invoices, payments, expenses and time logs live
 in one `records` table (kind, id, JSON data, client and project links), each kind validated by its Zod
-schema. Every figure on Home and Finances is computed from these records by `financeSummary`; nothing
+schema. `settings.businessTools` decides whether any of it is shown; the rules are in `src/shared/mode.ts`. Every figure on Home and Finances is computed from these records by `financeSummary`; nothing
 is estimated. Money received comes only from payments, so an unpaid invoice is never counted as cash.
 
 Editor questions run the editor's CLI once in an empty temporary folder with no file tools (see Running an

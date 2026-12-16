@@ -17,6 +17,7 @@ import { Workspace } from './workspace'
 import { EditorsDialog } from './editors'
 import { Clients } from './pages/clients'
 import { BusinessDialogs } from './pages/money'
+import { Welcome } from './pages/welcome'
 
 // Pages used less often load on first visit, so the editor and Home open sooner.
 const lazyPage = <K extends string>(load: () => Promise<Record<K, () => ReactNode>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })))
@@ -163,7 +164,8 @@ function App() {
       <CommandMenu />
       <NewProject />
       <EditorsDialog />
-      <BusinessDialogs />
+      {settings.businessTools && <BusinessDialogs />}
+      <Welcome />
     </div>
   )
 }

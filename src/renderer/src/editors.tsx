@@ -132,7 +132,7 @@ export function useConsent(): { allow: (provider: Provider) => Promise<boolean>;
         <ul className="list-disc space-y-1.5 pl-4 text-fg-2">
           <li>The pictures, text and records this action needs are sent to {company}. Editing a project also lets the editor read the files in its folder.</li>
           <li>It runs under your own {plan} plan and its data settings.</li>
-          <li>Do not continue if a client agreement forbids AI processing of this material.</li>
+          <li>Do not continue if an agreement forbids AI processing of this material.</li>
           <li>You can withdraw this in Settings.</li>
         </ul>
       </Dialog>

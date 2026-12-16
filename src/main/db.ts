@@ -69,7 +69,15 @@ export const MIGRATIONS = [
   // W5: deleting a business record moves it to a bin for 30 days. binNote keeps what restoring needs.
   `ALTER TABLE records ADD COLUMN deletedAt TEXT;
    ALTER TABLE records ADD COLUMN binNote TEXT NOT NULL DEFAULT '';
-   CREATE INDEX records_deleted ON records(deletedAt);`
+   CREATE INDEX records_deleted ON records(deletedAt);`,
+  // Business tools can be switched off, and are off in a new install. Data from before this keeps them on, and keeps
+  // the name that used to be the default. A new database is still empty here, so nothing is written for it.
+  `CREATE TEMP TABLE existing AS SELECT 1 WHERE EXISTS(SELECT 1 FROM projects) OR EXISTS(SELECT 1 FROM records)
+     OR EXISTS(SELECT 1 FROM editors) OR EXISTS(SELECT 1 FROM settings);
+   INSERT OR IGNORE INTO settings(key, value) SELECT 'businessTools', 'true' FROM existing;
+   INSERT OR IGNORE INTO settings(key, value) SELECT 'businessName', '"Made by Ollie"' FROM existing;
+   INSERT OR IGNORE INTO settings(key, value) SELECT 'nameAsked', 'true' FROM existing;
+   DROP TABLE existing;`
 ]
 
 type Row = Record<string, unknown>

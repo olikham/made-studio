@@ -426,7 +426,12 @@ export interface Settings {
   renderConcurrency: number
   theme: 'dark' | 'light'
   accent: 'amber' | 'azure' | 'jade' | 'coral' | 'steel'
+  /** Clients, leads, proposals, invoices and money. Off hides all of it and deletes none of it. */
+  businessTools: boolean
+  /** The user's name or studio, on delivery notes, review pages and invoices. Empty shows no name. */
   businessName: string
+  /** The name question was answered or skipped. */
+  nameAsked: boolean
   decemberProfitTarget: number
   monthlyProfitGoal: number
   monthlyRevenueGoal: number

@@ -89,11 +89,14 @@ export function mergeListing(current: OpportunityInput, answer: string): { next:
   return { next, filled }
 }
 
+/** The user's name and website in brackets, or nothing when they gave neither. */
+const who = (b: { name: string; website: string }) => { const known = [b.name.trim(), b.website.trim()].filter(Boolean); return known.length ? ` (${known.join(', ')})` : '' }
+
 const piece = (p: PortfolioPiece) =>
   `- id ${p.id}: "${p.title}" — ${[p.style, p.industry, p.kind === 'client' ? 'client work' : 'spec work', p.duration ? `${Math.round(p.duration)}s` : '', p.aspect].filter(Boolean).join(', ')}${p.link ? ` — ${p.link}` : ''}${p.description ? `\n  ${p.description.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`
 
 export function applicationPrompt(o: Opportunity, portfolio: PortfolioPiece[], business: { name: string; website: string }): string {
-  return `You help a freelance video editor (${business.name}${business.website ? `, ${business.website}` : ''}) reply to a job listing.
+  return `You help a freelance video editor${who(business)} reply to a job listing.
 ${DATA_RULE}
 
 ${fence('listing', `${o.title}\n${o.message}`)}
@@ -149,7 +152,7 @@ export function outreachPrompt(p: Prospect, portfolio: PortfolioPiece[], busines
     : c.stage === 'reply'
       ? 'They replied. Answer their last message and move them toward a short call or the small paid first project. Under 110 words.'
       : `This is the first message. Under 110 words.`
-  return `You draft outreach from a freelance video editor (${business.name}${business.website ? `, ${business.website}` : ''}) to a small business.
+  return `You draft outreach from a freelance video editor${who(business)} to a small business.
 ${DATA_RULE}
 
 ${fence('editor', profileFacts(profile) || '(no profile yet)')}
@@ -220,7 +223,7 @@ export interface ProposalSource {
 /** Asks for the words of a proposal. Prices, terms and the number of packages stay the editor's own. */
 export function proposalPrompt(p: ProposalInput, from: ProposalSource, profile: OutreachProfile, business: { name: string; website: string }): string {
   const packages = p.packages.map((x, i) => `${i}. ${x.name} — £${x.price}, first cut in ${x.turnaround} days, ${x.revisions} rounds of changes\n   ${x.summary}\n   ${x.deliverables.join('; ')}`).join('\n')
-  return `You write a short proposal for a freelance video editor (${business.name}${business.website ? `, ${business.website}` : ''}).
+  return `You write a short proposal for a freelance video editor${who(business)}.
 ${DATA_RULE}
 
 ${fence('editor', profileFacts(profile) || '(no profile yet)')}
@@ -251,7 +254,7 @@ Deliverables: 2–5 short items each, specific to this client (lengths, versions
  * quotes stay exactly as recorded: the draft may only mention what the material says.
  */
 export function caseStudyPrompt(piece: PortfolioPiece, project: Project | null, results: ResultInput[], business: { name: string; website: string }): string {
-  return `You draft a short case study for a freelance video editor (${business.name}${business.website ? `, ${business.website}` : ''}).
+  return `You draft a short case study for a freelance video editor${who(business)}.
 ${DATA_RULE}
 
 ${fence('piece', [`Title: ${piece.title}`, `Kind: ${piece.kind === 'client' ? 'client work' : 'spec piece'}`, piece.style && `Editing style: ${piece.style}`, piece.industry && `Industry: ${piece.industry}`, piece.aspect && `Shape: ${piece.aspect}`, piece.duration ? `Length: ${Math.round(piece.duration)}s` : '', piece.skills.length ? `Skills shown: ${piece.skills.join(', ')}` : '', piece.description && `Description: ${piece.description}`].filter(Boolean).join('\n'))}
