@@ -8,6 +8,8 @@ import { z } from 'zod'
 export const UNCATEGORISED = 'Uncategorised'
 export const START_CATEGORIES = ['Motion graphics', 'Text', 'Interface', 'Logo and endings', 'Backgrounds', 'Transitions']
 export const MIN_PIECE = 0.5, MAX_PIECE = 20
+/** The longest reference that can be split, in seconds. */
+export const MAX_REFERENCE = 600
 /** Beyond these a record could not be read back, so adding more is refused. */
 export const MAX_PIECES = 60, MAX_EXAMPLES = 200, MAX_NOTES = 100
 

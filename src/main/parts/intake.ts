@@ -6,7 +6,7 @@ import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
-import { clampPiece, MAX_PIECE, MAX_PIECES, MIN_PIECE, pieceSchema, uploadSchema, type Part, type Piece, type Upload } from '@shared/parts'
+import { clampPiece, MAX_PIECE, MAX_PIECES, MAX_REFERENCE, MIN_PIECE, pieceSchema, uploadSchema, type Part, type Piece, type Upload } from '@shared/parts'
 import { readPieces, splitPrompt } from '@shared/parts-prompts'
 import type { Ask } from '../agents/claude-run'
 import { log } from '../env'
@@ -14,7 +14,6 @@ import { renameWithRetry } from '../paths'
 import { killTree } from '../proc'
 import type { PartsStore } from './store'
 
-export const MAX_REFERENCE = 600
 export interface SourceInfo { duration: number; width: number; height: number; fps: number }
 type Spawned = (child: ChildProcess) => void
 /** The video work, kept apart so the rules here can be tested without a video. */

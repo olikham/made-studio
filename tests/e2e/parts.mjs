@@ -33,8 +33,16 @@ try {
   })
 
   await check('a reference is split into three pieces to look at', async () => {
-    await s.chooses([reference])
+    await s.call('library.import', { paths: [reference], category: 'reference' })
     await page.getByRole('button', { name: 'Add references' }).click()
+    const picker = page.getByTestId('video-picker')
+    await picker.getByRole('button', { name: 'Choose videos', exact: true }).waitFor()
+    assert(await picker.getByRole('button', { name: 'Choose videos', exact: true }).isDisabled(), 'nothing is chosen yet')
+    await picker.getByRole('button', { name: 'shapes.mp4', exact: true }).click()
+    await page.waitForTimeout(400); await s.shot('parts-02-picker')
+    await s.size(1100, 680); await page.waitForTimeout(300); await s.shot('parts-02-picker-small'); await s.size(1600, 940)
+    await picker.getByRole('button', { name: 'Split 1 video' }).click()
+    await picker.waitFor({ state: 'hidden' })
     await page.getByText('Claude is finding the separate animations').waitFor()
     await s.shot('parts-02-reading')
     await page.getByText('3 pieces to look at').waitFor({ timeout: 120_000 })

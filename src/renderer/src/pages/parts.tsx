@@ -11,6 +11,7 @@ import { Button, Empty, IconButton, Menu, Spinner } from '../ui'
 import { droppedPaths } from './actions'
 import { PartDetail } from './part-detail'
 import { PartReview } from './part-review'
+import { VideoPicker } from './video-picker'
 import { calm, count, IN_PROGRESS, NameDialog } from './parts-ui'
 
 const VIDEO = /\.(mp4|mov|webm|m4v)$/i
@@ -121,16 +122,17 @@ function UploadRow({ upload, onReview }: { upload: UploadView; onReview: () => v
 export function Parts({ query }: { query: string }) {
   const { library, failed, load } = useParts()
   const [view, setView] = useState<{ kind: 'part' | 'review'; id: string } | null>(null)
-  const [category, setCategory] = useState(''), [naming, setNaming] = useState<'add' | 'rename' | null>(null), [over, setOver] = useState(false), [adding, setAdding] = useState(false)
+  const [category, setCategory] = useState(''), [naming, setNaming] = useState<'add' | 'rename' | null>(null), [over, setOver] = useState(false), [adding, setAdding] = useState(false), [choosing, setChoosing] = useState(false)
   const back = useCallback(() => setView(null), [])
 
   const add = async (paths?: string[]) => {
     const videos = paths?.filter((p) => VIDEO.test(p))
     if (paths && videos!.length < paths.length) toast.error('Only videos can be added here', { description: 'MP4, MOV, WebM and M4V work.' })
-    if (paths && !videos!.length) return
+    if (paths && !videos!.length) return false
     setAdding(true)
-    await attempt(() => api('parts.upload', { paths: videos }), 'Not added')
+    const added = await attempt(() => api('parts.upload', { paths: videos }), 'Not added')
     setAdding(false)
+    return !!added
   }
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -144,7 +146,7 @@ export function Parts({ query }: { query: string }) {
   if (upload && upload.source) return <PartReview key={upload.id} upload={upload} parts={parts} categories={categories} onBack={back} />
 
   const tabs = [...categories, ...(parts.some((p) => p.category === UNCATEGORISED) ? [UNCATEGORISED] : [])]
-  const addButton = <Button variant="primary" icon={Plus} busy={adding} onClick={() => void add()}>Add references</Button>
+  const addButton = <Button variant="primary" icon={Plus} busy={adding} onClick={() => setChoosing(true)}>Add references</Button>
   return (
     <div className={cx('flex min-h-full flex-col rounded-[inherit]', over && 'bg-accent-soft outline-2 -outline-offset-2 outline-accent')} data-testid="parts"
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }}
@@ -182,6 +184,7 @@ export function Parts({ query }: { query: string }) {
               : <p className="py-10 text-center text-xs text-fg-3">Your parts appear here once you keep some pieces.</p>}
         </div>
       )}
+      <VideoPicker open={choosing} onClose={() => setChoosing(false)} onAdd={add} onComputer={() => void add().then((added) => { if (added) setChoosing(false) })} />
       <NameDialog open={naming !== null} title={naming === 'rename' ? 'Rename category' : 'Add a category'} action={naming === 'rename' ? 'Rename' : 'Add'} start={{ name: naming === 'rename' ? category : '' }} onClose={() => setNaming(null)}
         onSave={async (name) => { const next = await attempt(() => api('parts.categories', { from: naming === 'rename' ? category : null, to: name }), 'Not saved'); if (next) setCategory(name); return !!next }} />
     </div>

@@ -1,5 +1,6 @@
 /** What the reference picker shows, and what choosing in it changes. Pure: the view lives in workspace/reference-picker.tsx. */
 import type { LibraryItem } from './library'
+import { MAX_REFERENCE } from './parts'
 import type { Reference } from './types'
 
 export interface PickerItem {
@@ -37,6 +38,12 @@ export function pickerItems(refs: Reference[], library: LibraryItem[]): PickerIt
       duration: i.duration, tags: i.tags, refName: null, path: i.path, inLibrary: true
     }))
   ]
+}
+
+/** The library's reference videos, newest first, for splitting into animations. `unusable` says why one cannot be chosen. */
+export function videoChoices(library: LibraryItem[]): (PickerItem & { unusable: string })[] {
+  return pickerItems([], [...library].sort((a, b) => b.createdAt.localeCompare(a.createdAt))).filter((i) => i.kind === 'video')
+    .map((i) => ({ ...i, unusable: (i.duration ?? 0) > MAX_REFERENCE ? `Over ${MAX_REFERENCE / 60} minutes` : '' }))
 }
 
 /** Files to copy in and references to take out so the video ends up with exactly the chosen ones. */

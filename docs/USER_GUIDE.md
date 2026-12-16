@@ -107,7 +107,9 @@ A part is one kind of animation, such as a request being typed into an AI prompt
 several examples that you choose, and then makes new ones. It never hands back a copy of your reference.
 Parts are in **Library**. Putting them in a video comes in a later update.
 
-1. Press **Add references** and choose a whole edit, or drop videos on the page (MP4, MOV, WebM or M4V, up to 10 minutes each).
+1. Press **Add references** and choose whole edits from your **Reference videos**, the same folder the asset
+   library uses. Point at one to play it. **From computer** picks any other file, and you can drop videos on the
+   page too (MP4, MOV, WebM or M4V, up to 10 minutes each).
    Claude splits each one into separate animations.
 2. Press **Review**. Each piece plays on a loop. Choose **Keep** or **Skip**, and drag the ends to trim it.
    Under **What animation is this?** Claude has put its own guess. Change it to one of your parts, a name you

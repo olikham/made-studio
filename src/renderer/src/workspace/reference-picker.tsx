@@ -51,29 +51,30 @@ export function Rows({ children, label }: { children: ReactNode; label: string }
 }
 export const rowStyle = (shape: number, height: number) => ({ flexGrow: shape, flexBasis: shape * height, maxWidth: shape * height * 1.35 })
 
-function Tile({ item, on, onToggle, onView }: { item: PickerItem; on: boolean; onToggle: () => void; onView: () => void }) {
+/** `unusable` is the reason a file cannot be chosen here; it is shown in place of the choice. */
+export function Tile({ item, on, unusable, onToggle, onView }: { item: PickerItem; on: boolean; unusable?: string; onToggle: () => void; onView: () => void }) {
   const [hover, setHover] = useState(false)
   const [shape, setShape] = useShape(item)
   return (
     <li style={rowStyle(shape, 280)} data-reference={item.name} className="min-w-0">
       <div className="group relative" style={{ aspectRatio: shape }} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
-        <button type="button" aria-pressed={on} aria-label={item.name} onClick={onToggle}
-          className={cx('absolute inset-0 overflow-hidden rounded-lg bg-stage outline-offset-2 transition-[outline-color] duration-100 focus-visible:outline-2 focus-visible:outline-accent', on && 'outline-2 outline-accent')}>
+        <button type="button" aria-pressed={on} aria-label={unusable ? `${item.name}, ${unusable.toLowerCase()}` : item.name} disabled={!!unusable} onClick={onToggle}
+          className={cx('absolute inset-0 overflow-hidden rounded-lg bg-stage outline-offset-2 transition-[outline-color] duration-100 focus-visible:outline-2 focus-visible:outline-accent', on && 'outline-2 outline-accent', unusable && 'opacity-50')}>
           <Picture item={item} playing={hover} onShape={setShape} />
-          <span aria-hidden className={cx('absolute top-2 left-2 flex size-6 items-center justify-center rounded-full transition-opacity duration-100',
-            on ? 'bg-accent text-on-accent' : 'border border-[oklch(1_0_0/70%)] bg-[oklch(0_0_0/45%)] opacity-0 group-hover:opacity-100')}>{on && <Check size={14} strokeWidth={2.5} />}</span>
+          {!unusable && <span aria-hidden className={cx('absolute top-2 left-2 flex size-6 items-center justify-center rounded-full transition-opacity duration-100',
+            on ? 'bg-accent text-on-accent' : 'border border-[oklch(1_0_0/70%)] bg-[oklch(0_0_0/45%)] opacity-0 group-hover:opacity-100')}>{on && <Check size={14} strokeWidth={2.5} />}</span>}
           {!!item.duration && <span className="tnum absolute bottom-2 left-2 rounded-sm bg-[oklch(0_0_0/65%)] px-1.5 py-0.5 text-2xs text-[oklch(0.95_0_0)]">{timecode(item.duration, false)}</span>}
         </button>
-        <button type="button" aria-label={`View ${item.name} full size`} title="View full size" onClick={onView}
-          className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-[oklch(0_0_0/65%)] text-[oklch(0.95_0_0)] opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"><Maximize2 size={13} /></button>
+        {!unusable && <button type="button" aria-label={`View ${item.name} full size`} title="View full size" onClick={onView}
+          className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-[oklch(0_0_0/65%)] text-[oklch(0.95_0_0)] opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"><Maximize2 size={13} /></button>}
       </div>
-      <p title={item.name} className={cx('mt-1.5 truncate text-xs', on ? 'text-fg' : 'text-fg-3')}>{item.name.replace(/\.[^.]+$/, '')}</p>
+      <p title={item.name} className={cx('mt-1.5 truncate text-xs', on ? 'text-fg' : 'text-fg-3')}>{item.name.replace(/\.[^.]+$/, '')}{unusable && <span className="text-warn"> · {unusable}</span>}</p>
     </li>
   )
 }
 
 /** One reference at full size, with sound. */
-function Viewer({ item, on, position, onToggle, onBack, onStep }: { item: PickerItem; on: boolean; position: string; onToggle: () => void; onBack: () => void; onStep: (by: 1 | -1) => void }) {
+export function Viewer({ item, on, position, onToggle, onBack, onStep }: { item: PickerItem; on: boolean; position: string; onToggle: () => void; onBack: () => void; onStep: (by: 1 | -1) => void }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => box.current?.focus(), [])
   return (

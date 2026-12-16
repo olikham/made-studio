@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LibraryItem } from '../src/shared/library'
-import { matches, pickerItems, referenceChanges } from '../src/shared/reference-picker'
+import { matches, pickerItems, referenceChanges, videoChoices } from '../src/shared/reference-picker'
 import type { Reference } from '../src/shared/types'
 
 const ref = (name: string, fingerprint?: string, kind: Reference['kind'] = 'video'): Reference => ({ name, kind, url: `msmedia://${name}`, addedAt: 1, fingerprint })
@@ -37,5 +37,11 @@ describe('reference picker', () => {
     expect(matches(item, 'apple kinetic')).toBe(true)
     expect(matches(item, 'apple podcast')).toBe(false)
     expect(matches(item, '  ')).toBe(true)
+  })
+
+  it('offers only reference videos to learn from, newest first, and says which are too long', () => {
+    const items = videoChoices([lib('old', { createdAt: '2026-12-01' }), lib('still', { kind: 'image' }), lib('new', { createdAt: '2026-12-14' }), lib('talk', { createdAt: '2026-12-02', duration: 601 }), lib('gone', { missing: true }), lib('shot', { category: 'footage' })])
+    expect(items.map((i) => [i.name, i.unusable])).toEqual([['new.mp4', ''], ['talk.mp4', 'Over 10 minutes'], ['old.mp4', '']])
+    expect(items[0].path).toBe('C:/lib/new.mp4')
   })
 })
