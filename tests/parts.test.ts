@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { animationChoices, clampPiece, level, nameFor, nextJob, partSchema, rangesFrom, shapes, uploadSchema, type ExampleStatus, type Move, type Part, type PartExample, type Piece } from '../src/shared/parts'
+import { animationChoices, canLearn, clampPiece, level, nameFor, nextJob, partSchema, rangesFrom, shapes, uploadSchema, type ExampleStatus, type Move, type Part, type PartExample, type Piece } from '../src/shared/parts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const piece = (patch: Partial<Piece> = {}): Piece => ({ id: ID, start: 0, end: 2, what: 'Typing', partId: null, newPart: null, state: 'open', ...patch })
@@ -80,17 +80,31 @@ describe('parts', () => {
     expect(level(partWith(6, 'weak'))).toEqual({ count: 0, label: 'Only weaker examples' })
   })
 
+  const asked = (over: Partial<Part>) => part({ stale: true, learnAt: '2026-12-10', ...over })
   it('does waiting examples oldest first, and learns once none of that part are left', () => {
-    expect(nextJob([part({ stale: true, examples: [ex('late', 'waiting', [], '2026-12-02'), ex('early', 'waiting', [], '2026-12-01')] })])).toMatchObject({ kind: 'example', exampleId: 'early' })
-    expect(nextJob([part({ stale: true, examples: [ex('a', 'good')] })])).toMatchObject({ kind: 'learn' })
-    expect(nextJob([part({ stale: true, examples: [ex('a', 'failed')] })])).toBeNull()
-    expect(nextJob([part({ stale: true, error: 'No answer', examples: [ex('a', 'good')] })])).toBeNull()
-    expect(nextJob([part({ stale: false, examples: [ex('a', 'good')] })])).toBeNull()
+    expect(nextJob([asked({ examples: [ex('late', 'waiting', [], '2026-12-02'), ex('early', 'waiting', [], '2026-12-01')] })])).toMatchObject({ kind: 'example', exampleId: 'early' })
+    expect(nextJob([asked({ examples: [ex('a', 'good')] })])).toMatchObject({ kind: 'learn' })
+    expect(nextJob([asked({ examples: [ex('a', 'failed')] })])).toBeNull()
+    expect(nextJob([asked({ error: 'No answer', examples: [ex('a', 'good')] })])).toBeNull()
+    expect(nextJob([asked({ stale: false, examples: [ex('a', 'good')] })])).toBeNull()
   })
 
-  it('learns a finished part before starting another part’s examples', () => {
-    const other = part({ id: 'b', examples: [ex('x', 'waiting')] })
-    expect(nextJob([other, part({ id: 'a', stale: true, examples: [ex('a', 'good')] })])).toEqual({ kind: 'learn', partId: 'a' })
+  it('only works on parts the user asked for, with the examples they had then', () => {
+    expect(nextJob([part({ stale: true, examples: [ex('a', 'waiting'), ex('b', 'good')] })])).toBeNull()
+    expect(nextJob([asked({ examples: [ex('a', 'good', [], '2026-12-01'), ex('new', 'waiting', [], '2026-12-11')] })])).toMatchObject({ kind: 'learn' })
+  })
+
+  it('finishes the part asked for first before starting the next', () => {
+    const second = asked({ id: 'b', learnAt: '2026-12-12', examples: [ex('x', 'waiting', [], '2026-12-01')] })
+    expect(nextJob([second, asked({ id: 'a', examples: [ex('y', 'waiting', [], '2026-12-05')] })])).toMatchObject({ partId: 'a' })
+    expect(nextJob([second, asked({ id: 'a', examples: [ex('a', 'good')] })])).toEqual({ kind: 'learn', partId: 'a' })
+  })
+
+  it('offers Learn when there is something new to learn, and it has not been asked for', () => {
+    const can = (over: Partial<Part>) => canLearn(part({ stale: true, ...over }))
+    expect(can({ examples: [ex('a', 'waiting')] })).toBe(true); expect(can({ examples: [ex('a', 'good')] })).toBe(true)
+    expect(can({ examples: [] })).toBe(false); expect(can({ examples: [ex('a', 'failed')] })).toBe(false)
+    expect(can({ stale: false, examples: [ex('a', 'good')] })).toBe(false); expect(can({ learnAt: '2026-12-10', examples: [ex('a', 'waiting')] })).toBe(false)
   })
 
   it('knows which shapes a part has been learnt in', () => {

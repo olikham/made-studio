@@ -113,11 +113,11 @@ Parts are in **Library**. Putting them in a video comes in a later update.
    Claude splits each one into separate animations.
 2. Press **Choose**. Point at a clip to play it and click the ones you want. The name underneath is Claude's
    guess: press it to pick another or type your own. Clips with the same name teach the same part.
-   Then press **Keep 4 animations**. Nothing is learnt before that, and the ones you leave out stay listed
-   until you remove the reference.
-3. Claude rebuilds each piece, compares it with the original and corrects it, then learns from all of them
+   Then press **Keep 4 animations**. The ones you leave out stay listed until you remove the reference.
+3. Press **Learn** on a part when you want Claude to learn it. Nothing is learnt before that. Claude rebuilds each piece, compares it with the original and corrects it, then learns from all of them
    together. This goes on in the background, one at a time, and takes roughly 20 minutes a piece. You can
-   pause it, and it carries on after a restart or once your Claude limit resets.
+   pause it, and it carries on after a restart or once your Claude limit resets. Several parts are learnt in the
+   order you pressed them, and **Stop** on a part's page takes one back.
 4. Open the part when it says **Samples ready**. **Approve** the two samples, or press **Send back** and say
    what should change. Your note becomes a rule for that part.
 
@@ -125,7 +125,8 @@ Parts are in **Library**. Putting them in a video comes in a later update.
   Five or more is well trained.
 - **Weaker example** means the rebuild still differs from the original in a way you would notice. It is
   learnt from, but does not count towards the five. The reason is shown; press **Try again** if you like.
-- **Add more at any time.** The approved version stays in use until you approve new samples.
+- **Add more at any time.** Open the part, press **Add references** and choose the clips: they all go to that part.
+  They wait until you press **Learn again**. The approved version stays in use until you approve new samples.
 - **Trimming:** open a clip at full size (the arrows in its corner) and drag its ends. The arrow keys move an end
   by a frame when it is selected, and otherwise change clip. You can also join a clip to the next one.
 - **Missed one?** Press **Add one**, find where it starts and press **Add from here**.

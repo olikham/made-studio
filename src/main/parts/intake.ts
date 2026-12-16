@@ -31,11 +31,12 @@ export class Intake {
   private now: { id: string; child: ChildProcess | null; done: Promise<void> } | null = null
   private stopped = new Set<string>()
   private accepting = new Set<string>()
-  constructor(private store: PartsStore, private ask: () => Promise<Ask>, private accepted: () => void, private tools: SourceTools, private again = 3000) {}
+  constructor(private store: PartsStore, private ask: () => Promise<Ask>, private tools: SourceTools, private again = 3000) {}
 
-  /** Returns at once; reading goes on behind, one reference at a time. */
-  async add(paths: string[]): Promise<Upload[]> {
-    const added = paths.map((path) => uploadSchema.parse({ id: randomUUID(), name: basename(path, extname(path)).slice(0, 300), path, at: new Date().toISOString(), status: 'reading' }))
+  /** Returns at once; reading goes on behind, one reference at a time. With a part, what is found is meant for it. */
+  async add(paths: string[], partId: string | null = null): Promise<Upload[]> {
+    if (partId) this.store.get(partId)
+    const added = paths.map((path) => uploadSchema.parse({ id: randomUUID(), name: basename(path, extname(path)).slice(0, 300), path, at: new Date().toISOString(), status: 'reading', partId }))
     for (const u of added) { this.store.writeUpload(u); this.queue(u.id) }
     return added
   }
@@ -101,13 +102,17 @@ export class Intake {
       const ask = await this.ask(), parts = this.store.list(), categories = this.store.categories()
       const answer = await ask(splitPrompt({ name: upload.name, duration: upload.duration, sheets, details: 'study/details.md', parts, categories }), { cwd: folder, mode: 'look', onSpawn, onTool: () => {} })
       const pieces = readPieces(answer, { duration: upload.duration, fps: upload.fps, partIds: parts.map((p) => p.id), categories, cuts })
-      this.store.writeUpload({ ...this.still(id), status: 'review', error: '', pieces })
+      const now = this.still(id), partId = this.target(now)
+      this.store.writeUpload({ ...now, status: 'review', error: '', pieces: partId ? pieces.map((p) => ({ ...p, partId, newPart: null })) : pieces })
     } catch (error) {
       if (error instanceof Stopped || this.stopped.has(id)) return
       log('error', 'parts reading', error)
       if (this.store.uploads().some((u) => u.id === id)) this.store.writeUpload({ ...this.store.upload(id), status: 'failed', error: (error as Error).message.slice(0, 1000) })
     }
   }
+
+  /** The part it was added for, unless that has been deleted. */
+  private target(u: Upload): string | null { return this.store.list().some((p) => p.id === u.partId) ? u.partId : null }
 
   // ---- Deciding -----------------------------------------------------------------------------
   private change(id: string, pieceId: string, to: (p: Piece, u: Upload) => Piece[]): Upload {
@@ -144,7 +149,7 @@ export class Intake {
   addPiece(id: string, start: number, end: number): Upload {
     const u = this.store.upload(id)
     if (u.pieces.length >= MAX_PIECES) throw new Error(`A reference can have up to ${MAX_PIECES} pieces. Join some first.`)
-    const piece = this.fitted(pieceSchema.parse({ id: randomUUID(), start, end, what: 'Added by you', newPart: { name: 'New part', category: this.store.categories()[0] ?? 'Uncategorised' } }), u)
+    const partId = this.target(u), piece = this.fitted(pieceSchema.parse({ id: randomUUID(), start, end, what: 'Added by you', partId, newPart: partId ? null : { name: 'New part', category: this.store.categories()[0] ?? 'Uncategorised' } }), u)
     const next = { ...u, status: 'review' as const, error: '', pieces: [...u.pieces, piece].sort((a, b) => a.start - b.start || a.end - b.end) }
     this.store.writeUpload(next)
     return next
@@ -180,8 +185,6 @@ export class Intake {
       return [...touched.values()]
     } finally {
       this.accepting.delete(id)
-      // Learning starts for whatever was added, even when a later piece failed.
-      if (touched.size) this.accepted()
       rmSync(cuts, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     }
   }

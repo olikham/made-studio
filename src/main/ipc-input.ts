@@ -162,6 +162,7 @@ export const REQUIRED: Record<string, string[]> = {
   'parts.update': ['id', 'patch'],
   'parts.remove': ['id'],
   'parts.retry': ['id'],
+  'parts.learn': ['id', 'on'],
   'parts.approve': ['id'],
   'parts.note': ['id', 'note'],
   'parts.categories': ['from', 'to'],

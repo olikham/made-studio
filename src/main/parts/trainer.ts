@@ -1,13 +1,13 @@
 /**
- * Works through the parts library behind the user: rebuild each accepted example, then learn the part and
- * make its samples. One job at a time. What to do next is always read from what is saved, so closing the
+ * Works through the parts the user asked to have learnt, and no others: rebuild each example, then learn the
+ * part and make its samples. One job at a time. What to do next is always read from what is saved, so closing the
  * app, a crash or a spent limit loses at most the job in hand.
  */
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { nextJob, type Job, type Part, type PartsProgress } from '@shared/parts'
+import { nextJob, toRebuild, usable, type Job, type Part, type PartsProgress } from '@shared/parts'
 import type { StudioEvent } from '@shared/types'
 import { LimitReached } from '../agents/claude-run'
 import { log } from '../env'
@@ -54,10 +54,11 @@ export class PartsTrainer {
       this.clear()
     }
     const job = nextJob(this.store.list())
-    if (!job) return
+    // Nothing is left to do for these, such as when every example failed or was removed.
+    if (!job) { for (const p of this.store.list()) if (p.learnAt) this.store.patch(p.id, { learnAt: '' }); return }
     const active: Active = { job, child: null, stopped: false, done: Promise.resolve(), progress: { partId: job.partId, exampleId: job.kind === 'example' ? job.exampleId : null, phase: job.kind === 'example' ? 'measuring' : 'learning', round: 0, detail: '', waiting: this.waiting() } }
     this.active = active
-    active.done = (job.kind === 'example' ? this.example(active, job) : this.learn(active, job)).catch((error) => log('error', 'parts queue', error)).finally(() => {
+    active.done = (job.kind === 'example' ? this.example(active, job) : this.teach(active, job)).catch((error) => log('error', 'parts queue', error)).finally(() => {
       this.active = null
       this.send({ type: 'parts-progress', progress: null })
       this.pump()
@@ -70,10 +71,17 @@ export class PartsTrainer {
 
   async pause(): Promise<void> { this.store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' }); await this.stop() }
   resume(): void { this.clear(); this.pump() }
+  /** The user asks for a part to learn from what it has now. A queue they paused carries on; one at a limit still waits. */
+  learn(partId: string): void {
+    this.store.patch(partId, { error: '', stale: true, learnAt: new Date().toISOString() })
+    if (this.store.queue().reason !== 'limit') this.clear()
+    this.pump()
+  }
+  /** Takes that back. Examples that are already rebuilt are kept for next time. */
+  async unlearn(partId: string): Promise<void> { await this.change(partId, null, () => this.store.patch(partId, { learnAt: '' })) }
   retry(partId: string, exampleId: string | null): void {
     if (exampleId) this.store.patchExample(partId, exampleId, { status: 'waiting', reason: '' })
-    else this.store.patch(partId, { error: '', stale: true })
-    this.pump()
+    this.learn(partId)
   }
 
   /** Makes a change that work in hand must not see half done: that job stops first, then the queue carries on. */
@@ -106,7 +114,7 @@ export class PartsTrainer {
     this.timer = setTimeout(() => this.pump(), Math.min(ms + 1000, 2 ** 31 - 1))
     this.timer.unref?.()
   }
-  private waiting() { return this.store.list().reduce((n, p) => n + p.examples.filter((e) => e.status === 'waiting').length, 0) }
+  private waiting() { return this.store.list().reduce((n, p) => n + toRebuild(p).length, 0) }
   private tell(a: Active, change: Partial<PartsProgress>) {
     a.progress = { ...a.progress, ...change }
     this.send({ type: 'parts-progress', progress: a.progress })
@@ -161,10 +169,10 @@ export class PartsTrainer {
     }
   }
 
-  private async learn(a: Active, job: Extract<Job, { kind: 'learn' }>): Promise<void> {
+  private async teach(a: Active, job: Extract<Job, { kind: 'learn' }>): Promise<void> {
     const { partId } = job, versionId = randomUUID(), version = this.store.versionFolder(partId, versionId)
-    // What it is learning from. If this is different at the end, it has to learn again.
-    const source = (p: Part) => JSON.stringify([p.examples.map((e) => [e.id, e.status]), p.notes.map((n) => n.at + n.text)])
+    // What it is learning from. If this is different at the end, it has to learn again. Examples added meanwhile do not count.
+    const source = (p: Part) => JSON.stringify([p.examples.filter(usable).map((e) => [e.id, e.status]), p.notes.map((n) => n.at + n.text)])
     let kept = false
     try {
       const part = this.store.get(partId), folders = { version, example: (id: string) => this.store.exampleFolder(partId, id) }, tools = await this.toolsFor(a)
@@ -176,11 +184,14 @@ export class PartsTrainer {
       if (!now) return
       const fresh = source(now) === source(part)
       if (fresh) kept = !!this.store.setDraft(partId, { id: versionId, at: new Date().toISOString(), learnt, exampleIds: part.examples.filter((e) => e.status === 'good' || e.status === 'weak').map((e) => e.id), samples })
-      this.store.patch(partId, { stale: !fresh, error: '' })
+      const more = now.examples.some((e) => !usable(e) && e.status !== 'failed')
+      // Asked again while it learnt, so that still has to be done.
+      const again = !fresh || now.learnAt !== part.learnAt
+      this.store.patch(partId, { stale: again || more, error: '', learnAt: again ? now.learnAt : '' })
     } catch (error) {
       if (this.waits(a, error)) return
       log('error', 'parts learning', error)
-      this.store.patch(partId, { error: (error as Error).message.slice(0, 1000) })
+      this.store.patch(partId, { error: (error as Error).message.slice(0, 1000), learnAt: '' })
     } finally { if (!kept) wipe(version) }
   }
 }

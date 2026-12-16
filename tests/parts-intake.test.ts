@@ -16,8 +16,8 @@ afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
 
 const clip = join(sandbox, 'ad.mov')
 const PIECES = JSON.stringify({ pieces: [{ start: 0, end: 2, what: 'Typing', newPart: { name: 'AI prompting', category: 'Interface' } }, { start: 2, end: 4, what: 'Sending', newPart: { name: 'ai prompting', category: 'Interface' } }, { start: 5, end: 7, what: 'Logo', newPart: { name: 'Logo', category: 'Text' } }] })
-let store: InstanceType<typeof PartsStore>, accepted: number, reply: () => Promise<string>, asked: number, duration: number, cutFails: boolean
-const make = () => new Intake(store, async () => async () => { asked++; return reply() }, () => { accepted++ }, {
+let store: InstanceType<typeof PartsStore>, reply: () => Promise<string>, asked: number, duration: number, cutFails: boolean
+const make = () => new Intake(store, async () => async () => { asked++; return reply() }, {
   check: async () => ({ duration, width: 1920, height: 1080, fps: 30 }),
   prepare: async (_from, to) => { writeFileSync(to, 'video'); return { duration, width: 1920, height: 1080, fps: 30 } },
   study: async () => ({ sheets: ['study/sheet-1.jpg'], cuts: [] }),
@@ -27,7 +27,7 @@ beforeEach(() => {
   rmSync(dirs.parts, { recursive: true, force: true })
   writeFileSync(clip, 'video')
   store = new PartsStore(async (p) => rmSync(p, { recursive: true, force: true }), () => {})
-  accepted = 0; asked = 0; duration = 10; cutFails = false; reply = async () => PIECES
+  asked = 0; duration = 10; cutFails = false; reply = async () => PIECES
 })
 const ready = async () => { const intake = make(); const [u] = await intake.add([clip]); await intake.idle(); return { intake, u: store.upload(u.id) } }
 
@@ -50,13 +50,30 @@ describe('adding a reference', () => {
     await intake.accept(u.id, [u.pieces[0].id, u.pieces[1].id])
     const [part, ...rest] = store.list()
     expect(rest).toEqual([])
-    expect(part).toMatchObject({ name: 'AI prompting', category: 'Interface', stale: true, examples: [{ what: 'Typing', status: 'waiting', from: 'ad', duration: 2 }, { what: 'Sending' }] })
+    expect(part).toMatchObject({ name: 'AI prompting', category: 'Interface', stale: true, learnAt: '', examples: [{ what: 'Typing', status: 'waiting', from: 'ad', duration: 2 }, { what: 'Sending' }] })
     expect(existsSync(join(store.exampleFolder(part.id, part.examples[0].id), 'clip.mp4'))).toBe(true)
-    expect(accepted).toBe(1)
     expect(store.upload(u.id).pieces.map((p) => p.state)).toEqual(['accepted', 'accepted', 'open'])
     intake.edit(u.id, u.pieces[2].id, { state: 'rejected' })
     await intake.accept(u.id, [])
     expect(store.uploads()).toEqual([])
+  })
+
+  it('a reference added to one part is split for that part, whatever Claude calls the pieces', async () => {
+    const id = store.create('Kinetic line', 'Text').id, intake = make(), [first] = await intake.add([clip], id)
+    await intake.idle()
+    const u = store.upload(first.id)
+    expect(u.partId).toBe(id); expect(u.pieces.map((p) => [p.partId, p.newPart])).toEqual([[id, null], [id, null], [id, null]])
+    expect(intake.addPiece(u.id, 8, 9).pieces.at(-1)).toMatchObject({ partId: id, newPart: null })
+    await intake.accept(u.id, [u.pieces[2].id])
+    expect(store.list()).toMatchObject([{ id, stale: true, learnAt: '', examples: [{ what: 'Logo', status: 'waiting' }] }])
+    await expect(intake.add([clip], crypto.randomUUID())).rejects.toThrow()
+  })
+
+  it('when that part is deleted meanwhile, the pieces keep the names Claude gave them', async () => {
+    const id = store.create('Kinetic line', 'Text').id, intake = make()
+    reply = async () => { await store.remove(id); return PIECES }
+    const [u] = await intake.add([clip], id); await intake.idle()
+    expect(store.upload(u.id).pieces[0]).toMatchObject({ partId: null, newPart: { name: 'AI prompting' } })
   })
 
   it('a clip that cannot be cut adds nothing', async () => {
@@ -66,13 +83,12 @@ describe('adding a reference', () => {
     expect(store.list()).toEqual([]); expect(store.upload(u.id).pieces[0].state).toBe('open')
   })
 
-  it('starts learning even when the finished reference cannot be recycled yet, and recycles it later', async () => {
+  it('keeps the pieces even when the finished reference cannot be recycled yet, and recycles it later', async () => {
     const { intake, u } = await ready()
     let locked = 1
     const recycle = store.removeUpload.bind(store)
     store.removeUpload = async (id) => { if (locked-- > 0) throw new Error('In use'); await recycle(id) }
     expect(await intake.accept(u.id, u.pieces.map((p) => p.id))).toHaveLength(2)
-    expect(accepted).toBe(1)
     await vi.waitFor(() => expect(store.uploads()).toEqual([]))
   })
 

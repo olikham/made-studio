@@ -98,7 +98,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const trainer = new StyleTrainer(business, send, () => claudeForTraining(editors!, settings.get()))
   const parts = new PartsStore((path) => shell.trashItem(path), () => send({ type: 'parts-changed' }))
   const partsTrainer = new PartsTrainer(parts, async (onSpawn) => realTools(await claudeFor(editors!, settings.get(), 'Parts are learnt'), onSpawn), { done: measured, clip: measureClip }, send)
-  const intake = new Intake(parts, () => claudeFor(editors!, settings.get(), 'References are split'), () => partsTrainer.pump(), sourceTools)
+  const intake = new Intake(parts, () => claudeFor(editors!, settings.get(), 'References are split'), sourceTools)
   const hooks = new HookVariants(projects, checkpoints, agents, locks, (projectId) => studio.storyboard(projectId), send)
   renders.swapVariant = (projectId, dir, name) => hooks.swapIn(projectId, dir, name)
 
@@ -703,17 +703,18 @@ export function createHandlers(
     'parts.update': ({ id: pid, patch }) => parts.view(parts.update(id.parse(pid), z.object({ name: z.string().optional(), category: z.string().optional() }).parse(patch))),
     'parts.remove': async ({ id: pid }) => { const part = id.parse(pid); await partsTrainer.change(part, null, () => parts.remove(part)) },
     'parts.retry': ({ id: pid, exampleId }) => partsTrainer.retry(id.parse(pid), exampleId ? id.parse(exampleId) : null),
+    'parts.learn': async ({ id: pid, on }) => { const part = id.parse(pid); if (on) partsTrainer.learn(part); else await partsTrainer.unlearn(part) },
     'parts.approve': ({ id: pid }) => parts.view(parts.approve(id.parse(pid))),
     'parts.note': ({ id: pid, note }) => { const part = parts.addNote(id.parse(pid), note); partsTrainer.pump(); return parts.view(part) },
     'parts.categories': ({ from, to }) => parts.setCategories({ from, to }),
-    'parts.upload': async ({ paths }) => {
+    'parts.upload': async ({ paths, partId }) => {
       let chosen = paths
       if (!chosen?.length) {
         const result = await dialog.showOpenDialog(window()!, { title: 'Add references', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'webm', 'm4v'] }] })
         if (result.canceled || !result.filePaths.length) return null
         chosen = result.filePaths
       }
-      return (await intake.add(chosen.slice(0, 20))).map((u) => parts.uploadView(u))
+      return (await intake.add(chosen.slice(0, 20), partId ? id.parse(partId) : null)).map((u) => parts.uploadView(u))
     },
     'parts.uploadRetry': ({ id: uid }) => intake.retry(id.parse(uid)),
     'parts.uploadRemove': async ({ id: uid }) => intake.remove(id.parse(uid)),

@@ -720,13 +720,15 @@ export interface Api {
   'parts.remove': [{ id: string }, void]
   /** Try a failed or weaker example again, or the learning when no example is given. */
   'parts.retry': [{ id: string; exampleId?: string }, void]
+  /** Starts learning from what the part has now, or takes that back. Nothing is learnt without it. */
+  'parts.learn': [{ id: string; on: boolean }, void]
   'parts.approve': [{ id: string }, PartView]
   /** Sends the samples back with what should change. */
   'parts.note': [{ id: string; note: string }, PartView]
   /** From nothing adds a category, to nothing deletes it. */
   'parts.categories': [{ from: string | null; to: string | null }, string[]]
-  /** Asks for videos when none are given. Null when the user cancelled. */
-  'parts.upload': [{ paths?: string[] }, UploadView[] | null]
+  /** Asks for videos when none are given. Null when the user cancelled. With a part, what is found is meant for it. */
+  'parts.upload': [{ paths?: string[]; partId?: string }, UploadView[] | null]
   'parts.uploadRetry': [{ id: string }, void]
   'parts.uploadRemove': [{ id: string }, void]
   'parts.piece': [{ id: string; pieceId: string; patch: Partial<Piece> }, UploadView]

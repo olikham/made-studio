@@ -32,7 +32,7 @@ try {
     await page.waitForTimeout(500); await s.shot('parts-01-empty')
   })
 
-  const grid = page.getByTestId('animation-picker'), tiles = grid.locator('[data-reference]')
+  let grid = page.getByTestId('animation-picker'), tiles = grid.locator('[data-reference]')
   await check('a reference is split into three pieces to look at', async () => {
     await s.call('library.import', { paths: [reference], category: 'reference' })
     await page.getByRole('button', { name: 'Add references' }).click()
@@ -103,13 +103,27 @@ try {
     await page.getByRole('button', { name: 'Remove shapes' }).click(); await until('the reference gone', (x) => !x.uploads.length)
   })
 
+  await check('nothing is learnt until Learn is pressed, and Stop takes it back', async () => {
+    await page.waitForTimeout(2500)
+    const l = await list()
+    assert(!l.progress && !l.parts[0].learnAt && !asked('rebuild').length, 'it started by itself')
+    const learn = page.getByTestId('part-tile').getByRole('button', { name: 'Learn Crossing shape' })
+    await s.shot('parts-05-learn'); await learn.click()
+    await until('a rebuild', (x) => x.progress?.phase === 'rebuilding')
+    await page.getByTestId('part-tile').getByRole('button').first().click()
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    await until('the stop', (x) => !x.progress && !x.parts[0].learnAt); await page.waitForTimeout(400); await s.shot('parts-05-set')
+    await page.getByRole('button', { name: 'Learn', exact: true }).click(); await until('it to be asked for', (x) => x.parts[0].learnAt)
+    await page.getByRole('button', { name: 'Back to all parts' }).click()
+  })
+
   await check('closing mid-rebuild and opening again carries on', async () => {
     await page.getByTestId('parts-queue').waitFor()
     await until('a rebuild', (l) => l.progress?.phase === 'rebuilding')
     await s.shot('parts-06-learning')
     errors.push(...s.errors)
     await s.app.close()
-    s = await launch('parts', env); page = s.page
+    s = await launch('parts', env); page = s.page; grid = page.getByTestId('animation-picker'); tiles = grid.locator('[data-reference]')
     await s.size(1600, 940); await open()
     const l = await until('both rebuilds', (x) => x.parts[0].examples.every((e) => ['good', 'weak', 'failed'].includes(e.status)))
     const by = Object.fromEntries(l.parts[0].examples.map((e) => [e.what, e]))
@@ -157,6 +171,27 @@ try {
     assert((await list()).parts[0].approved && !(await list()).parts[0].draft, 'not approved on disk')
   })
 
+  await check('references added to a set wait, then Learn again uses them', async () => {
+    const old = (await list()).parts[0].approved.id
+    await page.getByTestId('part-tile').getByRole('button').first().click()
+    await page.getByRole('button', { name: 'Add references' }).click()
+    const picker = page.getByTestId('video-picker')
+    await picker.getByRole('button', { name: 'shapes.mp4', exact: true }).click(); await picker.getByRole('button', { name: 'Split 1 video' }).click(); await picker.waitFor({ state: 'hidden' })
+    await page.getByTestId('part-detail').getByRole('button', { name: 'Choose', exact: true }).click()
+    await grid.getByText('Add to Crossing shape').waitFor(); await page.waitForTimeout(1200); await s.shot('parts-15-add-to-set')
+    assert(await tiles.getByRole('button', { name: 'Name: Crossing shape' }).count() === 3, 'the clips are not for this set')
+    await tiles.nth(2).getByRole('button').first().click(); await grid.getByRole('button', { name: 'Keep 1 animation' }).click(); await grid.waitFor({ state: 'hidden' })
+    await page.waitForTimeout(2500); let l = await list()
+    assert(l.parts.length === 1 && l.parts[0].examples.length === 3 && !l.progress && l.parts[0].approved.id === old, 'not added quietly to the set')
+    await s.shot('parts-16-learn-again'); await s.size(1100, 680); await page.waitForTimeout(400); await s.shot('parts-16-learn-again-small'); await s.size(1600, 940)
+    await page.getByRole('button', { name: 'Learn again' }).click()
+    l = await until('new samples', (x) => x.parts[0].draft || x.parts[0].error)
+    assert(l.parts[0].draft?.exampleIds.length === 3 && l.parts[0].approved.id === old && !l.parts[0].learnAt, `not learnt again: ${l.parts[0].error}`)
+    await page.getByRole('button', { name: 'Approve' }).click(); await until('approval', (x) => !x.parts[0].draft)
+    await page.getByRole('button', { name: 'Remove shapes' }).click(); await until('the reference gone', (x) => !x.uploads.length)
+    await page.getByRole('button', { name: 'Back to all parts' }).click()
+  })
+
   await check('deleting a category keeps its part', async () => {
     await page.getByRole('button', { name: /^Motion graphics/ }).click()
     await page.getByRole('button', { name: 'Category options' }).click()
@@ -170,6 +205,7 @@ try {
     const [a, b] = part.examples
     Object.assign(a, { status: 'weak', reason: 'The cursor arrives late, and the push-in is softer than the original.', fontNote: 'Inter in place of a rounder sans' })
     part.examples = [a, { ...b, status: 'failed', reason: 'Claude could not rebuild this example.' }, { ...b, id: crypto.randomUUID(), status: 'waiting', reason: '' }]
+    part.learnAt = new Date().toISOString(); part.stale = true
     writeFileSync(file, JSON.stringify(part))
     const library = join(items, 'library.json'), queue = (q) => writeFileSync(library, JSON.stringify({ ...JSON.parse(readFileSync(library, 'utf8')), queue: q }))
     const reload = async () => { await page.reload(); await page.getByRole('navigation', { name: 'Main' }).waitFor(); await open(); await page.waitForTimeout(2600) }

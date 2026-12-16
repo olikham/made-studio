@@ -2,15 +2,16 @@
 
 ## Parts library (stage 1 of the storyboard overhaul): built, not yet trained on real examples
 - **Library › Parts**: add references, review the pieces Claude finds, keep some, and Claude rebuilds each one,
-  learns the part and makes two samples to approve or send back. Runs as one queue that survives restarts and limits.
+  learns the part and makes two samples to approve or send back. A part is only learnt when you press **Learn** on it,
+  and again when you add references and press **Learn again**. Runs as one queue that survives restarts and limits.
 - **Tested** from end to end with a stand-in Claude and real rendering (`tests/e2e/parts.mjs`).
 - **One real run**, 15 December: Claude (Opus, medium effort) rebuilt a 3.4s prompt animation in 19 minutes, with one
   build and three corrections. Similarity 0.94. Timing, camera and wording matched. It was marked weaker because it
   redrew the photo behind as a gradient. The weekly limit moved by 4 points and the five-hour limit by 36, both shared
   with other Claude work at the time, so the rebuild itself used less. The instructions and the pass mark were
   changed afterwards, and have **not** been run with real Claude since.
-- **Not yet done**: training a part on about five real references and approving its samples. Splitting, learning and
-  samples have not run with real Claude inside the app.
+- **Not yet done**: training a part on about five real references and approving its samples. Splitting works
+  with real Claude inside the app; learning and samples have not finished a real run there yet.
 - **Next stages**: the storyboard built from parts, scenes you describe, and fitting everything together.
 
 ## Phase 1: working

@@ -1,8 +1,8 @@
 /** Pieces the Parts screens share: looping clips, a name box and an are-you-sure box. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Play } from 'lucide-react'
-import { UNCATEGORISED } from '@shared/parts'
-import { cx } from '../lib'
+import { GraduationCap, Play } from 'lucide-react'
+import { UNCATEGORISED, type PartView } from '@shared/parts'
+import { api, attempt, cx } from '../lib'
 import { Button, Dialog, Field, Input, Select } from '../ui'
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -10,6 +10,13 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n ===
 export const at = (s: number) => { const t = Math.round(s * 10) / 10; return t < 60 ? `${t.toFixed(1)}s` : `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}` }
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 export const IN_PROGRESS = new Set(['waiting', 'measuring', 'rebuilding'])
+
+/** Claude learns a part only once this is pressed. */
+export function LearnButton({ part, size, className }: { part: PartView; size?: 'sm'; className?: string }) {
+  const [busy, setBusy] = useState(false), label = part.approved || part.draft ? 'Learn again' : 'Learn'
+  // On a tile the name says which one it is for.
+  return <Button variant={size ? 'secondary' : 'primary'} size={size} icon={GraduationCap} busy={busy} className={className} aria-label={size ? `${label} ${part.name}` : undefined} onClick={async () => { setBusy(true); await attempt(() => api('parts.learn', { id: part.id, on: true }), 'Not started'); setBusy(false) }}>{label}</Button>
+}
 
 /** One or two clips that play together, on a loop. Press to play or pause; `auto` starts them, `hover` plays while pointed at. */
 export function Clips({ clips, label, mode, className }: { clips: { src: string; poster?: string | null; caption?: string }[]; label: string; mode: 'auto' | 'hover'; className?: string }) {

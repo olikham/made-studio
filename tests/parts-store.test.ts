@@ -66,7 +66,7 @@ describe('parts on disk', () => {
     const { id } = store.create('A', 'Text'), [one, two] = [version(), version()]
     store.setDraft(id, one); mkdirSync(store.versionFolder(id, one.id), { recursive: true }); store.approve(id)
     store.addNote(id, 'Quicker cursor')
-    expect(store.get(id)).toMatchObject({ approved: { id: one.id }, draft: null, stale: true, notes: [{ text: 'Quicker cursor' }] })
+    expect(store.get(id)).toMatchObject({ approved: { id: one.id }, draft: null, stale: true, learnAt: expect.stringMatching(/^20/), notes: [{ text: 'Quicker cursor' }] })
     store.setDraft(id, two); expect(store.get(id)).toMatchObject({ approved: { id: one.id }, draft: { id: two.id } })
     expect(store.approve(id)).toMatchObject({ approved: { id: two.id }, draft: null })
     expect(trashed).toEqual([store.versionFolder(id, one.id)])
@@ -109,7 +109,7 @@ describe('parts on disk', () => {
 
   it('keeps uploads and the queue, and says when something changed', async () => {
     const id = crypto.randomUUID()
-    store.writeUpload({ id, name: 'ad', path: '', at: '2026-12-15', status: 'review', error: '', duration: 5, width: 1, height: 1, fps: 30, pieces: [] })
+    store.writeUpload({ id, name: 'ad', path: '', at: '2026-12-15', status: 'review', error: '', duration: 5, width: 1, height: 1, fps: 30, pieces: [], partId: null })
     expect(store.uploads().map((u) => u.id)).toEqual([id])
     await store.removeUpload(id); expect(store.uploads()).toEqual([])
     store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' }); expect(store.queue()).toMatchObject({ paused: true, reason: 'user' })
@@ -129,7 +129,7 @@ describe('parts on disk', () => {
 
   it('never tells the window where the user’s own file is', () => {
     const id = crypto.randomUUID()
-    store.writeUpload({ id, name: 'ad', path: 'C:/private/ad.mp4', at: '', status: 'reading', error: '', duration: 0, width: 0, height: 0, fps: 0, pieces: [] })
+    store.writeUpload({ id, name: 'ad', path: 'C:/private/ad.mp4', at: '', status: 'reading', error: '', duration: 0, width: 0, height: 0, fps: 0, pieces: [], partId: null })
     expect(JSON.stringify(store.uploadView(store.upload(id)))).not.toContain('private')
   })
 

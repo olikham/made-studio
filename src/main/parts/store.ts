@@ -139,11 +139,11 @@ export class PartsStore {
   }
 
   // ---- Notes and versions -------------------------------------------------------------------
-  /** Sends the samples back with a note, kept as a rule for every later version. */
+  /** Sends the samples back with a note, kept as a rule for every later version. That also asks for new ones. */
   addNote(id: string, text: string): Part {
     const part = this.get(id), note = z.string().trim().min(1, 'Write what should change.').max(1000).parse(text)
     if (part.notes.length >= MAX_NOTES) throw new Error(`A part can have up to ${MAX_NOTES} notes.`)
-    const next = this.write({ ...part, notes: [...part.notes, { at: new Date().toISOString(), text: note }], draft: null, stale: true, error: '' })
+    const next = this.write({ ...part, notes: [...part.notes, { at: new Date().toISOString(), text: note }], draft: null, stale: true, error: '', learnAt: new Date().toISOString() })
     if (part.draft) this.discard(this.versionFolder(id, part.draft.id))
     return next
   }

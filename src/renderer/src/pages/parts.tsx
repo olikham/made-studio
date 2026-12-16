@@ -5,14 +5,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Blend, CircleAlert, Ellipsis, Film, LoaderCircle, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { level, UNCATEGORISED, type PartsLibrary, type PartView, type UploadView } from '@shared/parts'
+import { canLearn, level, toRebuild, UNCATEGORISED, type PartsLibrary, type PartView, type UploadView } from '@shared/parts'
 import { api, attempt, cx } from '../lib'
 import { Button, Empty, IconButton, Menu, Spinner } from '../ui'
 import { droppedPaths } from './actions'
 import { PartDetail } from './part-detail'
 import { PartReview } from './part-review'
 import { VideoPicker } from './video-picker'
-import { calm, count, IN_PROGRESS, NameDialog } from './parts-ui'
+import { calm, count, LearnButton, NameDialog } from './parts-ui'
 
 const VIDEO = /\.(mp4|mov|webm|m4v)$/i
 
@@ -35,7 +35,7 @@ function useParts() {
 export function partStatus(part: PartView): { label: string; tone: string; busy?: boolean } | null {
   if (part.draft) return { label: 'Samples ready', tone: 'text-accent' }
   if (part.error || part.examples.some((e) => e.status === 'failed')) return { label: 'Needs attention', tone: 'text-warn' }
-  if (part.examples.length && (part.stale || part.examples.some((e) => IN_PROGRESS.has(e.status)))) return { label: 'Learning', tone: 'text-fg-2', busy: true }
+  if (part.learnAt) return { label: 'Learning', tone: 'text-fg-2', busy: true }
   return null
 }
 
@@ -61,9 +61,10 @@ function Tile({ part, onOpen }: { part: PartView; onOpen: () => void }) {
         <span className="flex flex-col gap-0.5 px-3 py-2.5">
           <span className="truncate font-medium">{part.name}</span>
           <span className="truncate text-xs text-fg-3">{part.category}</span>
-          <span className="truncate text-xs text-fg-3 tnum">{part.examples.length ? `${count(part.examples.length, 'example')} · ${level(part).label}` : 'No examples yet'}</span>
+          <span className={cx('truncate text-xs text-fg-3 tnum', canLearn(part) && 'pr-24')}>{part.examples.length ? canLearn(part) ? count(part.examples.length, 'example') : `${count(part.examples.length, 'example')} · ${level(part).label}` : 'No examples yet'}</span>
         </span>
       </button>
+      {canLearn(part) && <LearnButton part={part} size="sm" className="absolute right-2.5 bottom-2.5" />}
       {calm() && src && <IconButton label={`${playing ? 'Stop' : 'Play'} ${part.name}`} icon={playing ? Pause : Play} onClick={playing ? stop : play} className="absolute top-2 left-2 bg-panel" />}
     </li>
   )
@@ -72,8 +73,8 @@ function Tile({ part, onOpen }: { part: PartView; onOpen: () => void }) {
 /** What is being worked on, what waits, and the way to stop or carry on. */
 function QueueStrip({ library }: { library: PartsLibrary }) {
   const { parts, queue, progress } = library, [busy, setBusy] = useState(false)
-  const waiting = parts.reduce((n, p) => n + p.examples.filter((e) => e.status === 'waiting').length, 0)
-  const toLearn = parts.filter((p) => p.stale && !p.error && p.examples.length && p.id !== (progress?.exampleId ? '' : progress?.partId)).length
+  const waiting = parts.reduce((n, p) => n + toRebuild(p).length, 0)
+  const toLearn = parts.filter((p) => p.learnAt && p.id !== (progress?.exampleId ? '' : progress?.partId)).length
   if (!progress && !queue.paused) return null
   if (queue.paused && !waiting && !toLearn && !progress) return null
   const part = parts.find((p) => p.id === progress?.partId), example = part?.examples.find((e) => e.id === progress?.exampleId)
@@ -121,16 +122,16 @@ function UploadRow({ upload, onReview }: { upload: UploadView; onReview: () => v
 
 export function Parts({ query }: { query: string }) {
   const { library, failed, load } = useParts()
-  const [view, setView] = useState<{ kind: 'part' | 'review'; id: string } | null>(null)
+  const [view, setView] = useState<string | null>(null), [reviewing, setReviewing] = useState<string | null>(null)
   const [category, setCategory] = useState(''), [naming, setNaming] = useState<'add' | 'rename' | null>(null), [over, setOver] = useState(false), [adding, setAdding] = useState(false), [choosing, setChoosing] = useState(false)
-  const back = useCallback(() => setView(null), [])
+  const back = useCallback(() => setView(null), []), part = library?.parts.find((p) => p.id === view)
 
   const add = async (paths?: string[]) => {
     const videos = paths?.filter((p) => VIDEO.test(p))
     if (paths && videos!.length < paths.length) toast.error('Only videos can be added here', { description: 'MP4, MOV, WebM and M4V work.' })
     if (paths && !videos!.length) return false
     setAdding(true)
-    const added = await attempt(() => api('parts.upload', { paths: videos }), 'Not added')
+    const added = await attempt(() => api('parts.upload', { paths: videos, partId: part?.id }), 'Not added')
     setAdding(false)
     return !!added
   }
@@ -141,8 +142,13 @@ export function Parts({ query }: { query: string }) {
 
   if (!library) return failed ? <Empty icon={CircleAlert} title="Your parts could not be loaded" action={<Button icon={RotateCcw} onClick={() => void load()}>Try again</Button>} /> : <Spinner label="Loading parts" />
   const { parts, uploads, categories } = library
-  const part = view?.kind === 'part' && parts.find((p) => p.id === view.id), upload = view?.kind === 'review' && uploads.find((u) => u.id === view.id)
-  if (part) return <PartDetail key={part.id} part={part} library={library} onBack={back} />
+  const upload = uploads.find((u) => u.id === reviewing), listed = part ? uploads.filter((u) => u.partId === part.id) : uploads
+  const references = listed.length > 0 && <ul className="rounded-lg border border-line">{listed.map((u) => <UploadRow key={u.id} upload={u} onReview={() => setReviewing(u.id)} />)}</ul>
+  const boxes = <>
+    {upload && upload.source && <PartReview key={upload.id} upload={upload} parts={parts} categories={categories} onClose={() => setReviewing(null)} />}
+    <VideoPicker open={choosing} onClose={() => setChoosing(false)} onAdd={add} onComputer={() => void add().then((added) => { if (added) setChoosing(false) })} />
+  </>
+  if (part) return <><PartDetail key={part.id} part={part} library={library} references={references} adding={adding} onAdd={() => setChoosing(true)} onBack={back} />{boxes}</>
 
   const tabs = [...categories, ...(parts.some((p) => p.category === UNCATEGORISED) ? [UNCATEGORISED] : [])]
   const addButton = <Button variant="primary" icon={Plus} busy={adding} onClick={() => setChoosing(true)}>Add references</Button>
@@ -172,19 +178,18 @@ export function Parts({ query }: { query: string }) {
             </div>
             {addButton}
           </div>
-          {uploads.length > 0 && (
+          {references && (
             <section aria-label="References">
               <h2 className="label mb-1.5">References</h2>
-              <ul className="rounded-lg border border-line">{uploads.map((u) => <UploadRow key={u.id} upload={u} onReview={() => setView({ kind: 'review', id: u.id })} />)}</ul>
+              {references}
             </section>
           )}
-          {shown.length ? <ul aria-label="Parts" className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">{shown.map((p) => <Tile key={p.id} part={p} onOpen={() => setView({ kind: 'part', id: p.id })} />)}</ul>
+          {shown.length ? <ul aria-label="Parts" className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">{shown.map((p) => <Tile key={p.id} part={p} onOpen={() => setView(p.id)} />)}</ul>
             : parts.length ? <p className="py-10 text-center text-xs text-fg-3">{query.trim() ? `No parts match “${query.trim()}”.` : `No parts in ${category} yet.`}</p>
               : <p className="py-10 text-center text-xs text-fg-3">Your parts appear here once you keep some animations.</p>}
         </div>
       )}
-      {upload && upload.source && <PartReview key={upload.id} upload={upload} parts={parts} categories={categories} onClose={back} />}
-      <VideoPicker open={choosing} onClose={() => setChoosing(false)} onAdd={add} onComputer={() => void add().then((added) => { if (added) setChoosing(false) })} />
+      {boxes}
       <NameDialog open={naming !== null} title={naming === 'rename' ? 'Rename category' : 'Add a category'} action={naming === 'rename' ? 'Rename' : 'Add'} start={{ name: naming === 'rename' ? category : '' }} onClose={() => setNaming(null)}
         onSave={async (name) => { const next = await attempt(() => api('parts.categories', { from: naming === 'rename' ? category : null, to: name }), 'Not saved'); if (next) setCategory(name); return !!next }} />
     </div>

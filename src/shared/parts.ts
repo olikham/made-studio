@@ -31,7 +31,9 @@ export type Piece = z.infer<typeof pieceSchema>
 /** A reference the user added, split into pieces that wait for a decision. */
 export const uploadSchema = z.object({
   id: z.string().max(40), name: text(300), /** The user's own file, only needed until it has been copied. */ path: text(2000), at: text(40), status: z.enum(['reading', 'review', 'failed']).default('failed'), error: text(1000),
-  duration: num, width: num, height: num, fps: num, pieces: z.array(pieceSchema).max(MAX_PIECES).default([])
+  duration: num, width: num, height: num, fps: num, pieces: z.array(pieceSchema).max(MAX_PIECES).default([]),
+  /** The part it was added for, when it was added from that part's page. */
+  partId: z.string().max(40).nullable().default(null)
 })
 export type Upload = z.infer<typeof uploadSchema>
 
@@ -79,7 +81,9 @@ export const partSchema = z.object({
   /** The version in use, and the newer one waiting for a decision. */
   approved: versionSchema.nullable().default(null), draft: versionSchema.nullable().default(null),
   /** It needs to learn again: examples or notes changed. */
-  stale: z.boolean().default(false), error: text(1000)
+  stale: z.boolean().default(false), error: text(1000),
+  /** When the user asked for it to learn, until that is done. Claude does nothing for a part without this. */
+  learnAt: text(40)
 })
 export type Part = z.infer<typeof partSchema>
 
@@ -171,15 +175,22 @@ export function level(part: Pick<Part, 'examples'>): { count: number; label: str
   return { count, label: count === 1 ? 'Close to its only example' : count < 5 ? 'Starting to vary' : 'Well trained' }
 }
 
-const usable = (e: PartExample) => e.status === 'good' || e.status === 'weak'
+export const usable = (e: Pick<PartExample, 'status'>) => e.status === 'good' || e.status === 'weak'
+type Teachable = Pick<Part, 'examples' | 'stale' | 'learnAt'>
 
-/** A part that has all its examples learns first, then the example that has waited longest. */
+/** Examples still to rebuild for what the user asked for. Ones added after that wait for the next time. */
+export const toRebuild = (p: Pick<Part, 'examples' | 'learnAt'>): PartExample[] => p.learnAt ? p.examples.filter((e) => e.status === 'waiting' && e.acceptedAt <= p.learnAt).sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt)) : []
+/** Whether pressing Learn would do something. */
+export const canLearn = (p: Teachable): boolean => !p.learnAt && p.stale && p.examples.some((e) => e.status === 'waiting' || usable(e))
+
+/** Only parts the user asked for, in that order: each one's waiting examples, oldest first, and then the learning. */
 export function nextJob(parts: Part[]): Job | null {
-  const ready = parts.find((p) => p.stale && !p.error && p.examples.some(usable) && p.examples.every((e) => usable(e) || e.status === 'failed'))
-  if (ready) return { kind: 'learn', partId: ready.id }
-  const waiting = parts.flatMap((p) => p.examples.filter((e) => e.status === 'waiting').map((e) => ({ partId: p.id, e })))
-    .sort((a, b) => a.e.acceptedAt.localeCompare(b.e.acceptedAt))[0]
-  return waiting ? { kind: 'example', partId: waiting.partId, exampleId: waiting.e.id } : null
+  for (const p of parts.filter((x) => x.learnAt).sort((a, b) => a.learnAt.localeCompare(b.learnAt))) {
+    const next = toRebuild(p)[0]
+    if (next) return { kind: 'example', partId: p.id, exampleId: next.id }
+    if (p.stale && !p.error && p.examples.some(usable)) return { kind: 'learn', partId: p.id }
+  }
+  return null
 }
 
 /** A part, example or version with addresses the window can play. Null when the file is not there. */

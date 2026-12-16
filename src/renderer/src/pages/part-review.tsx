@@ -208,7 +208,7 @@ export function PartReview({ upload, parts, categories, onClose }: ReviewProps) 
   /** The one at full size; `whole` is the whole video. */
   const [full, setFull] = useState<string | 'whole' | null>(pieces.length ? null : 'whole')
   const stills = useStills(upload.source!, useMemo(() => pieces.map((p) => p.start + (p.end - p.start) * 0.6), [pieces]), 400)
-  const picked = pieces.filter((p) => chosen.has(p.id))
+  const target = parts.find((p) => p.id === upload.partId), picked = pieces.filter((p) => chosen.has(p.id))
   useEffect(() => { marked.set(upload.id, chosen) }, [chosen, upload.id])
   const toggle = (id: string) => setChosen((c) => { const next = new Set(c); if (!next.delete(id)) next.add(id); return next })
   const edit = async (id: string, patch: Partial<Piece>) => (await attempt(() => api('parts.piece', { id: upload.id, pieceId: id, patch }), 'Not changed')) !== undefined
@@ -218,7 +218,7 @@ export function PartReview({ upload, parts, categories, onClose }: ReviewProps) 
     setBusy(false)
     if (!into) return
     marked.delete(upload.id)
-    toast.success(`${count(picked.length, 'animation')} kept`, { description: 'Claude is learning them now.' })
+    toast.success(`${count(picked.length, 'animation')} kept`, { description: 'Press Learn when you are ready.' })
     onClose()
   }
   const back = full && pieces.length ? () => setFull(null) : onClose
@@ -230,7 +230,7 @@ export function PartReview({ upload, parts, categories, onClose }: ReviewProps) 
     <PickerFrame open testId="animation-picker" onEscape={back}>
       <div className="flex h-full min-h-0 flex-col rounded-[inherit]">
         <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line px-5">
-          <BaseDialog.Title className="min-w-0 flex-1 truncate text-lg font-semibold tracking-[-0.01em]">{upload.name}</BaseDialog.Title>
+          <BaseDialog.Title className="min-w-0 flex-1 truncate text-lg font-semibold tracking-[-0.01em]">{target ? `Add to ${target.name}` : upload.name}</BaseDialog.Title>
           <Button icon={Plus} onClick={() => setFull('whole')}>Add one</Button>
           <IconButton label="Close" icon={X} onClick={onClose} />
         </header>

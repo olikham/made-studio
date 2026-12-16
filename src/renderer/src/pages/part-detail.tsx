@@ -1,10 +1,10 @@
 /** One part: samples waiting for a decision, what it learnt, the examples it learnt from and the user's notes. */
 import { useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, CircleAlert, Ellipsis, FolderInput, LoaderCircle, MessageSquare, Pencil, RotateCcw, Trash2 } from 'lucide-react'
-import { level, UNCATEGORISED, type ExampleView, type PartsLibrary, type PartView, type Range, type VersionView } from '@shared/parts'
+import { ArrowLeft, Check, CircleAlert, Ellipsis, FolderInput, LoaderCircle, MessageSquare, Pencil, Plus, RotateCcw, Square, Trash2 } from 'lucide-react'
+import { canLearn, level, toRebuild, UNCATEGORISED, usable, type ExampleView, type PartsLibrary, type PartView, type Range, type VersionView } from '@shared/parts'
 import { api, attempt, cx } from '../lib'
 import { Button, Dialog, Field, IconButton, Menu, Select, Textarea } from '../ui'
-import { at, Clips, Confirm, count, IN_PROGRESS, NameDialog } from './parts-ui'
+import { at, Clips, Confirm, count, IN_PROGRESS, LearnButton, NameDialog } from './parts-ui'
 
 function Block({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return <section aria-label={title} className="border-t border-line px-5 py-5"><div className="mb-3 flex min-h-6 items-center justify-between gap-3"><h3 className="text-base font-semibold tracking-[-0.01em]">{title}</h3>{aside}</div>{children}</section>
@@ -50,7 +50,7 @@ function Learnt({ version }: { version: VersionView }) {
   )
 }
 
-const DOING: Partial<Record<ExampleView['status'], string>> = { waiting: 'Waiting to be learnt', measuring: 'Being measured', rebuilding: 'Being rebuilt' }
+const DOING: Partial<Record<ExampleView['status'], string>> = { measuring: 'Being measured', rebuilding: 'Being rebuilt' }
 
 function Example({ part, example, parts }: { part: PartView; example: ExampleView; parts: PartView[] }) {
   const [removing, setRemoving] = useState(false), id = { id: part.id, exampleId: example.id }, others = parts.filter((p) => p.id !== part.id)
@@ -64,7 +64,7 @@ function Example({ part, example, parts }: { part: PartView; example: ExampleVie
           <p className="font-medium">{example.what}</p>
           <p className="truncate text-xs text-fg-3 tnum">{at(example.duration)} from {example.from}</p>
           <p className={cx('mt-2 flex items-center gap-1.5 text-xs', bad ? 'text-warn' : 'text-fg-2')}>
-            {IN_PROGRESS.has(example.status) ? <>{example.status !== 'waiting' && <LoaderCircle size={12} className="spin" />}{DOING[example.status]}</> : bad ? <><CircleAlert size={12} className="shrink-0" />{example.status === 'weak' ? 'Weaker example' : 'Could not be rebuilt'}</> : <><Check size={12} className="shrink-0 text-ok" />Learnt closely</>}
+            {IN_PROGRESS.has(example.status) ? <>{example.status !== 'waiting' && <LoaderCircle size={12} className="spin" />}{DOING[example.status] ?? (toRebuild(part).some((e) => e.id === example.id) ? 'Waiting its turn' : 'Not learnt yet')}</> : bad ? <><CircleAlert size={12} className="shrink-0" />{example.status === 'weak' ? 'Weaker example' : 'Could not be rebuilt'}</> : <><Check size={12} className="shrink-0 text-ok" />Learnt closely</>}
           </p>
           {example.reason && <p className="mt-1 line-clamp-6 text-xs text-fg-3" title={example.reason}>{example.reason}</p>}
           {example.fontNote && <p className="mt-1 text-xs text-fg-3">{example.fontNote}</p>}
@@ -76,23 +76,23 @@ function Example({ part, example, parts }: { part: PartView; example: ExampleVie
           { label: 'Remove', icon: Trash2, danger: true, onSelect: () => setRemoving(true) }
         ]} />
       </div>
-      <Confirm open={removing} onClose={() => setRemoving(false)} title="Remove this example?" action="Remove" onYes={() => attempt(() => api('parts.exampleRemove', id), 'Not removed')}>Its files go to the Recycle Bin, and {part.name} learns again without it.</Confirm>
+      <Confirm open={removing} onClose={() => setRemoving(false)} title="Remove this example?" action="Remove" onYes={() => attempt(() => api('parts.exampleRemove', id), 'Not removed')}>Its files go to the Recycle Bin. {part.name} keeps what it has learnt until it learns again.</Confirm>
     </li>
   )
 }
 
-export function PartDetail({ part, library, onBack }: { part: PartView; library: PartsLibrary; onBack: () => void }) {
+export function PartDetail({ part, library, references, adding, onAdd, onBack }: { part: PartView; library: PartsLibrary; /** Videos added for this part that still wait to be chosen from. */ references: ReactNode; adding: boolean; onAdd: () => void; onBack: () => void }) {
   const [dialog, setDialog] = useState<'rename' | 'delete' | 'back' | null>(null), [note, setNote] = useState(''), [busy, setBusy] = useState(false)
-  const version = part.draft ?? part.approved, left = part.examples.filter((e) => IN_PROGRESS.has(e.status)).length, usable = part.examples.some((e) => e.status === 'good' || e.status === 'weak')
-  const learning = library.progress?.partId === part.id && !library.progress.exampleId
+  const version = part.draft ?? part.approved
+  const working = library.progress?.partId === part.id, left = toRebuild(part).length + (working && library.progress?.exampleId ? 1 : 0), fresh = part.examples.filter((e) => e.status === 'waiting').length
   const run = async (work: () => Promise<unknown>) => { setBusy(true); const done = await attempt(work); setBusy(false); return done !== undefined }
-  const again = part.stale && !part.error && part.examples.length > 0
   return (
     <div data-testid="part-detail">
       <header className="flex flex-wrap items-center gap-3 px-5 py-4">
         <IconButton label="Back to all parts" icon={ArrowLeft} onClick={onBack} autoFocus />
         <div className="min-w-0 flex-1"><h2 className="truncate text-xl font-semibold tracking-[-0.015em]">{part.name}</h2><p className="text-xs text-fg-3 tnum">{part.examples.length ? `${count(part.examples.length, 'example')} · ${level(part).label}` : 'No examples yet'}</p></div>
         <Select label="Category" className="w-44" value={part.category} onChange={(category) => void attempt(() => api('parts.update', { id: part.id, patch: { category } }), 'Not moved')} options={[...library.categories, UNCATEGORISED].map((c) => ({ value: c, label: c }))} />
+        <Button icon={Plus} busy={adding} onClick={onAdd}>Add references</Button>
         <Menu trigger={<button type="button" aria-label="Part options" className="inline-flex size-7 items-center justify-center rounded-md text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>} items={[
           { label: 'Rename', icon: Pencil, onSelect: () => setDialog('rename') }, 'separator', { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setDialog('delete') }
         ]} />
@@ -100,12 +100,17 @@ export function PartDetail({ part, library, onBack }: { part: PartView; library:
 
       {part.error ? (
         <div role="alert" className="flex items-center gap-3 border-t border-line bg-warn-soft px-5 py-3"><CircleAlert size={15} className="shrink-0 text-warn" /><span className="min-w-0 flex-1 text-xs">It could not learn from these examples. {part.error}</span><Button size="sm" icon={RotateCcw} onClick={() => void attempt(() => api('parts.retry', { id: part.id }))}>Try again</Button></div>
-      ) : again && (
-        <p role="status" className="border-t border-line px-5 py-3 text-xs text-fg-2">
-          {learning ? library.progress?.detail || 'Learning from its examples' : left ? `It learns once ${left === 1 ? 'the last example is' : `the other ${left} examples are`} ready.` : usable ? 'Waiting to learn from its examples.' : 'None of its examples could be rebuilt, so there is nothing to learn from yet.'}
-          {part.approved ? ' The version you approved stays in use until you approve new samples.' : ''}
-        </p>
+      ) : (part.learnAt || canLearn(part)) && (
+        <div className="flex items-center gap-3 border-t border-line px-5 py-3">
+          <p role="status" className="min-w-0 flex-1 text-xs text-fg-2">
+            {!part.learnAt ? fresh ? `${count(fresh, 'new example')} to learn from, about 20 minutes${fresh > 1 ? ' each' : ''}.` : 'Its examples have changed since it last learnt.'
+              : !working ? 'Waiting its turn.' : left ? `Rebuilding its examples, ${left} to go.` : library.progress?.detail || 'Learning from its examples'}
+          </p>
+          {part.learnAt ? <Button icon={Square} busy={busy} onClick={() => void run(() => api('parts.learn', { id: part.id, on: false }))}>Stop</Button> : <LearnButton part={part} />}
+        </div>
       )}
+      {!part.error && !part.learnAt && part.stale && part.examples.length > 0 && part.examples.every((e) => e.status === 'failed') && <p role="status" className="border-t border-line px-5 py-3 text-xs text-fg-2">None of its examples could be rebuilt, so there is nothing to learn from yet.</p>}
+      {references && <Block title="References">{references}</Block>}
 
       {part.draft && (
         <Block title="Samples to approve" aside={<div className="flex gap-2"><Button icon={MessageSquare} disabled={busy} onClick={() => { setNote(''); setDialog('back') }}>Send back</Button><Button variant="primary" icon={Check} busy={busy} onClick={() => void run(() => api('parts.approve', { id: part.id }))}>Approve</Button></div>}>
@@ -115,7 +120,7 @@ export function PartDetail({ part, library, onBack }: { part: PartView; library:
       {!part.draft && part.approved && <Block title="Approved samples"><Samples version={part.approved} /></Block>}
       {version && <Block title="What it learnt"><Learnt version={version} /></Block>}
       <Block title="Examples">
-        {part.examples.length ? <ul>{part.examples.map((e) => <Example key={e.id} part={part} example={e} parts={library.parts} />)}</ul> : <p className="text-xs text-fg-3">Add references and send pieces to this part to teach it.</p>}
+        {part.examples.length ? <ul>{part.examples.map((e) => <Example key={e.id} part={part} example={e} parts={library.parts} />)}</ul> : <p className="text-xs text-fg-3">Add references to teach it.</p>}
       </Block>
       {part.notes.length > 0 && <Block title="Your notes"><p className="mb-2 text-xs text-fg-3">Every later version follows these.</p><ul className="flex flex-col gap-1.5">{part.notes.map((n) => <li key={n.at} className="text-fg-2">{n.text}</li>)}</ul></Block>}
 
