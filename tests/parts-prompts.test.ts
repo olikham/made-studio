@@ -93,4 +93,8 @@ describe('learning and building', () => {
     expect(readRebuild(answer({ moves: [{ name: 'settle', value: 0.6, unit: 's' }, { name: 'x', value: 'fast', unit: 's' }, { name: 'y', value: 1, unit: 'bananas' }], faults: ['Late', 3], small: ['Font'] }))).toEqual({ moves: [{ name: 'settle', value: 0.6, unit: 's' }], fontNote: '', faults: ['Late'], small: ['Font'] })
     expect(readRebuild('Sorry')).toBeNull()
   })
+  it('an answer without a usable list of faults is not read as having none', () => {
+    for (const bad of [{}, { moves: [] }, { faults: 'none' }, { faults: [{ what: 'Late' }] }]) expect(readRebuild(answer(bad))).toBeNull()
+    expect(readRebuild(answer({ faults: [] }))).toMatchObject({ faults: [] })
+  })
 })

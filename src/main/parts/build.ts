@@ -11,7 +11,7 @@ import {
   type CorrectInput, type SampleInput
 } from '@shared/parts-prompts'
 import type { RunMode } from '../agents/claude-run'
-import { gsapFile } from '../env'
+import { gsapFile, log } from '../env'
 import { renameWithRetry } from '../paths'
 
 export const CORRECTIONS = 3, FIXES = 2, REMAKES = 2
@@ -60,6 +60,13 @@ function startScene(dir: string, size: { width: number; height: number; fps: num
   writeFileSync(join(dir, 'index.html'), starterScene(size))
 }
 
+/** Reads what Claude said about a rebuild. Runs that only look leave no record of their own, so an answer that cannot be read is logged whole. */
+function heard(answer: string, e: PartExample, round: number, mode: RunMode) {
+  const told = readRebuild(answer)
+  if (!told) log('error', 'parts unread answer', { example: e.id, round, mode, length: answer.length, answer: answer.length > 12_000 ? `${answer.slice(0, 6000)} … ${answer.slice(-6000)}` : answer })
+  return told
+}
+
 export async function rebuildExample(folder: string, e: PartExample, t: BuildTools, on: (round: number, what: string) => void): Promise<Rebuilt> {
   const dir = join(folder, 'rebuild'), compare = join(folder, 'compare'), clip = join(folder, 'clip.mp4'), sheets = sheetsOf(folder).map((f) => `study/${f}`)
   on(0, 'Choosing what to measure')
@@ -73,14 +80,17 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
   mkdirSync(original, { recursive: true })
   if (existsSync(frames)) for (const f of readdirSync(frames)) place(join(frames, f), join(original, f))
   on(0, 'Rebuilding it')
-  const first = readRebuild(await t.ask(rebuildPrompt(e, sheets), { cwd: folder, mode: 'build' }))
+  const first = heard(await t.ask(rebuildPrompt(e, sheets), { cwd: folder, mode: 'build' }), e, 0, 'build')
   let moves = first?.moves ?? [], fontNote = first?.fontNote ?? ''
 
   let best: { round: number; score: DiffScore; faults: string[] } | null = null, good = false, stuck: string[] = [], top = 0
   for (let round = 1; round <= CORRECTIONS + 1; round++) {
     const last = round > CORRECTIONS
     const look = async (input: Omit<CorrectInput, 'last'>) => {
-      const told = readRebuild(await t.ask(correctPrompt(e, { ...input, last }), { cwd: folder, mode: last ? 'look' : 'build' }))
+      const ask = async (mode: RunMode, again: boolean) => heard(await t.ask(correctPrompt(e, { ...input, last: mode === 'look', again }), { cwd: folder, mode }), e, round, mode)
+      let told = await ask(last ? 'look' : 'build', false)
+      // Asked once more where the answer decides something. Only to look: the scene may already have been changed.
+      if (!told && input.score && (last || input.score.pass)) told = await ask('look', true)
       if (told?.moves.length) { moves = told.moves; fontNote = told.fontNote }
       return { faults: told?.faults ?? ['Claude did not say what it saw in the last comparison'], small: told?.small ?? [] }
     }
