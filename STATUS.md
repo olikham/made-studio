@@ -22,7 +22,10 @@
 - **Tested** with stand-ins for both programs: ChatGPT splits a reference, Claude reaches its limit while learning, and
   the part moves to ChatGPT only after the user says so. Routing, limits and older saved data are in `tests/editor-run.test.ts`,
   `tests/parts-*.test.ts` and `tests/phase3.test.ts`.
-- **Not tried with the real services:** ChatGPT splitting, rebuilding, learning or training a style; web research with
+- **One real ChatGPT split**, 16 December (GPT-6.1 Sol, high effort): a 10-second edit gave five animations in 64 seconds,
+  with fitting names. The weekly limit moved by about one point. Around a flash at 1.25s, which the app's own cut list
+  missed, one piece ran 7 frames long and the next began 5 frames late; the other boundaries were right.
+- **Not tried with the real services:** ChatGPT rebuilding, learning or training a style; web research with
   Codex's file tools off; the exact words of a real limit message; and how good ChatGPT's rebuilds are when it cannot
   take its own snapshots.
 
