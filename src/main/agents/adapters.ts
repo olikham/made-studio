@@ -171,8 +171,10 @@ export function claudeParser(emit: Emit): Parser {
   return { line, state }
 }
 
+export const signInFailure = (text: string): boolean => /not logged in|invalid api key|authentication|unauthori[sz]ed|401|\/login|oauth/i.test(text)
+
 export function authHint(agent: 'claude' | 'codex', text: string): string | undefined {
-  if (/not logged in|invalid api key|authentication|unauthori[sz]ed|401|\/login|oauth/i.test(text)) {
+  if (signInFailure(text)) {
     return 'Sign this editor in again in Settings › Editors (or, for this computer’s own sign-in, run "' + (agent === 'claude' ? 'claude auth login' : 'codex login') + '" in a terminal), then retry.'
   }
   if (/model.*(not supported|not found|not available)|model_not/i.test(text)) return 'Choose a different model in the agent selector.'
@@ -198,6 +200,8 @@ export function codexParser(emit: Emit): Parser {
       const u = data.usage ?? {}
       emit({ t: 'usage', input: (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0), output: u.output_tokens ?? 0, cached: u.cached_input_tokens ?? 0 })
     } else if (data.type === 'turn.failed') failure(String(data.error?.message ?? 'The turn failed.'))
+    // Codex says it is reconnecting in the same way, and then carries on.
+    else if (data.type === 'error' && /^Reconnecting/.test(String(data.message))) emit({ t: 'log', text: clip(String(data.message), 400) })
     else if (data.type === 'error') failure(String(data.message))
     else if (String(data.type).startsWith('item.')) {
       const item = data.item

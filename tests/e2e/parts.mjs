@@ -1,39 +1,53 @@
-/** The Parts library: a reference is split, reviewed, rebuilt, learnt and approved with a stand-in Claude. Rendering and comparing are real. */
+/** The Parts library: a reference is split, reviewed, rebuilt, learnt and approved with a stand-in ChatGPT and Claude. Rendering and comparing are real. */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, work } from './harness.mjs'
 
-rmSync(join(work, 'parts'), { recursive: true, force: true })
-const media = join(work, 'media-parts'), reference = join(media, 'shapes.mp4'), log = join(work, 'claude-parts.jsonl')
+// A short name: Windows cannot recycle paths over 260 characters.
+rmSync(join(work, 'p'), { recursive: true, force: true })
+const media = join(work, 'media-parts'), reference = join(media, 'shapes.mp4'), log = join(work, 'claude-parts.jsonl'), chatgptLog = join(work, 'chatgpt-parts.jsonl'), spent = join(work, 'claude-spent')
 mkdirSync(media, { recursive: true })
-rmSync(log, { force: true })
+for (const f of [log, chatgptLog, spent]) rmSync(f, { force: true })
 const V = (c) => ['-f', 'lavfi', '-i', `color=c=${c}:s=640x360:d=2:r=30`]
 execFileSync('ffmpeg', ['-y', '-v', 'error', ...V('0x1d3557'), '-f', 'lavfi', '-i', 'color=c=white:s=120x80:d=2:r=30', ...V('0x7b1e28'), '-f', 'lavfi', '-i', 'color=c=0xffd166:s=80x80:d=2:r=30', ...V('0x1f6f5c'), '-f', 'lavfi', '-i', 'color=c=white:s=640x40:d=2:r=30',
   '-filter_complex', "[0][1]overlay=x='60+180*t':y=140[a];[2][3]overlay=x=100:y='20+120*t'[b];[4][5]overlay=x='-640+320*t':y=160[c];[a][b][c]concat=n=3:v=1[v]", '-map', '[v]', '-pix_fmt', 'yuv420p', reference])
 
-const env = { FAKE_CLAUDE_LOG: log }, fail = []
-let s = await launch('parts', env), page = s.page
-const asked = (kind) => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === kind) : []
+const env = { FAKE_CLAUDE_LOG: log, FAKE_CODEX_LOG: chatgptLog, FAKE_CLAUDE_SPENT: spent }, fail = []
+let s = await launch('p', env), page = s.page
+const asked = (kind, from = log) => existsSync(from) ? readFileSync(from, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === kind) : []
 const list = () => s.call('parts.list')
 const until = async (what, test, ms = 240_000) => { const end = Date.now() + ms; for (;;) { const l = await list(); if (test(l)) return l; if (Date.now() > end) throw new Error(`${what} never happened: ${JSON.stringify(l).slice(0, 700)}`); await new Promise((r) => setTimeout(r, 300)) } }
 const assert = (ok, why) => { if (!ok) throw new Error(why) }
 const check = async (name, run) => { try { await run(); console.log(`ok   ${name}`) } catch (e) { fail.push(name); console.log(`FAIL ${name}: ${e.message.split('\n').slice(0, 3).join(' ')}`); await s.shot(`parts-fail-${fail.length}`) } }
 const open = async () => { await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Library', exact: true }).click(); await page.getByTestId('parts').or(page.getByTestId('part-detail')).waitFor() }
 const errors = []
+let claude, chatgpt
+/** Picks an editor for one action, and answers with what the picker then says. */
+const pick = async (within, action, editor) => {
+  const button = within.getByRole('button', { name: new RegExp(`^Editor for ${action}`) })
+  await button.click(); await page.getByRole('menuitem').filter({ hasText: editor.name }).click()
+  await page.waitForFunction(([a, n]) => [...document.querySelectorAll('[data-testid=action-editor]')].some((x) => x.getAttribute('aria-label') === `Editor for ${a}: ${n}`), [action, editor.name])
+}
 
 try {
   await s.size(1600, 940)
-  await s.call('settings.set', { claudePath: join(import.meta.dirname, 'claude-parts-stand-in.js'), consent: { claude: true, codex: false } })
+  await s.call('settings.set', { claudePath: join(import.meta.dirname, 'claude-parts-stand-in.js'), codexPath: join(import.meta.dirname, 'codex-parts-stand-in.js'), consent: { claude: true, codex: false } })
+
+  await check('both stand-ins are there as editors', async () => {
+    for (let i = 0; i < 30 && !(claude?.signedIn && chatgpt?.signedIn); i++) { const all = await s.call('editors.list'); claude = all.find((e) => e.provider === 'claude'); chatgpt = all.find((e) => e.provider === 'codex'); await page.waitForTimeout(500) }
+    assert(claude?.signedIn && chatgpt?.signedIn, `editors: ${JSON.stringify([claude, chatgpt])}`)
+    await page.reload(); await page.getByRole('navigation', { name: 'Main' }).waitFor()
+  })
 
   await check('Library opens on an empty Parts section', async () => {
     await open()
     await page.getByText('Teach Made Studio an animation').waitFor()
-    await page.waitForTimeout(500); await s.shot('parts-01-empty')
+    await page.waitForTimeout(2600); await s.shot('parts-01-empty')
   })
 
   let grid = page.getByTestId('animation-picker'), tiles = grid.locator('[data-reference]')
-  await check('a reference is split into three pieces to look at', async () => {
+  await check('a reference is split by ChatGPT, which is asked about first, into three pieces', async () => {
     await s.call('library.import', { paths: [reference], category: 'reference' })
     await page.getByRole('button', { name: 'Add references' }).click()
     const picker = page.getByTestId('video-picker')
@@ -42,14 +56,23 @@ try {
     await picker.getByRole('button', { name: 'shapes.mp4', exact: true }).click()
     await page.waitForTimeout(400); await s.shot('parts-02-picker')
     await s.size(1100, 680); await page.waitForTimeout(300); await s.shot('parts-02-picker-small'); await s.size(1600, 940)
+    await pick(picker, 'splitting references', chatgpt); await page.waitForTimeout(200); await s.shot('parts-02-picker-chatgpt')
     await picker.getByRole('button', { name: 'Split 1 video' }).click()
+    const ask = page.getByRole('dialog', { name: 'Send content to OpenAI?' })
+    await ask.waitFor(); await page.waitForTimeout(250); await s.shot('parts-02-consent')
+    await ask.getByRole('button', { name: 'Cancel' }).click(); await ask.waitFor({ state: 'hidden' })
+    assert(!(await list()).uploads.length, 'it was sent without a yes')
+    await picker.getByRole('button', { name: 'Split 1 video' }).click(); await ask.getByRole('button', { name: 'Allow and continue' }).click()
     await picker.waitFor({ state: 'hidden' })
-    await page.getByText('Claude is finding the separate animations').or(page.getByText('3 animations', { exact: true })).waitFor()
+    await page.getByText(`${chatgpt.name} is finding the separate animations`).or(page.getByText('3 animations', { exact: true })).waitFor()
     await s.shot('parts-02-reading')
     await page.getByText('3 animations', { exact: true }).waitFor({ timeout: 120_000 })
     await page.getByRole('button', { name: 'Choose', exact: true }).click()
     await tiles.nth(2).waitFor()
     assert(await tiles.count() === 3, 'not three pieces')
+    const [split] = asked('split', chatgptLog)
+    assert(split && !asked('split').length, 'ChatGPT did not split it alone')
+    assert(split.images.length && split.off.includes('shell_tool') && split.off.includes('view_image') && split.args.includes('read-only'), `how it was asked: ${JSON.stringify(split.args).slice(0, 500)}`)
     assert(!(await list()).parts.length, 'something was kept before the user decided')
   })
 
@@ -123,7 +146,7 @@ try {
     await s.shot('parts-06-learning')
     errors.push(...s.errors)
     await s.app.close()
-    s = await launch('parts', env); page = s.page; grid = page.getByTestId('animation-picker'); tiles = grid.locator('[data-reference]')
+    s = await launch('p', env); page = s.page; grid = page.getByTestId('animation-picker'); tiles = grid.locator('[data-reference]')
     await s.size(1600, 940); await open()
     const l = await until('both rebuilds', (x) => x.parts[0].examples.every((e) => ['good', 'weak', 'failed'].includes(e.status)))
     const by = Object.fromEntries(l.parts[0].examples.map((e) => [e.what, e]))
@@ -184,9 +207,20 @@ try {
     await page.waitForTimeout(2500); let l = await list()
     assert(l.parts.length === 1 && l.parts[0].examples.length === 3 && !l.progress && l.parts[0].approved.id === old, 'not added quietly to the set')
     await s.shot('parts-16-learn-again'); await s.size(1100, 680); await page.waitForTimeout(400); await s.shot('parts-16-learn-again-small'); await s.size(1600, 940)
-    await page.getByRole('button', { name: 'Learn again' }).click()
+    const before = asked('rebuild', chatgptLog).length
+    writeFileSync(spent, ''); await page.getByRole('button', { name: 'Learn again' }).click()
+    l = await until('the limit', (x) => x.queue.stuck.length && !x.progress)
+    assert(l.queue.stuck[0].editorId === claude.id && l.queue.stuck[0].reason === 'limit' && l.parts[0].learnAt, `stuck: ${JSON.stringify(l.queue)}`)
+    await page.waitForTimeout(2500); assert(asked('rebuild', chatgptLog).length === before, 'it went to ChatGPT by itself')
+    await page.getByRole('button', { name: 'Back to all parts' }).click()
+    const row = page.getByTestId('parts-stuck'); await row.getByText(/limit is reached\. Carries on at/).waitFor(); await s.shot('parts-17-stuck')
+    await pick(row, 'the waiting parts', chatgpt); await row.getByRole('button', { name: 'Carry on' }).click(); await row.waitFor({ state: 'hidden' })
+    await page.getByTestId('part-tile').getByRole('button').first().click()
+    rmSync(spent)
     l = await until('new samples', (x) => x.parts[0].draft || x.parts[0].error)
     assert(l.parts[0].draft?.exampleIds.length === 3 && l.parts[0].approved.id === old && !l.parts[0].learnAt, `not learnt again: ${l.parts[0].error}`)
+    assert(asked('learn', chatgptLog).length === 1 && asked('sample', chatgptLog).length === 2, 'ChatGPT did not carry on with it')
+    const build = asked('rebuild', chatgptLog).at(-1); assert(build && build.args.includes('workspace-write') && !build.off.includes('shell_tool'), 'the rebuild could not write its scene')
     await page.getByRole('button', { name: 'Approve' }).click(); await until('approval', (x) => !x.parts[0].draft)
     await page.getByRole('button', { name: 'Remove shapes' }).click(); await until('the reference gone', (x) => !x.uploads.length)
     await page.getByRole('button', { name: 'Back to all parts' }).click()
@@ -201,8 +235,9 @@ try {
   })
 
   await check('weaker, failed, paused and at a limit all say so', async () => {
-    const items = join(work, 'parts', 'data', 'library', 'parts'), file = join(items, 'items', readdirSync(join(items, 'items'))[0], 'part.json'), part = JSON.parse(readFileSync(file, 'utf8')), before = JSON.stringify(part)
+    const items = join(work, 'p', 'data', 'library', 'parts'), file = join(items, 'items', readdirSync(join(items, 'items'))[0], 'part.json'), part = JSON.parse(readFileSync(file, 'utf8')), before = JSON.stringify(part)
     const [a, b] = part.examples
+    part.editorId = claude.id
     Object.assign(a, { status: 'weak', reason: 'The cursor arrives late, and the push-in is softer than the original.', fontNote: 'Inter in place of a rounder sans' })
     part.examples = [a, { ...b, status: 'failed', reason: 'Claude could not rebuild this example.' }, { ...b, id: crypto.randomUUID(), status: 'waiting', reason: '' }]
     part.learnAt = new Date().toISOString(); part.stale = true
@@ -210,16 +245,16 @@ try {
     const library = join(items, 'library.json'), queue = (q) => writeFileSync(library, JSON.stringify({ ...JSON.parse(readFileSync(library, 'utf8')), queue: q }))
     const reload = async () => { await page.reload(); await page.getByRole('navigation', { name: 'Main' }).waitFor(); await open(); await page.waitForTimeout(2600) }
     const later = new Date(Date.now() + 3 * 3600_000)
-    queue({ paused: true, reason: 'limit', resumeAt: later.toISOString(), message: '' }); await reload()
-    await page.getByText(/Claude’s limit is reached\. Carries on at/).waitFor(); await page.getByText('Needs attention').waitFor(); await page.waitForTimeout(500); await s.shot('parts-11-limit')
-    queue({ paused: true, reason: 'user', resumeAt: null, message: '' }); await reload(); await page.getByTestId('parts-queue').getByText('Paused').waitFor()
+    queue({ paused: false, stuck: [{ editorId: claude.id, reason: 'limit', resumeAt: later.toISOString(), message: '' }] }); await reload()
+    await page.getByText(`${claude.name}’s limit is reached. Carries on at`).waitFor(); await page.getByText('Needs attention').waitFor(); await page.waitForTimeout(500); await s.shot('parts-11-limit')
+    queue({ paused: true, stuck: [] }); await reload(); await page.getByTestId('parts-queue').getByText('Paused').waitFor()
     await page.getByTestId('part-tile').getByRole('button').first().click()
     await page.getByText('Weaker example', { exact: true }).waitFor(); await page.getByText('Could not be rebuilt').waitFor()
     await page.getByRole('region', { name: 'Examples' }).scrollIntoViewIfNeeded(); await page.waitForTimeout(400); await s.shot('parts-12-examples')
     await s.call('settings.set', { theme: 'light' }); await reload(); await page.waitForTimeout(500); await s.shot('parts-13-light')
     await page.getByTestId('part-tile').getByRole('button').first().click(); await s.size(1100, 680); await page.waitForTimeout(700); await s.shot('parts-14-light-small'); await s.size(1600, 940)
     await s.call('settings.set', { theme: 'dark' })
-    writeFileSync(file, before); queue({ paused: false, reason: '', resumeAt: null, message: '' }); await reload()
+    writeFileSync(file, before); queue({ paused: false, stuck: [] }); await reload()
   })
 
   await check('with reduced motion nothing plays until it is pressed', async () => {

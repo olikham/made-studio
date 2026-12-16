@@ -204,7 +204,7 @@ describe('a style on disk', () => {
 
 // ---------------------------------------------------------------- training
 
-const { StyleTrainer, trainingArgs } = await import('../src/main/style-training')
+const { StyleTrainer } = await import('../src/main/style-training')
 
 /** A trainer whose Claude gives the next prepared answer, and whose measuring is instant. */
 function school(name: string, replies: (string | Error | (() => Promise<string>))[]) {
@@ -222,7 +222,7 @@ function school(name: string, replies: (string | Error | (() => Promise<string>)
   const style = s.business.save('styles', null, { name: 'Ad' })
   const now = () => s.business.get('styles', style.id)
   const over = () => vi.waitFor(() => { const last = events.at(-1); if (!last || last.progress) throw new Error('still going'); return last })
-  const train = async () => { await trainer.train(style.id); return over() }
+  const train = async () => { await trainer.train(style.id, 'c'); return over() }
   return { ...s, trainer, style, now, over, train, events, prompts }
 }
 const reply = (g: Partial<S.StyleGuide> = {}, rest: object = {}) => answer({ guide: guide(g), ...rest })
@@ -245,7 +245,7 @@ describe('training a style', () => {
     expect(await t.train()).toMatchObject({ outcome: 'questions' })
     expect(t.now()).toMatchObject({ pacing: '', proposal: { stage: 'questions' } })
     const [music] = t.now().proposal!.questions
-    await t.trainer.answer(t.style.id, { [music.id]: 'House' })
+    await t.trainer.answer(t.style.id, { [music.id]: 'House' }, 'c')
     expect(await t.over()).toMatchObject({ outcome: 'ready' })
     expect(t.now()).toMatchObject({ sound: 'House at 124 bpm', decisions: [{ question: 'What music?', answer: 'House' }], proposal: null })
     expect(t.now().decisions).toHaveLength(1)
@@ -258,7 +258,7 @@ describe('training a style', () => {
     const t = school('skip', [reply({}, asks)])
     t.business.addStyleExamples(t.style.id, [t.clip('one.mp4')])
     await t.train()
-    await t.trainer.answer(t.style.id, {})
+    await t.trainer.answer(t.style.id, {}, 'c')
     expect(t.events.at(-1)).toMatchObject({ outcome: 'ready' })
     expect(t.prompts).toHaveLength(1)
   })
@@ -295,10 +295,10 @@ describe('training a style', () => {
     t.business.addStyleExamples(t.style.id, [t.clip('one.mp4')])
     await t.train()
     const id = t.now().proposal!.questions[0].id
-    await t.trainer.answer(t.style.id, { [id]: 'House' })
+    await t.trainer.answer(t.style.id, { [id]: 'House' }, 'c')
     expect((await t.over()).error).toBe('Offline')
     expect(t.now().proposal).toMatchObject({ stage: 'questions', questions: [{ answer: 'House' }, { answer: null }] })
-    await t.trainer.answer(t.style.id, { [id]: 'House' })
+    await t.trainer.answer(t.style.id, { [id]: 'House' }, 'c')
     expect(await t.over()).toMatchObject({ outcome: 'ready' })
   })
 
@@ -307,7 +307,7 @@ describe('training a style', () => {
     const t = school('during', [reply(), () => new Promise((r) => { go = () => r(reply({ pacing: 'Slow', motion: 'Springs' })) })])
     t.business.addStyleExamples(t.style.id, [t.clip('one.mp4')])
     await t.train()
-    await t.trainer.train(t.style.id)
+    await t.trainer.train(t.style.id, 'c')
     await vi.waitFor(() => expect(t.prompts).toHaveLength(2))
     t.business.editStyle(t.style.id, { part: 'pacing', text: 'Mine' })
     t.business.addStyleExamples(t.style.id, [t.clip('late.mp4')])
@@ -320,10 +320,10 @@ describe('training a style', () => {
   it('stops without an error, and will not train twice at once or with nothing to study', async () => {
     let go = () => {}
     const t = school('stop', [() => new Promise((r) => { go = () => r(reply()) })])
-    await expect(t.trainer.train(t.style.id)).rejects.toThrow(/at least one/)
+    await expect(t.trainer.train(t.style.id, 'c')).rejects.toThrow(/at least one/)
     t.business.addStyleExamples(t.style.id, [t.clip('one.mp4')])
-    await t.trainer.train(t.style.id)
-    await expect(t.trainer.train(t.style.id)).rejects.toThrow(/already training/)
+    await t.trainer.train(t.style.id, 'c')
+    await expect(t.trainer.train(t.style.id, 'c')).rejects.toThrow(/already training/)
     await vi.waitFor(() => expect(t.prompts).toHaveLength(1))
     const stopped = t.trainer.stop(t.style.id)
     go()
@@ -333,9 +333,4 @@ describe('training a style', () => {
     expect(t.trainer.running()).toEqual({})
   })
 
-  it('Claude can only look at files, or use no tools at all', () => {
-    const tools = (look: boolean) => { const a = trainingArgs({ model: '', effort: '', look }); return a.slice(a.indexOf('--tools')) }
-    expect(tools(true)).toEqual(['--tools', 'Read'])
-    expect(tools(false)).toEqual(['--tools', ''])
-  })
 })

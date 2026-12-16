@@ -63,7 +63,7 @@ try {
     await detail.getByLabel('Style name').fill('Kinetic SaaS ad')
     await detail.getByText('Saved', { exact: true }).waitFor({ timeout: 5000 })
     if ((await s.call('records.list', { kind: 'styles' }))[0].name !== 'Kinetic SaaS ad') throw new Error('not saved while typing')
-    if (await detail.getByRole('button', { name: 'Train Claude' }).isEnabled()) throw new Error('can train with nothing to study')
+    if (await detail.getByRole('button', { name: 'Train', exact: true }).isEnabled()) throw new Error('can train with nothing to study')
     await s.shot('s-03-new')
     await s.chooses([clip, still])
     await detail.getByRole('button', { name: /Add videos or images/ }).click()
@@ -74,15 +74,17 @@ try {
   })
 
   await check('training needs consent first, and says so', async () => {
-    await detail.getByRole('button', { name: 'Train Claude' }).click()
-    await page.getByText(/has not been allowed to receive your content/).waitFor()
-    await s.call('settings.set', { consent: { claude: true, codex: false } })
+    await detail.getByRole('button', { name: 'Train', exact: true }).click()
+    const ask = page.getByRole('dialog', { name: 'Send content to Anthropic?' })
+    await ask.getByRole('button', { name: 'Cancel' }).click(); await ask.waitFor({ state: 'hidden' })
+    if (existsSync(claudeLog)) throw new Error('it was asked without a yes')
   })
 
   await check('train: measures, studies, asks', async () => {
-    await detail.getByRole('button', { name: 'Train Claude' }).click()
+    await detail.getByRole('button', { name: 'Train', exact: true }).click()
+    await page.getByRole('button', { name: 'Allow and continue' }).click()
     await page.getByTestId('style-progress').waitFor()
-    await page.getByText('Claude is studying the references').waitFor({ timeout: 120_000 })
+    await page.getByText(/is studying the references/).waitFor({ timeout: 120_000 })
     await s.shot('s-04-training')
     await standing('2 questions waiting')
     const saved = await style()
@@ -116,7 +118,7 @@ try {
     await detail.getByLabel('Motion and transitions', { exact: true }).fill('- Whip pans between scenes')
     await s.shot('s-07-edit')
     await detail.getByTestId('part-motion').getByRole('button', { name: 'Save' }).click()
-    await detail.getByRole('button', { name: 'Let Claude update Motion and transitions' }).waitFor()
+    await detail.getByRole('button', { name: 'Let training update Motion and transitions' }).waitFor()
   })
 
   await check('retrain with a new reference: changes wait, and the locked part stays', async () => {
@@ -124,7 +126,7 @@ try {
     await detail.getByRole('button', { name: 'Add more' }).click()
     await detail.getByRole('button', { name: 'Train on 1 new reference' }).click()
     const changes = page.getByTestId('style-changes')
-    await changes.getByText('Claude suggests 2 changes').waitFor({ timeout: 120_000 })
+    await changes.getByText('Training suggests 2 changes').waitFor({ timeout: 120_000 })
     await changes.getByText('The new reference cuts faster').waitFor()
     if (await changes.getByText('Motion and transitions').count()) throw new Error('offered to change a locked part')
     if (!(await style()).pacing.includes('1.0–1.5s')) throw new Error('changed before it was kept')

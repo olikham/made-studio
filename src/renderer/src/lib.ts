@@ -51,7 +51,7 @@ interface AppState {
   navCollapsed: boolean
   /** Made Studio was rebuilt while open, so this window runs older code than the one on disk. */
   updateReady: boolean
-  /** Styles Claude is training now, by id. */
+  /** Styles being trained now, by id. */
   training: Record<string, TrainingProgress>
   /** The item the graph highlights and describes. */
   selected: Ref | null
@@ -149,8 +149,8 @@ export function onUpdateReady(): void {
 }
 
 const TRAINED = {
-  questions: ['Claude has a few questions', 'Answer or skip them to finish the style.'],
-  review: ['Claude has changes to suggest', 'Look them over, then keep or discard them.'],
+  questions: ['There are a few questions', 'Answer or skip them to finish the style.'],
+  review: ['There are changes to look over', 'Keep or discard what the training suggests.'],
   ready: ['Your style is ready', 'Every video that uses it follows the new guide.'],
   same: ['Nothing to change', 'The references already match the style.']
 } as const

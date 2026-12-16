@@ -1,6 +1,6 @@
 /**
  * Measures one clip on this machine: every frame as a picture, numbered sheets, how the camera moved,
- * and where chosen things went. The answers are written into the clip's folder for Claude to read.
+ * and where chosen things went. The answers are written into the clip's folder for the editor to read.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -118,7 +118,7 @@ export async function signatureOfVideo(path: string): Promise<Signature> {
   return work<Signature>({ kind: 'signature', source: { ffmpeg, file: path, w: SIGNATURE.w, h: SIGNATURE.h, fps: SIGNATURE.fps } })
 }
 
-/** Follows the things Claude named. A name already followed is replaced. */
+/** Follows the things the editor named. A name already followed is replaced. */
 export async function trackMore(folder: string, tracks: Track[]): Promise<ClipMeasure> {
   const { measure, skip } = read(folder)
   if (!tracks.length) return measure

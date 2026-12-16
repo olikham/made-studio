@@ -26,9 +26,6 @@ try {
 
   await check('an empty outreach page points at the next step', async () => {
     await page.getByText('No leads yet').waitFor()
-    // AI help outside editing is always ChatGPT: there is no editor to choose.
-    assert(!(await page.getByRole('combobox', { name: 'Editor for AI help' }).count()), 'editor picker still shown')
-    await page.getByText(/AI help uses ChatGPT|Sign in ChatGPT to use AI help/).first().waitFor()
     await s.shot('o-01-empty')
   })
 
@@ -134,14 +131,12 @@ try {
     await page.getByRole('option', { name: 'All', exact: true }).click()
     const rows = await page.getByTestId('prospect-row').allInnerTexts()
     assert(rows.at(-1).includes('MegaCorp'), rows.join(' | '))
-    const editorReady = await page.getByRole('button', { name: 'Find leads' }).first().isEnabled()
     await s.shot('o-08-pipeline')
-    if (editorReady) {
-      await page.getByRole('button', { name: 'Find leads' }).first().click()
-      await page.getByRole('dialog').getByLabel('Focus').waitFor()
-      await s.shot('o-09-find')
-      await page.keyboard.press('Escape')
-    }
+    await page.getByRole('button', { name: 'Find leads' }).first().click()
+    await page.getByRole('dialog').getByLabel('Focus').waitFor()
+    await page.getByRole('dialog').getByRole('button', { name: /^Editor for finding leads/ }).waitFor()
+    await s.shot('o-09-find')
+    await page.keyboard.press('Escape')
   })
 
   await check('no errors in the console', async () => { assert(!s.errors.length, s.errors.join('\n')) })

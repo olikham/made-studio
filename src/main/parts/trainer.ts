@@ -1,23 +1,22 @@
 /**
  * Works through the parts the user asked to have learnt, and no others: rebuild each example, then learn the
  * part and make its samples. One job at a time. What to do next is always read from what is saved, so closing the
- * app, a crash or a spent limit loses at most the job in hand.
+ * app, a crash or a spent limit loses at most the job in hand. Each part is worked on by the editor the user
+ * chose for it, so when one editor is stuck only its parts wait.
  */
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { nextJob, toRebuild, usable, type Job, type Part, type PartsProgress } from '@shared/parts'
+import { nextJob, toRebuild, usable, type Job, type Part, type PartsProgress, type StuckEditor } from '@shared/parts'
 import type { StudioEvent } from '@shared/types'
-import { LimitReached } from '../agents/claude-run'
+import { CannotAsk, LimitReached } from '../agents/editor-run'
 import { log } from '../env'
 import { killTree } from '../proc'
 import { bringBack, learnPart, makeSamples, rebuildExample, type BuildTools } from './build'
 import type { PartsStore } from './store'
 
 class Stopped extends Error {}
-/** Claude cannot be asked at all, so the rest of the queue would fail the same way. */
-class NoClaude extends Error {}
 interface Active { job: Job; progress: PartsProgress; child: ChildProcess | null; stopped: boolean; done: Promise<void> }
 export interface Measuring { done(folder: string): boolean; clip(folder: string): Promise<unknown> }
 const wipe = (path: string) => { try { rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch (error) { log('error', 'parts cleaning up', error) } }
@@ -27,11 +26,13 @@ export class PartsTrainer {
   private held = 0
   private timer: NodeJS.Timeout | null = null
   constructor(
-    private store: PartsStore, private tools: (onSpawn: (child: ChildProcess) => void) => Promise<BuildTools>,
+    private store: PartsStore, private tools: (editorId: string, onSpawn: (child: ChildProcess) => void) => Promise<BuildTools>,
     private measuring: Measuring, private send: (event: StudioEvent) => void, private now: () => number = Date.now
   ) {}
 
   running(): PartsProgress | null { return this.active?.progress ?? null }
+  /** The editor at work now. */
+  using(): string | null { return this.active?.progress.editorId ?? null }
 
   /** After a start: whatever was half done waits again, and work carries on unless it was paused. */
   recover(): void {
@@ -46,17 +47,17 @@ export class PartsTrainer {
   /** Starts the next job when nothing is running. Safe to call at any time. */
   pump(): void {
     if (this.active || this.held) return
-    const queue = this.store.queue()
-    if (queue.paused) {
-      if (queue.reason !== 'limit' || !queue.resumeAt) return
-      const wait = Date.parse(queue.resumeAt) - this.now()
-      if (wait > 0) return this.later(wait)
-      this.clear()
-    }
-    const job = nextJob(this.store.list())
+    const { paused, stuck: all } = this.store.queue()
+    if (paused) return
+    const left = (s: StuckEditor) => s.reason === 'limit' && s.resumeAt ? Date.parse(s.resumeAt) - this.now() : Infinity
+    const stuck = all.filter((s) => left(s) > 0), next = Math.min(...stuck.map(left))
+    if (stuck.length < all.length) this.store.setQueue({ paused, stuck })
+    if (Number.isFinite(next)) this.later(next)
+    const free = this.store.list().filter((p) => !stuck.some((s) => s.editorId === p.editorId)), job = nextJob(free)
     // Nothing is left to do for these, such as when every example failed or was removed.
-    if (!job) { for (const p of this.store.list()) if (p.learnAt) this.store.patch(p.id, { learnAt: '' }); return }
-    const active: Active = { job, child: null, stopped: false, done: Promise.resolve(), progress: { partId: job.partId, exampleId: job.kind === 'example' ? job.exampleId : null, phase: job.kind === 'example' ? 'measuring' : 'learning', round: 0, detail: '', waiting: this.waiting() } }
+    if (!job) { for (const p of free) if (p.learnAt) this.store.patch(p.id, { learnAt: '' }); return }
+    const editorId = free.find((p) => p.id === job.partId)!.editorId
+    const active: Active = { job, child: null, stopped: false, done: Promise.resolve(), progress: { partId: job.partId, editorId, exampleId: job.kind === 'example' ? job.exampleId : null, phase: job.kind === 'example' ? 'measuring' : 'learning', round: 0, detail: '', waiting: this.waiting() } }
     this.active = active
     active.done = (job.kind === 'example' ? this.example(active, job) : this.teach(active, job)).catch((error) => log('error', 'parts queue', error)).finally(() => {
       this.active = null
@@ -69,19 +70,28 @@ export class PartsTrainer {
   /** Resolves once nothing is running and nothing more can start. */
   async idle(): Promise<void> { while (this.active) await this.active.done }
 
-  async pause(): Promise<void> { this.store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' }); await this.stop() }
-  resume(): void { this.clear(); this.pump() }
-  /** The user asks for a part to learn from what it has now. A queue they paused carries on; one at a limit still waits. */
-  learn(partId: string): void {
-    this.store.patch(partId, { error: '', stale: true, learnAt: new Date().toISOString() })
-    if (this.store.queue().reason !== 'limit') this.clear()
+  async pause(): Promise<void> { this.store.setQueue({ ...this.store.queue(), paused: true }); await this.stop() }
+  resume(): void { this.store.setQueue({ paused: false, stuck: [] }); this.pump() }
+  /** The user's answer when an editor is stuck: its parts go on with the editor given, which may be the same one. */
+  carryOn(from: string, to: string): void {
+    for (const p of this.store.list()) if (p.learnAt && p.editorId === from) this.store.patch(p.id, { editorId: to })
+    this.store.setQueue({ paused: false, stuck: this.store.queue().stuck.filter((s) => s.editorId !== from && s.editorId !== to) })
+    this.pump()
+  }
+  /**
+   * The user asks for a part to learn from what it has now, with the editor given or the one it had. A queue
+   * they paused carries on, and an editor that could not be asked is tried again. One at its limit still waits.
+   */
+  learn(partId: string, editorId = this.store.get(partId).editorId): void {
+    this.store.patch(partId, { error: '', stale: true, learnAt: new Date().toISOString(), editorId })
+    this.store.setQueue({ paused: false, stuck: this.store.queue().stuck.filter((s) => s.reason === 'limit' || s.editorId !== editorId) })
     this.pump()
   }
   /** Takes that back. Examples that are already rebuilt are kept for next time. */
   async unlearn(partId: string): Promise<void> { await this.change(partId, null, () => this.store.patch(partId, { learnAt: '' })) }
-  retry(partId: string, exampleId: string | null): void {
+  retry(partId: string, exampleId: string | null, editorId?: string): void {
     if (exampleId) this.store.patchExample(partId, exampleId, { status: 'waiting', reason: '' })
-    this.learn(partId)
+    this.learn(partId, editorId)
   }
 
   /** Makes a change that work in hand must not see half done: that job stops first, then the queue carries on. */
@@ -108,7 +118,7 @@ export class PartsTrainer {
     if (active.child) killTree(active.child)
     await active.done
   }
-  private clear() { this.store.setQueue({ paused: false, reason: '', resumeAt: null, message: '' }) }
+  private hold(stuck: StuckEditor) { const q = this.store.queue(); this.store.setQueue({ ...q, stuck: [...q.stuck.filter((s) => s.editorId !== stuck.editorId), stuck] }) }
   private later(ms: number) {
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => this.pump(), Math.min(ms + 1000, 2 ** 31 - 1))
@@ -122,7 +132,7 @@ export class PartsTrainer {
 
   /** The tools for one job. Each use first checks that the job has not been stopped. */
   private async toolsFor(a: Active): Promise<BuildTools> {
-    const tools = await this.tools((child) => { a.child = child; if (a.stopped) killTree(child) }).catch((error: Error) => { throw new NoClaude(error.message) })
+    const tools = await this.tools(a.progress.editorId, (child) => { a.child = child; if (a.stopped) killTree(child) })
     return Object.fromEntries(Object.entries(tools).map(([name, use]) => [name, async (...args: unknown[]) => {
       this.check(a)
       const result = await (use as (...x: unknown[]) => unknown).apply(tools, args)
@@ -132,15 +142,14 @@ export class PartsTrainer {
   }
   private check(a: Active) { if (a.stopped) throw new Stopped() }
 
-  /** True when the job should simply wait: it was stopped, or nothing can run for now. */
+  /** True when the job should simply wait: it was stopped, or its editor cannot go on for now. */
   private waits(a: Active, error: unknown): boolean {
     if (a.stopped) return true
     if (error instanceof LimitReached) {
-      const at = error.resetsAt ? new Date(error.resetsAt * 1000).toISOString() : null
-      this.store.setQueue({ paused: true, reason: 'limit', resumeAt: at, message: '' })
+      this.hold({ editorId: a.progress.editorId, reason: 'limit', resumeAt: error.resetsAt ? new Date(error.resetsAt * 1000).toISOString() : null, message: '' })
       return true
     }
-    if (error instanceof NoClaude) { this.store.setQueue({ paused: true, reason: 'claude', resumeAt: null, message: error.message.slice(0, 500) }); return true }
+    if (error instanceof CannotAsk) { this.hold({ editorId: a.progress.editorId, reason: 'editor', resumeAt: null, message: error.message.slice(0, 500) }); return true }
     return false
   }
 

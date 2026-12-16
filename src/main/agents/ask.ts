@@ -1,10 +1,10 @@
 /**
  * One-off questions outside any project: reading a job listing, drafting an application or an outreach
- * message, researching a company, finding leads. These always run on the user's ChatGPT plan (the Codex
- * CLI), keeping Claude for editing. The CLI runs in an empty folder with no file tools (web search only
- * when asked), so it can only see what the prompt contains. Nothing it writes is sent anywhere: the user copies it.
+ * message, researching a company, finding leads. Each runs on the editor the user chose for it, in an empty
+ * folder with no file tools (web search only when asked), so it can only see what the prompt contains.
+ * Nothing it writes is sent anywhere: the user copies it.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Settings } from '@shared/types'
 import {
@@ -19,72 +19,22 @@ import type { ProposalInput } from '@shared/proposals'
 import { resultLine, type ResultInput } from '@shared/case-study'
 import type { Project } from '@shared/types'
 import { dirs } from '../env'
-import { childEnv, extractJson, run } from '../proc'
-import { CODEX_NO_APPROVALS } from './adapters'
-import { claudeCommand, codexCommand } from './detect'
+import { extractJson } from '../proc'
+import { askOn } from './editor-run'
 import type { Editors } from './editors'
 
-export interface AskOptions { web?: boolean }
-
-/** Pure: the arguments for a single, tool-less (or web-only) answer. */
-export function askArgs(provider: 'claude' | 'codex', o: { model: string; effort: string; web: boolean; dir: string; out: string }): string[] {
-  if (provider === 'claude') {
-    return [
-      '-p', '--output-format', 'json', '--setting-sources', 'project,local', '--strict-mcp-config', '--no-session-persistence',
-      '--tools', o.web ? 'WebSearch,WebFetch' : '',
-      ...(o.web ? ['--allowedTools', 'WebSearch', 'WebFetch'] : []),
-      ...(o.model ? ['--model', o.model] : []),
-      ...(o.effort ? ['--effort', o.effort] : [])
-    ]
-  }
-  return [
-    // Live web search is a top-level flag; the sandbox still keeps it from touching files.
-    ...(o.web ? ['--search'] : []),
-    'exec', '--skip-git-repo-check', '--ignore-user-config', '--ephemeral', '--sandbox', 'read-only', '-C', o.dir, ...CODEX_NO_APPROVALS,
-    ...(o.effort ? ['-c', `model_reasoning_effort="${o.effort}"`] : []),
-    ...(o.model ? ['-m', o.model] : []),
-    '-o', o.out, '-'
-  ]
-}
-
-/** Pure: the answer text from `claude -p --output-format json`. */
-export function readClaudeAnswer(stdout: string): string {
-  const result = extractJson<{ result?: string; is_error?: boolean; subtype?: string }>(stdout.trim().split('\n').filter((l) => l.startsWith('{')).at(-1) ?? stdout)
-  if (!result) throw new Error('The editor returned no answer.')
-  if (result.is_error || !result.result) throw new Error(result.result?.slice(0, 400) || `The editor stopped (${result.subtype ?? 'error'}).`)
-  return result.result.trim()
-}
+export interface AskOptions { /** The editor the user chose. */ editorId: string; web?: boolean }
 
 export class Asker {
   constructor(private editors: () => Editors, private settings: () => Settings) {}
 
-  /** Ask the ChatGPT editor. Claude is never used here: its usage is kept for editing. */
-  async ask(prompt: string, { web = false }: AskOptions = {}): Promise<{ text: string; editor: string }> {
-    const row = await this.editors().chatgpt()
-    if (!row) throw new Error('AI help outside editing uses ChatGPT. Add a ChatGPT editor in Editors.')
-    const { editor, env } = this.editors().resolve(row.id)
-    const settings = this.settings()
-    if (!settings.consent[editor.provider]) {
-      throw new Error(`${editor.provider === 'claude' ? 'Claude' : 'ChatGPT'} has not been allowed to receive your content yet. Allow it in Settings › Agent tools.`)
-    }
-    const auth = await this.editors().signIn(editor)
-    if (!auth.ok) throw new Error(`${editor.name} is not signed in. Sign it in from Settings › Editors.`)
-    const command = editor.provider === 'claude' ? claudeCommand(settings) : codexCommand(settings)
-    if (!command) throw new Error(`The ${editor.provider === 'claude' ? 'Claude Code' : 'Codex'} program was not found.`)
+  async ask(prompt: string, { editorId, web = false }: AskOptions): Promise<{ text: string; editor: string }> {
+    const ask = await askOn(this.editors(), this.settings(), editorId), editor = this.editors().find(editorId)?.name ?? ''
     const dir = mkdtempSync(join(dirs.ask, 'q-'))
-    const out = join(dir, 'answer.md')
     try {
-      const args = askArgs(editor.provider, { model: editor.model, effort: editor.effort, web, dir, out })
-      const result = await run(command.file, [...command.prefix, ...args], { cwd: dir, env: childEnv(env), input: prompt, timeoutMs: 6 * 60_000 })
-      if (result.timedOut) throw new Error('The editor took more than six minutes and was stopped.')
-      if (editor.provider === 'claude') return { text: readClaudeAnswer(result.stdout), editor: editor.name }
-      let text = ''
-      try { text = readFileSync(out, 'utf8').trim() } catch { /* no answer written */ }
-      if (!text) throw new Error(result.stderr.trim().split('\n').slice(-3).join(' ').slice(0, 400) || `The editor exited with code ${result.code}.`)
-      return { text, editor: editor.name }
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+      const text = await ask(prompt, { cwd: dir, mode: web ? 'web' : 'none', timeoutMs: 6 * 60_000, onSpawn: () => {}, onTool: () => {} })
+      return { text: text.trim(), editor }
+    } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
   }
 }
 
@@ -297,7 +247,7 @@ Deliverables: 2–5 short items each, specific to this client (lengths, versions
 
 /** Pure: applies an editor's proposal draft. Only words change: prices, turnarounds and package names stay. */
 /**
- * A first draft of a case study's two text parts (W6), for ChatGPT under the routing rule. Numbers and
+ * A first draft of a case study's two text parts (W6). Numbers and
  * quotes stay exactly as recorded: the draft may only mention what the material says.
  */
 export function caseStudyPrompt(piece: PortfolioPiece, project: Project | null, results: ResultInput[], business: { name: string; website: string }): string {
@@ -315,7 +265,7 @@ Reply with only one JSON object:
  "made": "<3–5 sentences: what was made and the editing choices that served the goal (hook, pacing, captions, format)>"}`
 }
 
-/** Three opening ideas to test against each other (W3), for ChatGPT under the routing rule. Words only: the editor makes them. */
+/** Three opening ideas to test against each other (W3). Words only: the editor makes them. */
 export function hookIdeasPrompt(project: Project, opening: string, speech: string): string {
   return `You suggest opening hooks for a short video a freelance editor is making, to A/B test against each other.
 ${DATA_RULE}

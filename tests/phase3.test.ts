@@ -11,7 +11,7 @@ const sandbox = vi.hoisted(() => {
 })
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: () => {} }, shell: { trashItem: async () => {} } }))
 
-const { askArgs, readClaudeAnswer, mergeListing, readApplication, listingPrompt, applicationPrompt, outreachPrompt, vocabulary } = await import('../src/main/agents/ask')
+const { mergeListing, readApplication, listingPrompt, applicationPrompt, outreachPrompt, vocabulary } = await import('../src/main/agents/ask')
 const { Business, aspect, resolveDataPath, storeDataPath } = await import('../src/main/business')
 const { Database, MIGRATIONS } = await import('../src/main/db')
 const { SettingsStore } = await import('../src/main/settings')
@@ -168,22 +168,6 @@ describe('portfolio and reminders', () => {
 })
 
 describe('editor questions', () => {
-  it('gives Claude no tools unless web research is asked for, and Codex a read-only sandbox', () => {
-    const c = askArgs('claude', { model: 'haiku', effort: '', web: false, dir: 'D', out: 'O' })
-    expect(c[c.indexOf('--tools') + 1]).toBe('')
-    expect(c).not.toContain('--allowedTools')
-    const w = askArgs('claude', { model: '', effort: '', web: true, dir: 'D', out: 'O' })
-    expect(w[w.indexOf('--tools') + 1]).toBe('WebSearch,WebFetch')
-    const x = askArgs('codex', { model: '', effort: 'low', web: false, dir: 'D', out: 'O' })
-    expect(x.slice(x.indexOf('--sandbox'), x.indexOf('--sandbox') + 2)).toEqual(['--sandbox', 'read-only'])
-    expect(x).toContain('--ephemeral')
-    expect(x[x.indexOf('approval_policy="never"') - 1]).toBe('-c')
-    expect(x.at(-1)).toBe('-')
-  })
-  it('reads the Claude answer and reports errors', () => {
-    expect(readClaudeAnswer('{"type":"result","is_error":false,"result":" Hello "}')).toBe('Hello')
-    expect(() => readClaudeAnswer('{"type":"result","is_error":true,"result":"Usage limit reached"}')).toThrow('Usage limit')
-  })
   it('fills only empty listing fields and marks each one it filled', () => {
     const current = B.opportunityInput.parse({ title: 'Untitled listing', message: 'x', niche: 'Fitness' })
     const { next, filled } = mergeListing(current, '```json\n{"title":"Shorts editor","niche":"Gaming","style":"short-form","budgetMin":50,"budgetMax":80,"currency":"USD","skills":["CapCut"],"references":[],"deadline":"soon","recurring":"yes","client":""}\n```')

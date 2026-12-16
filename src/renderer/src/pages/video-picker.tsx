@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Clapperboard, Search, Upload, X } from 'lucide-react'
 import { matches, videoChoices } from '@shared/reference-picker'
+import { ActionEditor, useActionEditor } from '../editors'
 import { Button, Empty, IconButton, Input } from '../ui'
 import { PickerFrame, Rows, Tile, Viewer } from '../workspace/reference-picker'
 import { useLibrary } from './asset-library'
@@ -10,15 +11,16 @@ import { count } from './parts-ui'
 
 /** As many as the app takes in one go. */
 const MOST = 20
-interface Props { onAdd: (paths: string[]) => Promise<boolean>; /** Opens the Windows file box instead. */ onComputer: () => void; onClose: () => void }
+interface Props { /** Both get the editor that splits them. */ onAdd: (editorId: string, paths: string[]) => Promise<boolean>; /** Opens the Windows file box instead. */ onComputer: (editorId: string) => void; onClose: () => void }
 
 function Contents({ onAdd, onComputer, onClose, viewing, setViewing }: Props & { viewing: string | null; setViewing: (key: string | null) => void }) {
   const { items: library } = useLibrary(), videos = useMemo(() => videoChoices(library ?? []), [library])
   const [query, setQuery] = useState(''), [chosen, setChosen] = useState<ReadonlySet<string>>(new Set()), [busy, setBusy] = useState(false)
   const shown = videos.filter((v) => matches(v, query)), usable = shown.filter((v) => !v.unusable), picked = videos.filter((v) => chosen.has(v.key) && v.path)
   const toggle = (key: string) => setChosen((c) => { const next = new Set(c); if (!next.delete(key)) next.add(key); return next })
-  const add = async () => { setBusy(true); const done = await onAdd(picked.map((v) => v.path!)); setBusy(false); if (done) onClose() }
-  const at = usable.findIndex((v) => v.key === viewing), computer = <Button icon={Upload} onClick={onComputer}>From computer</Button>
+  const split = useActionEditor('split')
+  const add = async () => { const editorId = await split.start(); if (!editorId) return; setBusy(true); const done = await onAdd(editorId, picked.map((v) => v.path!)); setBusy(false); if (done) onClose() }
+  const at = usable.findIndex((v) => v.key === viewing), computer = <Button icon={Upload} disabled={!split.ready} onClick={() => void split.start().then((editorId) => { if (editorId) onComputer(editorId) })}>From computer</Button>
 
   return (
     <div className="flex h-full min-h-0 flex-col rounded-[inherit]">
@@ -44,8 +46,9 @@ function Contents({ onAdd, onComputer, onClose, viewing, setViewing }: Props & {
       <footer className="flex h-14 shrink-0 items-center gap-3 border-t border-line px-5">
         <p className="tnum min-w-0 truncate text-xs text-fg-2" role="status">{picked.length > MOST ? `Choose up to ${MOST} at a time` : picked.length ? `${picked.length} chosen` : 'None chosen'}</p>
         <span className="flex-1" />
+        <ActionEditor choice={split} label="Split with" />
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" size="lg" busy={busy} disabled={!picked.length || picked.length > MOST} onClick={() => void add()}>{picked.length ? `Split ${count(picked.length, 'video')}` : 'Choose videos'}</Button>
+        <Button variant="primary" size="lg" busy={busy} disabled={!picked.length || picked.length > MOST || !split.ready} onClick={() => void add()}>{picked.length ? `Split ${count(picked.length, 'video')}` : 'Choose videos'}</Button>
       </footer>
       {at >= 0 && <Viewer item={usable[at]} on={chosen.has(usable[at].key)} position={`${at + 1} of ${usable.length}`} onToggle={() => toggle(usable[at].key)} onBack={() => setViewing(null)} onStep={(by) => setViewing(usable[(at + by + usable.length) % usable.length].key)} />}
     </div>

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PartExample, PartVersion } from '../src/shared/parts'
@@ -109,10 +109,10 @@ describe('parts on disk', () => {
 
   it('keeps uploads and the queue, and says when something changed', async () => {
     const id = crypto.randomUUID()
-    store.writeUpload({ id, name: 'ad', path: '', at: '2026-12-15', status: 'review', error: '', duration: 5, width: 1, height: 1, fps: 30, pieces: [], partId: null })
+    store.writeUpload({ id, name: 'ad', path: '', at: '2026-12-15', status: 'review', error: '', duration: 5, width: 1, height: 1, fps: 30, pieces: [], partId: null, editorId: '' })
     expect(store.uploads().map((u) => u.id)).toEqual([id])
     await store.removeUpload(id); expect(store.uploads()).toEqual([])
-    store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' }); expect(store.queue()).toMatchObject({ paused: true, reason: 'user' })
+    store.setQueue({ paused: true, stuck: [] }); expect(store.queue()).toEqual({ paused: true, stuck: [] })
     expect(changes).toBeGreaterThanOrEqual(3)
   })
 
@@ -129,9 +129,29 @@ describe('parts on disk', () => {
 
   it('never tells the window where the user’s own file is', () => {
     const id = crypto.randomUUID()
-    store.writeUpload({ id, name: 'ad', path: 'C:/private/ad.mp4', at: '', status: 'reading', error: '', duration: 0, width: 0, height: 0, fps: 0, pieces: [], partId: null })
+    store.writeUpload({ id, name: 'ad', path: 'C:/private/ad.mp4', at: '', status: 'reading', error: '', duration: 0, width: 0, height: 0, fps: 0, pieces: [], partId: null, editorId: '' })
     expect(JSON.stringify(store.uploadView(store.upload(id)))).not.toContain('private')
   })
 
   it('refuses an id that leaves the folder', () => { for (const bad of ['../x', '', 'C:/x']) { expect(() => store.get(bad)).toThrow(); expect(() => store.folder(bad)).toThrow() } })
+})
+
+describe('records saved before an editor could be chosen', () => {
+  const library = (queue: object) => { mkdirSync(dirs.parts, { recursive: true }); writeFileSync(join(dirs.parts, 'library.json'), JSON.stringify({ categories: ['Text'], queue })) }
+  it('a paused queue still loads, and still waits for the same reason', () => {
+    const store = new PartsStore(async () => {}, () => {}), at = '2026-12-16T18:00:00.000Z'
+    library({ paused: true, reason: 'user', resumeAt: null, message: '' }); expect(store.queue()).toEqual({ paused: true, stuck: [] })
+    library({ paused: true, reason: 'limit', resumeAt: at, message: '' }); expect(store.queue()).toEqual({ paused: false, stuck: [{ editorId: '', reason: 'limit', resumeAt: at, message: '' }] })
+    library({ paused: true, reason: 'claude', resumeAt: null, message: 'Not signed in' }); expect(store.queue()).toEqual({ paused: false, stuck: [{ editorId: '', reason: 'editor', resumeAt: null, message: 'Not signed in' }] })
+    library({ paused: false, reason: '', resumeAt: null, message: '' }); expect(store.queue()).toEqual({ paused: false, stuck: [] }); expect(store.categories()).toEqual(['Text'])
+  })
+  it('work that was already asked for goes on with Claude, and nothing else gets an editor', () => {
+    const store = new PartsStore(async () => {}, () => {})
+    library({}); const asked = store.create('Asked', 'Text').id, idle = store.create('Idle', 'Text').id, chosen = store.create('Chosen', 'Text').id
+    for (const id of [asked, idle, chosen]) { const path = join(store.folder(id), 'part.json'), { editorId: _, ...old } = JSON.parse(readFileSync(path, 'utf8')); writeFileSync(path, JSON.stringify(old)) }
+    expect(store.get(asked).editorId).toBe('')
+    store.patch(asked, { learnAt: '2026-12-15' }); store.patch(chosen, { learnAt: '2026-12-15', editorId: 'g' }); store.setQueue({ paused: false, stuck: [{ editorId: '', reason: 'limit', resumeAt: null, message: '' }] })
+    store.adopt('claude-1')
+    expect([asked, idle, chosen].map((id) => store.get(id).editorId)).toEqual(['claude-1', '', 'g']); expect(store.queue().stuck[0].editorId).toBe('claude-1')
+  })
 })

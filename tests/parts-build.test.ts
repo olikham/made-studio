@@ -13,7 +13,7 @@ const sandbox = vi.hoisted(() => {
 })
 vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: () => {} } }))
 const { learnPart, makeSamples, rebuildExample } = await import('../src/main/parts/build')
-const { LimitReached } = await import('../src/main/agents/claude-run')
+const { LimitReached } = await import('../src/main/agents/editor-run')
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
 
 const S = saved as Record<string, Signature>
@@ -96,7 +96,7 @@ describe('rebuilding an example', () => {
     })
     it('is not asked for a third time, and is never taken as no faults', async () => {
       const r = await rebuild({ ...CLOSE, answers: [...three, 'Sorry', 'Sorry'] })
-      expect(r).toMatchObject({ status: 'weak', score: 0.982, reason: 'Claude did not say what it saw in the last comparison.' })
+      expect(r).toMatchObject({ status: 'weak', score: 0.982, reason: 'The editor did not say what it saw in the last comparison.' })
       expect(r.modes.filter((m) => m === 'look')).toHaveLength(3)
     })
     it('from an earlier round that passed is asked for without changing the scene again', async () => {

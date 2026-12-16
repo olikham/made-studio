@@ -32,18 +32,39 @@ in one `records` table (kind, id, JSON data, client and project links), each kin
 schema. Every figure on Home and Finances is computed from these records by `financeSummary`; nothing
 is estimated. Money received comes only from payments, so an unpaid invoice is never counted as cash.
 
-Editor questions run the editor's CLI once in an empty temporary folder with no file tools (Claude:
-`--tools ""`, or web search and fetch only for research; Codex: read-only sandbox). Pasted material is
+Editor questions run the editor's CLI once in an empty temporary folder with no file tools (see Running an
+editor). Pasted material is
 wrapped in tags and the prompt says it is material, not instructions. An editor only fills empty
 fields, and each filled field is marked as inferred until you edit it.
 
 CSV import parses the file locally, matches existing prospects by website, email or company, and adds
 only new ones. Export prefixes formula characters so spreadsheets do not run them.
 
+## Running an editor outside a project
+`src/main/agents/editor-run.ts` is the only way to run an editor outside a project edit. `askOn(editors, settings, id)`
+checks that the editor still exists, has consent, is signed in and is installed, and throws `CannotAsk` otherwise. It
+never tries another one. A spent limit throws `LimitReached` with the reset time when it is known.
+
+| Mode | Used for | Claude | Codex |
+| --- | --- | --- | --- |
+| `none` | questions about records | no tools | no file tools, no web search |
+| `web` | research, leads | web search and fetch | web search, no file tools |
+| `look` | splitting, learning, styles | Read, in its folder | no file tools, no web search; pictures attached and notes put in the message |
+| `build` | rebuilding, samples | the project allow-list without `check` | workspace-write in its folder, no web search |
+
+Codex's Windows sandbox cannot limit reading to one folder, so anything short of `build` has its shell and image tools
+switched off. The switches are checked against `codex features list` first: Codex refuses unknown ones, and a Codex without
+the shell switch is not used. A command that appears anyway stops the run and its answer is thrown away.
+
+The interface picks the editor with `useActionEditor(action)`: the choice saved in `settings.editorFor`, else the default in
+`EDITOR_ACTIONS` (`src/shared/routing.ts`). The id goes with every call; the main process never picks one. A part and an upload
+store their `editorId`. Work saved before that existed is given to the signed-in Claude editor when the app starts. In the
+parts queue `stuck` lists editors that cannot go on; only their parts wait, and `parts.carryOn` moves them when the user asks.
+
 ## Styles
 `src/shared/style.ts` holds the style's schema, guide file, prompts and answer reading (pure).
 `src/main/style-training.ts` measures each reference with the local HyperFrames tools into
-`styles/<id>/study/<reference>/`, then runs Claude in that style's folder with the Read tool only and
+`styles/<id>/study/<reference>/`, then runs the chosen editor in that style's folder, only to look, and
 checks its JSON answer. A bad answer or a stopped run changes nothing. Parts the user edited are locked
 in `mergeGuide`, not only in the prompt. Open questions and suggested changes are stored on the record, so
 they survive a restart. `styles/<id>/versions/` keeps every state, and `styles/<id>/STYLE.md` is the guide

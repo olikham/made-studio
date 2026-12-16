@@ -5,7 +5,8 @@ import { BarChart3, Briefcase, Copy, FileDown, Film, ImageIcon, Plus, Trash2, Wa
 import { PERMISSION_LABELS, canPublish, type PortfolioPiece } from '@shared/business'
 import { api, attempt, cx, useApp } from '../lib'
 import { Button, Cover, Empty, Field, IconButton, Menu, Page, Segmented, Select, Spinner } from '../ui'
-import { ListField, NumberField, SaveState, Section, TextField, copy, useAutosave, useChatGPT, useRecords } from './business-ui'
+import { ActionEditor, useActionEditor } from '../editors'
+import { ListField, NumberField, SaveState, Section, TextField, copy, useAutosave, useRecords } from './business-ui'
 import { bestResult, resultLine, resultsFor } from '@shared/case-study'
 import { ResultsPanel } from './results'
 
@@ -42,7 +43,7 @@ function Card({ p, selected, onClick }: { p: PortfolioPiece; selected: boolean; 
 function Detail({ p, save, remove }: { p: PortfolioPiece; save: (id: string, data: PortfolioPiece) => Promise<unknown>; remove: () => void }) {
   const { draft, change, state, flush } = useAutosave(p, save)
   const { put } = useRecords('portfolio')
-  const chatgpt = useChatGPT()
+  const choice = useActionEditor('caseStudy')
   const [busy, setBusy] = useState<'draft' | 'pdf' | null>(null)
   if (!draft) return null
   const bind = <K extends keyof PortfolioPiece>(k: K) => ({ value: String(draft[k] ?? ''), onChange: (v: string) => change({ [k]: v } as Partial<PortfolioPiece>) })
@@ -101,13 +102,16 @@ function Detail({ p, save, remove }: { p: PortfolioPiece; save: (id: string, dat
       <Section title="Results">
         <ResultsPanel projectId={draft.projectId} pieceId={draft.id} />
       </Section>
-      <Section title="Case study" action={<div className="flex gap-2">
-        <Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!chatgpt || !!busy} title={chatgpt ? undefined : 'Sign in to ChatGPT on the Editors page to draft'} onClick={async () => {
+      <Section title="Case study" action={<div className="flex min-w-0 items-center gap-2">
+        <ActionEditor choice={choice} disabled={!!busy} />
+        <Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!choice.ready || !!busy} onClick={async () => {
+          const editorId = await choice.start()
+          if (!editorId) return
           await flush(); setBusy('draft')
-          const result = await attempt(() => api('ai.caseStudy', { id: p.id }), 'The draft did not finish')
+          const result = await attempt(() => api('ai.caseStudy', { id: p.id, editorId }), 'The draft did not finish')
           setBusy(null)
           if (result) { put(result.record); toast.success(`${result.editor} drafted the case study`, { description: 'Numbers and the quote are only ever what you recorded. Read it before using it.' }) }
-        }}>{draft.caseBrief || draft.caseMade ? 'Redraft with ChatGPT' : 'Draft with ChatGPT'}</Button>
+        }}>{draft.caseBrief || draft.caseMade ? 'Redraft' : 'Draft'}</Button>
         <Button size="sm" icon={FileDown} busy={busy === 'pdf'} disabled={!publishable || !!busy} title={publishable ? undefined : 'Client work needs the client’s permission first'} onClick={async () => {
           await flush(); setBusy('pdf')
           const path = await attempt(() => api('portfolio.caseStudyPdf', { id: p.id }), 'Could not save the PDF')

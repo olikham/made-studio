@@ -1,7 +1,7 @@
 /**
  * Trains an editing style. Each reference is measured on this machine (shots, sound, speech, contact
- * sheets and motion strips), then Claude studies the pictures and writes the guide. Claude runs in the
- * style's own folder with the Read tool only, so it can look at the references and nothing else.
+ * sheets and motion strips), then the editor the user chose studies the pictures and writes the guide. It runs
+ * in the style's own folder and can only look, so it sees the references and nothing else.
  */
 import type { ChildProcess } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,9 +12,8 @@ import {
 } from '@shared/style'
 import { MOTION_FPS, strongestWindows, summariseMotion } from '@shared/motion'
 import { groupLines, hasSpeech, parseSheets } from '@shared/footage'
-import type { Settings, StudioEvent } from '@shared/types'
-import { claudeFor, runArgs, type Ask, type AskRun } from './agents/claude-run'
-import type { Editors } from './agents/editors'
+import type { StudioEvent } from '@shared/types'
+import type { Ask, AskRun, Shown } from './agents/editor-run'
 import type { Business } from './business'
 import { log } from './env'
 import { transcribe } from './footage'
@@ -23,10 +22,6 @@ import { probe } from './media'
 import { motionSteps } from './motion'
 import { renameWithRetry } from './paths'
 import { extractJson, findExecutable, killTree, run } from './proc'
-
-/** A Claude run that can only open pictures and notes in its own folder, or nothing at all. */
-export const trainingArgs = (o: { model: string; effort: string; look: boolean }) => runArgs({ ...o, mode: o.look ? 'look' : 'none' })
-export const claudeForTraining = (editors: Editors, settings: Settings) => claudeFor(editors, settings, 'Styles are trained')
 
 // ---------------------------------------------------------------- measuring
 
@@ -114,28 +109,30 @@ class Stopped extends Error {}
 
 export class StyleTrainer {
   private active = new Map<string, Training>()
-  constructor(private business: Business, private send: (event: StudioEvent) => void, private claude: () => Promise<Ask>, private measure = measureReference) {}
+  constructor(private business: Business, private send: (event: StudioEvent) => void, private ask: (editorId: string) => Promise<Ask>, private measure = measureReference) {}
 
+  /** The editors at work now. */
+  using(): string[] { return [...this.active.values()].map((t) => t.progress.editorId) }
   running(): Record<string, TrainingProgress> { return Object.fromEntries([...this.active].map(([id, t]) => [id, t.progress])) }
 
   /** Resolves once training has started; how it ends arrives as a `style-training` event. */
-  async train(id: string): Promise<void> {
+  async train(id: string, editorId: string): Promise<void> {
     const style = this.business.get('styles', id)
     if (!style.examples.some((e) => e.kind !== 'missing')) throw new Error('Add at least one reference video or image first.')
-    await this.begin(id, { phase: 'measuring', done: 0, total: style.examples.length, detail: '' }, (ask, t) => this.study(id, ask, t))
+    await this.begin(id, { editorId, phase: 'measuring', done: 0, total: style.examples.length, detail: '' }, (ask, t) => this.study(id, ask, t))
   }
 
-  /** Answers to Claude's questions, by question id. Anything left out or empty is skipped. */
-  async answer(id: string, answers: Record<string, string>): Promise<void> {
+  /** Answers to the editor's questions, by question id. Anything left out or empty is skipped. */
+  async answer(id: string, answers: Record<string, string>, editorId: string): Promise<void> {
     const proposal = this.business.get('styles', id).proposal
     if (proposal?.stage !== 'questions') throw new Error('There are no questions waiting for this style.')
     const asked: StyleProposal = { ...proposal, questions: proposal.questions.map((q) => ({ ...q, answer: (answers[q.id] ?? '').trim().slice(0, 1000) || null })) }
     // Kept first, so a failed run never loses what was typed.
     this.business.setProposal(id, asked)
     if (!asked.questions.some((q) => q.answer)) return this.over(id, this.conclude(id, asked))
-    await this.begin(id, { phase: 'finishing', done: 0, total: 0, detail: '' }, async (ask, t) => {
+    await this.begin(id, { editorId, phase: 'finishing', done: 0, total: 0, detail: '' }, async (ask, t) => {
       const style = this.business.get('styles', id)
-      const reply = readTraining(await ask(answersPrompt(style, asked.guide, asked.questions), this.runOptions(id, t, false)), { questions: false })
+      const reply = readTraining(await ask(answersPrompt(style, asked.guide, asked.questions), this.runOptions(id, t)), { questions: false })
       this.check(t)
       return this.conclude(id, { ...asked, guide: mergeGuide(asked.guide, reply.guide, []), why: { ...asked.why, ...reply.why } })
     })
@@ -165,7 +162,7 @@ export class StyleTrainer {
     const t: Training = { progress, child: null, stopped: false, done: Promise.resolve() }
     this.active.set(id, t)
     let ask: Ask
-    try { ask = await this.claude() } catch (error) { this.active.delete(id); throw error }
+    try { ask = await this.ask(progress.editorId) } catch (error) { this.active.delete(id); throw error }
     this.tell(id, t, {})
     t.done = work(ask, t).then(
       (outcome) => this.over(id, outcome),
@@ -198,7 +195,7 @@ export class StyleTrainer {
     const refs = [...fresh.map((e) => ({ e, isNew: true })), ...old.map((e) => ({ e, isNew: false }))]
       .map(({ e, isNew }) => ({ name: e.name, facts: e.facts, frames: frames.get(e.id) ?? [], details: `study/${e.id}/details.md`, isNew }))
     this.tell(id, t, { phase: 'studying', done: 0, total: refs.reduce((n, r) => n + r.frames.length, 0), detail: '' })
-    const reply = readTraining(await ask(studyPrompt(style, refs), this.runOptions(id, t, true)))
+    const reply = readTraining(await ask(studyPrompt(style, refs), this.runOptions(id, t, { pictures: refs.flatMap((r) => r.frames), notes: refs.map((r) => r.details) })))
     this.check(t)
     const proposal: StyleProposal = {
       stage: reply.questions.length ? 'questions' : 'review', at: new Date().toISOString(), guide: reply.guide, why: reply.why as Record<string, string>,
@@ -219,8 +216,8 @@ export class StyleTrainer {
     return first ? 'ready' : 'same'
   }
 
-  private runOptions = (id: string, t: Training, look: boolean): AskRun => ({
-    cwd: this.business.styleFolder(id), mode: look ? 'look' : 'none',
+  private runOptions = (id: string, t: Training, look?: Shown): AskRun => ({
+    cwd: this.business.styleFolder(id), mode: look ? 'look' : 'none', ...look,
     onSpawn: (child) => { t.child = child; if (t.stopped) killTree(child) },
     onTool: (n) => this.tell(id, t, { done: Math.min(n, t.progress.total) })
   })

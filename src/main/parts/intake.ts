@@ -1,6 +1,6 @@
 /**
- * Takes in the user's references: a working copy of each, then Claude's suggestion of where the separate
- * animations are. Nothing becomes an example until the user keeps it.
+ * Takes in the user's references: a working copy of each, then a suggestion of where the separate
+ * animations are, from the editor the user chose for splitting. Nothing becomes an example until the user keeps it.
  */
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { clampPiece, MAX_PIECE, MAX_PIECES, MAX_REFERENCE, MIN_PIECE, pieceSchema, uploadSchema, type Part, type Piece, type Upload } from '@shared/parts'
 import { readPieces, splitPrompt } from '@shared/parts-prompts'
-import type { Ask } from '../agents/claude-run'
+import type { Ask } from '../agents/editor-run'
 import { log } from '../env'
 import { renameWithRetry } from '../paths'
 import { killTree } from '../proc'
@@ -31,16 +31,22 @@ export class Intake {
   private now: { id: string; child: ChildProcess | null; done: Promise<void> } | null = null
   private stopped = new Set<string>()
   private accepting = new Set<string>()
-  constructor(private store: PartsStore, private ask: () => Promise<Ask>, private tools: SourceTools, private again = 3000) {}
+  constructor(private store: PartsStore, private ask: (editorId: string) => Promise<Ask>, private tools: SourceTools, private again = 3000) {}
 
   /** Returns at once; reading goes on behind, one reference at a time. With a part, what is found is meant for it. */
-  async add(paths: string[], partId: string | null = null): Promise<Upload[]> {
+  async add(paths: string[], partId: string | null = null, editorId = ''): Promise<Upload[]> {
     if (partId) this.store.get(partId)
-    const added = paths.map((path) => uploadSchema.parse({ id: randomUUID(), name: basename(path, extname(path)).slice(0, 300), path, at: new Date().toISOString(), status: 'reading', partId }))
+    const added = paths.map((path) => uploadSchema.parse({ id: randomUUID(), name: basename(path, extname(path)).slice(0, 300), path, at: new Date().toISOString(), status: 'reading', partId, editorId }))
     for (const u of added) { this.store.writeUpload(u); this.queue(u.id) }
     return added
   }
-  retry(id: string): void { this.store.writeUpload({ ...this.store.upload(id), status: 'reading', error: '' }); this.queue(id) }
+  retry(id: string, editorId?: string): void {
+    const upload = this.store.upload(id)
+    this.store.writeUpload({ ...upload, status: 'reading', error: '', editorId: editorId ?? upload.editorId })
+    this.queue(id)
+  }
+  /** The editors with a reference still to split. */
+  using(): string[] { return this.store.uploads().flatMap((u) => u.status === 'reading' ? [u.editorId] : []) }
   recover(): void {
     for (const u of this.store.uploads().reverse()) {
       if (u.status === 'reading') this.queue(u.id)
@@ -99,8 +105,8 @@ export class Intake {
       }
       const { sheets, cuts } = await this.tools.study(folder, onSpawn)
       this.still(id)
-      const ask = await this.ask(), parts = this.store.list(), categories = this.store.categories()
-      const answer = await ask(splitPrompt({ name: upload.name, duration: upload.duration, sheets, details: 'study/details.md', parts, categories }), { cwd: folder, mode: 'look', onSpawn, onTool: () => {} })
+      const ask = await this.ask(upload.editorId), parts = this.store.list(), categories = this.store.categories()
+      const answer = await ask(splitPrompt({ name: upload.name, duration: upload.duration, sheets, details: 'study/details.md', parts, categories }), { cwd: folder, mode: 'look', pictures: sheets, notes: ['study/details.md'], onSpawn, onTool: () => {} })
       const pieces = readPieces(answer, { duration: upload.duration, fps: upload.fps, partIds: parts.map((p) => p.id), categories, cuts })
       const now = this.still(id), partId = this.target(now)
       this.store.writeUpload({ ...now, status: 'review', error: '', pieces: partId ? pieces.map((p) => ({ ...p, partId, newPart: null })) : pieces })

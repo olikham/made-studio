@@ -1,9 +1,9 @@
-/** The browser, video and Claude work behind building a scene. The loop that uses it is in build.ts. */
+/** The browser, video and editor work behind building a scene. The loop that uses it is in build.ts. */
 import type { ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { scoreOf } from '@shared/parts'
-import type { Ask } from '../agents/claude-run'
+import type { Ask } from '../agents/editor-run'
 import { log } from '../env'
 import { hf, parseCheck } from '../hyperframes'
 import { probe } from '../media'

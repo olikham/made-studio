@@ -170,7 +170,7 @@ try {
     await page.getByRole('button', { name: 'Add listing' }).click()
     await dialog().getByLabel('Original message').fill('Hiring: editor for weekly talking head YouTube videos for our fitness channel. $150-200 per video, ongoing work. Must know Premiere and captions. Reference: https://www.youtube.com/watch?v=abc123')
     await dialog().getByLabel('Where you saw it').fill('Discord · #jobs')
-    const reading = dialog().getByRole('switch', { name: /Read it with ChatGPT/ })
+    const reading = dialog().getByRole('switch', { name: /Read it and fill in the details/ })
     if (await reading.count() && await reading.isChecked() && !live) await reading.click()
     await dialog().getByRole('button', { name: 'Add listing' }).click()
     await page.getByTestId('opportunity-detail').waitFor()

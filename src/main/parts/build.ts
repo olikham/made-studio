@@ -1,6 +1,6 @@
 /**
- * Claude builds, the app judges. Claude writes a scene in its own folder; the app checks it, renders it,
- * measures it against the original and shows Claude the two side by side, for up to three corrections.
+ * An editor builds, the app judges. The editor writes a scene in its own folder; the app checks it, renders it,
+ * measures it against the original and shows the editor the two side by side, for up to three corrections.
  */
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,16 +10,16 @@ import {
   correctPrompt, labelled, learnPrompt, learntFile, readLearnt, readRebuild, readSample, readTracks, rebuildPrompt, sampleFixPrompt, samplePrompt, starterScene, tracksPrompt,
   type CorrectInput, type SampleInput
 } from '@shared/parts-prompts'
-import type { RunMode } from '../agents/claude-run'
+import type { RunMode, Shown } from '../agents/editor-run'
 import { gsapFile, log } from '../env'
 import { renameWithRetry } from '../paths'
 
 export const CORRECTIONS = 3, FIXES = 2, REMAKES = 2
 /** Scores this close are the same; the later round then has more put right. */
 const SAME = 0.005
-/** Everything that takes a browser, a video tool or Claude, so the loop itself can be tested. */
+/** Everything that takes a browser, a video tool or an editor, so the loop itself can be tested. */
 export interface BuildTools {
-  ask(prompt: string, o: { cwd: string; mode: RunMode }): Promise<string>
+  ask(prompt: string, o: Shown & { cwd: string; mode: RunMode }): Promise<string>
   /** What stops a scene working. `strict` also counts design faults, such as faint text. */
   check(dir: string, strict: boolean): Promise<string[]>
   render(dir: string, out: string, fps: number): Promise<void>
@@ -37,7 +37,7 @@ const sheetsOf = (folder: string) => existsSync(join(folder, 'study')) ? readdir
 /** The same file in two places costs nothing on one drive. It is copied when it cannot be linked. */
 const place = (from: string, to: string) => { try { linkSync(from, to) } catch { copyFileSync(from, to) } }
 
-/** A scene that never played. Claude answered, so this is not a limit or a stop. */
+/** A scene that never played. The editor answered, so this is not a limit or a stop. */
 class NoScene extends Error {}
 
 /** Trying again starts from nothing, so the rebuild an example already has is put aside until the new one is done. */
@@ -60,7 +60,7 @@ function startScene(dir: string, size: { width: number; height: number; fps: num
   writeFileSync(join(dir, 'index.html'), starterScene(size))
 }
 
-/** Reads what Claude said about a rebuild. Runs that only look leave no record of their own, so an answer that cannot be read is logged whole. */
+/** Reads what the editor said about a rebuild. Runs that only look leave no record of their own, so an answer that cannot be read is logged whole. */
 function heard(answer: string, e: PartExample, round: number, mode: RunMode) {
   const told = readRebuild(answer)
   if (!told) log('error', 'parts unread answer', { example: e.id, round, mode, length: answer.length, answer: answer.length > 12_000 ? `${answer.slice(0, 6000)} … ${answer.slice(-6000)}` : answer })
@@ -70,7 +70,7 @@ function heard(answer: string, e: PartExample, round: number, mode: RunMode) {
 export async function rebuildExample(folder: string, e: PartExample, t: BuildTools, on: (round: number, what: string) => void): Promise<Rebuilt> {
   const dir = join(folder, 'rebuild'), compare = join(folder, 'compare'), clip = join(folder, 'clip.mp4'), sheets = sheetsOf(folder).map((f) => `study/${f}`)
   on(0, 'Choosing what to measure')
-  await t.track(folder, readTracks(await t.ask(tracksPrompt(e, sheets), { cwd: folder, mode: 'look' }), e))
+  await t.track(folder, readTracks(await t.ask(tracksPrompt(e, sheets), { cwd: folder, mode: 'look', pictures: sheets, notes: ['study/details.md'] }), e))
 
   putAside(folder)
   startScene(dir, e)
@@ -80,19 +80,19 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
   mkdirSync(original, { recursive: true })
   if (existsSync(frames)) for (const f of readdirSync(frames)) place(join(frames, f), join(original, f))
   on(0, 'Rebuilding it')
-  const first = heard(await t.ask(rebuildPrompt(e, sheets), { cwd: folder, mode: 'build' }), e, 0, 'build')
+  const first = heard(await t.ask(rebuildPrompt(e, sheets), { cwd: folder, mode: 'build', pictures: sheets }), e, 0, 'build')
   let moves = first?.moves ?? [], fontNote = first?.fontNote ?? ''
 
   let best: { round: number; score: DiffScore; faults: string[] } | null = null, good = false, stuck: string[] = [], top = 0
   for (let round = 1; round <= CORRECTIONS + 1; round++) {
     const last = round > CORRECTIONS
     const look = async (input: Omit<CorrectInput, 'last'>) => {
-      const ask = async (mode: RunMode, again: boolean) => heard(await t.ask(correctPrompt(e, { ...input, last: mode === 'look', again }), { cwd: folder, mode }), e, round, mode)
+      const ask = async (mode: RunMode, again: boolean) => heard(await t.ask(correctPrompt(e, { ...input, last: mode === 'look', again }), { cwd: folder, mode, pictures: input.pairs }), e, round, mode)
       let told = await ask(last ? 'look' : 'build', false)
       // Asked once more where the answer decides something. Only to look: the scene may already have been changed.
       if (!told && input.score && (last || input.score.pass)) told = await ask('look', true)
       if (told?.moves.length) { moves = told.moves; fontNote = told.fontNote }
-      return { faults: told?.faults ?? ['Claude did not say what it saw in the last comparison'], small: told?.small ?? [] }
+      return { faults: told?.faults ?? ['The editor did not say what it saw in the last comparison'], small: told?.small ?? [] }
     }
     const html = join(compare, `round-${round}.html`), video = join(compare, `round-${round}.mp4`)
     on(round, 'Checking it')
@@ -102,7 +102,7 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
       try { await t.render(dir, video, e.fps) } catch (error) { errors = [(error as Error).message] }
     }
     if (errors.length) { stuck = errors; if (!last) await look({ score: null, pairs: [], errors }); continue }
-    // Kept before Claude changes it, so the best round can be brought back.
+    // Kept before the editor changes it, so the best round can be brought back.
     copyFileSync(join(dir, 'index.html'), html)
     on(round, 'Comparing it with the original')
     const score = await t.diff(clip, video, join(compare, 'diff'))
@@ -114,7 +114,7 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
     // With nothing left to put right nothing was changed, so another render would show the same thing.
     if (good || (!faults.length && !small.length)) break
   }
-  if (!best) throw new Error(`Claude could not rebuild this example. ${stuck[0] ?? ''}`.trim().slice(0, 1000))
+  if (!best) throw new Error(`The editor could not rebuild this example. ${stuck[0] ?? ''}`.trim().slice(0, 1000))
   copyFileSync(join(compare, `round-${best.round}.html`), join(dir, 'index.html'))
   copyFileSync(join(compare, `round-${best.round}.mp4`), join(folder, 'rebuild.mp4'))
   rmSync(aside(folder), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
@@ -129,7 +129,7 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
 /** Where things are: the version being made, and each example by id. */
 export interface PartFolders { version: string; example: (id: string) => string }
 
-/** Puts the examples' sheets and code inside the version's own folder, which is all Claude can see. */
+/** Puts the examples' sheets and code inside the version's own folder, which is all the editor is shown. */
 function layOut(part: Part, folders: PartFolders) {
   const study = join(folders.version, 'study')
   rmSync(study, { recursive: true, force: true })
@@ -149,7 +149,8 @@ function layOut(part: Part, folders: PartFolders) {
 
 export async function learnPart(part: Part, folders: PartFolders, t: BuildTools): Promise<Learnt> {
   mkdirSync(folders.version, { recursive: true })
-  const learnt = readLearnt(await t.ask(learnPrompt(part, layOut(part, folders)), { cwd: folders.version, mode: 'look' }), part.examples)
+  const shown = layOut(part, folders)
+  const learnt = readLearnt(await t.ask(learnPrompt(part, shown), { cwd: folders.version, mode: 'look', pictures: shown.flatMap((x) => x.sheets), notes: shown.flatMap((x) => [x.details, ...(x.code ? [x.code] : [])]) }), part.examples)
   writeFileSync(join(folders.version, 'learnt.json'), JSON.stringify(learnt, null, 2))
   writeFileSync(join(folders.version, 'LEARNT.md'), learntFile(part, learnt))
   return learnt
@@ -167,8 +168,8 @@ export async function makeSamples(part: Part, learnt: Learnt, folders: PartFolde
   for (const n of [1, 2]) {
     const dir = join(folders.version, 'samples', String(n)), earlier = join(folders.version, `earlier-${n}`), video = join(dir, 'sample.mp4')
     let told = { name: `Sample ${n}`, idea: '' }, close: string | null = only ? only.from : null, tooClose: SampleInput['tooClose'] = null
-    const ask = async (prompt: string) => {
-      const r = readSample(await t.ask(prompt, { cwd: folders.version, mode: 'build' }))
+    const ask = async (prompt: string, pictures: string[]) => {
+      const r = readSample(await t.ask(prompt, { cwd: folders.version, mode: 'build', pictures }))
       if (r) told = { name: r.name || told.name, idea: r.idea || told.idea }
       return r?.faults ?? []
     }
@@ -177,7 +178,8 @@ export async function makeSamples(part: Part, learnt: Learnt, folders: PartFolde
       const had = { told, close }
       if (make) renameWithRetry(dir, earlier)
       startScene(dir, { width: landscape ? 1920 : 1080, height: landscape ? 1080 : 1920, fps: 30, duration: 6 })
-      await ask(samplePrompt({ part, learnt, n, sheets: shown.flatMap((x) => x.sheets.slice(0, 2)), code: shown.flatMap((x) => x.code ?? []), other: done[0] ?? null, tooClose }))
+      const sheets = shown.flatMap((x) => x.sheets.slice(0, 2))
+      await ask(samplePrompt({ part, learnt, n, sheets, code: shown.flatMap((x) => x.code ?? []), other: done[0] ?? null, tooClose }), sheets)
       try { await polish({ part, n, dir, video, ask, t, on }) } catch (error) {
         if (!make || !(error instanceof NoScene)) throw error
         // The one before it played, so it is kept and marked as close.
@@ -200,7 +202,7 @@ export async function makeSamples(part: Part, learnt: Learnt, folders: PartFolde
 }
 
 /** Checks and renders a sample and shows it back, for up to two corrections. Keeps the last version that played. */
-async function polish({ part, n, dir, video, ask, t, on }: { part: Part; n: number; dir: string; video: string; ask: (p: string) => Promise<string[]>; t: BuildTools; on: (n: number, what: string) => void }) {
+async function polish({ part, n, dir, video, ask, t, on }: { part: Part; n: number; dir: string; video: string; ask: (p: string, pictures: string[]) => Promise<string[]>; t: BuildTools; on: (n: number, what: string) => void }) {
   const html = join(dir, 'index.html'), kept = join(dir, 'kept.html'), look = join(dir, 'look')
   let problem = ''
   for (let fix = 0; fix <= FIXES; fix++) {
@@ -213,10 +215,10 @@ async function polish({ part, n, dir, video, ask, t, on }: { part: Part; n: numb
     problem = errors[0] ?? ''
     if (last) break
     const sheets = errors.length ? [] : (await t.sheet(video, look)).map((f) => f.startsWith('samples/') ? f : `samples/${n}/look/${f}`)
-    const faults = await ask(sampleFixPrompt({ part, n, sheets, errors }))
+    const faults = await ask(sampleFixPrompt({ part, n, sheets, errors }), sheets)
     if (!errors.length && !faults.length) break
   }
-  if (!existsSync(kept)) throw new NoScene(`Claude could not finish a sample that plays. ${problem}`.trim().slice(0, 1000))
+  if (!existsSync(kept)) throw new NoScene(`The editor could not finish a sample that plays. ${problem}`.trim().slice(0, 1000))
   copyFileSync(kept, html)
   rmSync(kept, { force: true })
   rmSync(look, { recursive: true, force: true })
