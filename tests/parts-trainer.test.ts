@@ -13,19 +13,23 @@ vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: ()
 const { dirs } = await import('../src/main/env')
 const { PartsStore } = await import('../src/main/parts/store')
 const { PartsTrainer } = await import('../src/main/parts/trainer')
-const { LimitReached } = await import('../src/main/agents/claude-run')
+const { CannotAsk, LimitReached } = await import('../src/main/agents/editor-run')
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
 
 const LEARNT = JSON.stringify({ always: ['A box arrives'], options: [], ranges: [] })
 let store: InstanceType<typeof PartsStore>, trainer: InstanceType<typeof PartsTrainer>
 let partId: string, ids: Record<string, string>, log: string[], fail: Record<string, Error | undefined>, hold: string, time: number, blocked: string, measuredTimes: number, letGo: () => void, faults: string, renders: number, onRender: (n: number) => void
+/** Which editor was asked each time, and the editors that cannot answer. */
+let askedOn: string[], out: Record<string, Error | undefined>
 
 const nameOf = (cwd: string) => Object.keys(ids).find((k) => cwd.includes(ids[k])) ?? 'learn'
-const make = () => new PartsTrainer(store, async () => {
-  if (blocked) throw new Error(blocked)
+const make = () => new PartsTrainer(store, async (editorId) => {
+  if (blocked) throw new CannotAsk(blocked)
   const tools: BuildTools = {
     ask: async (prompt, o) => {
       const who = nameOf(o.cwd)
+      if (askedOn.at(-1) !== editorId) askedOn.push(editorId)
+      if (out[editorId]) throw out[editorId]
       if (prompt.includes('First choose what to measure') || prompt.includes('Work out what makes it')) log.push(`${who}+`)
       if (hold === who) await new Promise<void>((r) => { letGo = r })
       if (fail[who]) throw fail[who]
@@ -50,7 +54,7 @@ const running = (name: string) => vi.waitFor(() => expect(log).toContain(`${name
 beforeEach(() => {
   rmSync(dirs.parts, { recursive: true, force: true })
   store = new PartsStore(async (p) => rmSync(p, { recursive: true, force: true }), () => {})
-  ids = {}; log = []; fail = {}; hold = ''; time = 0; blocked = ''; measuredTimes = 0; letGo = () => {}; faults = '[]'; renders = 0; onRender = () => {}
+  ids = {}; log = []; fail = {}; hold = ''; time = 0; blocked = ''; measuredTimes = 0; letGo = () => {}; faults = '[]'; renders = 0; onRender = () => {}; askedOn = []; out = {}
   partId = store.create('AI prompting', 'Interface').id
   trainer = make()
 })
@@ -81,8 +85,8 @@ describe('the parts queue', () => {
   })
 
   it('pressing Learn carries on a queue the user had paused, but not one at a limit', async () => {
-    add('a'); store.setQueue({ paused: true, reason: 'limit', resumeAt: null, message: '' }); trainer.learn(partId); await trainer.idle(); expect(log).toEqual([])
-    store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' }); trainer.learn(partId); await trainer.idle(); expect(at('a').status).toBe('good')
+    add('a'); store.setQueue({ paused: true, stuck: [{ editorId: 'c', reason: 'limit', resumeAt: new Date(9_000_000).toISOString(), message: '' }] }); trainer.learn(partId, 'c'); await trainer.idle(); expect(log).toEqual([])
+    store.setQueue({ paused: true, stuck: [] }); trainer.learn(partId); await trainer.idle(); expect(at('a').status).toBe('good')
   })
 
   it('asks for nothing more once every example has failed', async () => {
@@ -116,7 +120,7 @@ describe('the parts queue', () => {
   })
 
   it('stays paused after a restart', async () => {
-    add('a', 'measuring'); store.patch(partId, { learnAt: '2021-01-01' }); store.setQueue({ paused: true, reason: 'user', resumeAt: null, message: '' })
+    add('a', 'measuring'); store.patch(partId, { learnAt: '2021-01-01' }); store.setQueue({ paused: true, stuck: [] })
     trainer.recover(); await trainer.idle()
     expect(at('a').status).toBe('waiting'); expect(log).toEqual([])
     trainer.resume(); await trainer.idle(); expect(at('a').status).toBe('good')
@@ -125,23 +129,23 @@ describe('the parts queue', () => {
   it('at a limit it stops, keeps the example and carries on after the reset', async () => {
     add('a'); add('b'); fail.a = new LimitReached(5000)
     trainer.learn(partId); await trainer.idle()
-    expect(store.queue()).toMatchObject({ paused: true, reason: 'limit', resumeAt: new Date(5_000_000).toISOString() })
+    expect(store.queue()).toMatchObject({ paused: false, stuck: [{ editorId: '', reason: 'limit', resumeAt: new Date(5_000_000).toISOString() }] })
     expect(at('a').status).toBe('waiting'); expect(log).toEqual(['a+'])
     fail = {}; trainer.pump(); await trainer.idle(); expect(log).toEqual(['a+'])
     time = 5_000_001; trainer.pump(); await trainer.idle()
-    expect(at('a').status).toBe('good'); expect(store.queue().paused).toBe(false)
+    expect(at('a').status).toBe('good'); expect(store.queue().stuck).toEqual([])
   })
 
   it('a limit while learning keeps the part waiting to learn', async () => {
     add('a', 'good'); fail.learn = new LimitReached(null)
     trainer.learn(partId); await trainer.idle()
-    expect(store.get(partId)).toMatchObject({ stale: true, error: '' }); expect(store.queue()).toMatchObject({ reason: 'limit', resumeAt: null })
+    expect(store.get(partId)).toMatchObject({ stale: true, error: '' }); expect(store.queue().stuck).toMatchObject([{ reason: 'limit', resumeAt: null }])
   })
 
-  it('with no Claude to ask, the queue waits with the reason instead of failing every example', async () => {
+  it('with an editor that cannot be asked, the queue waits with the reason instead of failing every example', async () => {
     add('a'); add('b'); blocked = 'claude 1 is not signed in.'
     trainer.learn(partId); await trainer.idle()
-    expect(store.queue()).toMatchObject({ paused: true, reason: 'claude', message: 'claude 1 is not signed in.' })
+    expect(store.queue()).toMatchObject({ stuck: [{ reason: 'editor', message: 'claude 1 is not signed in.' }] })
     expect([at('a').status, at('b').status]).toEqual(['waiting', 'waiting'])
   })
 
@@ -149,7 +153,7 @@ describe('the parts queue', () => {
     add('a'); hold = 'a'; trainer.learn(partId); await running('a')
     expect(trainer.running()).toMatchObject({ partId, exampleId: ids.a, phase: 'rebuilding' })
     const paused = trainer.pause(); letGo(); await paused
-    expect(at('a').status).toBe('waiting'); expect(trainer.running()).toBeNull(); expect(store.queue().reason).toBe('user')
+    expect(at('a').status).toBe('waiting'); expect(trainer.running()).toBeNull(); expect(store.queue()).toEqual({ paused: true, stuck: [] })
   })
 
   it('pausing during the last render leaves the example waiting, not weaker', async () => {
@@ -201,5 +205,53 @@ describe('the parts queue', () => {
     add('a'); fail.a = new Error('Boom'); trainer.learn(partId); await trainer.idle()
     fail = {}; trainer.retry(partId, ids.a); await trainer.idle()
     expect(at('a')).toMatchObject({ status: 'good', reason: '' })
+  })
+})
+
+describe('parts on different editors', () => {
+  let other: string
+  const second = () => { other = store.create('Logo', 'Text').id; const id = crypto.randomUUID(); ids.z = id; store.addExample(other, { id, from: 'z', what: 'Logo', duration: 3, width: 1920, height: 1080, fps: 30, status: 'waiting', reason: '', score: null, moves: [], fontNote: '', acceptedAt: '2020-12-01' }); writeFileSync(join(store.exampleFolder(other, id), 'clip.mp4'), 'clip') }
+  const done = (id: string) => !!store.get(id).draft
+
+  it('each part uses the editor it was started with, after a restart too', async () => {
+    add('a'); second(); store.setQueue({ paused: true, stuck: [] })
+    store.patch(partId, { learnAt: '2021-01-01', editorId: 'g' }); store.patch(other, { learnAt: '2021-01-02', editorId: 'c' })
+    trainer = make(); trainer.recover(); trainer.resume(); await trainer.idle()
+    expect(askedOn).toEqual(['g', 'c']); expect([done(partId), done(other)]).toEqual([true, true])
+  })
+
+  it('a limit on one editor holds only its own parts, and never moves them', async () => {
+    add('a'); second(); out.c = new LimitReached(5000)
+    trainer.learn(partId, 'c'); await trainer.idle(); trainer.learn(other, 'g'); await trainer.idle()
+    expect(askedOn).toEqual(['c', 'g']); expect([done(partId), done(other)]).toEqual([false, true])
+    expect(store.get(partId)).toMatchObject({ editorId: 'c', learnAt: expect.stringMatching(/^20/) })
+  })
+
+  it('with both editors out it stops, instead of asking each in turn', async () => {
+    add('a'); second(); out = { c: new LimitReached(5000), g: new LimitReached(null) }
+    trainer.learn(partId, 'c'); trainer.learn(other, 'g'); await trainer.idle()
+    expect(askedOn).toEqual(['c', 'g']); expect(store.queue().stuck.map((x) => x.editorId)).toEqual(['c', 'g'])
+    trainer.pump(); await trainer.idle(); expect(askedOn).toEqual(['c', 'g'])
+  })
+
+  it('another editor takes over only when the user says so', async () => {
+    add('a'); out.c = new LimitReached(5000); trainer.learn(partId, 'c'); await trainer.idle()
+    trainer.carryOn('c', 'g'); await trainer.idle()
+    expect(askedOn).toEqual(['c', 'g']); expect(done(partId)).toBe(true); expect(store.get(partId).editorId).toBe('g'); expect(store.queue().stuck).toEqual([])
+  })
+
+  it('Carry on with the same editor asks it again', async () => {
+    add('a'); out.c = new LimitReached(null); trainer.learn(partId, 'c'); await trainer.idle()
+    out = {}; trainer.carryOn('c', 'c'); await trainer.idle(); expect(done(partId)).toBe(true)
+  })
+
+  it('an editor that was signed out is asked again when Learn is pressed', async () => {
+    add('a'); blocked = 'Claude is not signed in.'; trainer.learn(partId, 'c'); await trainer.idle()
+    blocked = ''; trainer.learn(partId, 'c'); await trainer.idle(); expect(done(partId)).toBe(true)
+  })
+
+  it('says which editor is working, so it is not removed meanwhile', async () => {
+    add('a'); hold = 'a'; trainer.learn(partId, 'g'); await running('a')
+    expect(trainer.using()).toBe('g'); const stop = trainer.pause(); letGo(); await stop; expect(trainer.using()).toBeNull()
   })
 })

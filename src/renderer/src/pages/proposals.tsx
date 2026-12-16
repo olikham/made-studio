@@ -15,7 +15,8 @@ import {
 import { proposalFollowUp } from '@shared/growth'
 import { api, attempt, cx, useApp } from '../lib'
 import { Button, Dialog, Empty, Field, IconButton, Input, Select, Textarea, Tip } from '../ui'
-import { ListRow, MasterDetail, NumberField, SaveState, Section, TextField, copy, shortDate, today, useAutosave, useChatGPT, useRecords } from './business-ui'
+import { ActionEditor, useActionEditor } from '../editors'
+import { ListRow, MasterDetail, NumberField, SaveState, Section, TextField, copy, shortDate, today, useAutosave, useRecords } from './business-ui'
 
 const OPEN_STATES = ['draft', 'sent'] as const
 /** Whole amounts without pence, like the rest of the business pages; any currency. */
@@ -110,13 +111,14 @@ function AcceptDialog({ p, open, onClose, onDone }: { p: Proposal; open: boolean
 
 // ---------------------------------------------------------------- one proposal
 
-function ProposalDetail({ p, save, remove, ready, lead }: { p: Proposal; save: (id: string, data: Proposal) => Promise<unknown>; remove: () => void; ready: boolean; lead: Prospect | null }) {
+function ProposalDetail({ p, save, remove, lead }: { p: Proposal; save: (id: string, data: Proposal) => Promise<unknown>; remove: () => void; lead: Prospect | null }) {
   const { draft, change, state, flush } = useAutosave(p, save)
   const { put } = useRecords('proposals')
   const prospects = useRecords('prospects')
   const settings = useApp((s) => s.settings)
   const [busy, setBusy] = useState<'draft' | 'pdf' | null>(null)
   const [accepting, setAccepting] = useState(false)
+  const choice = useActionEditor('proposal')
   if (!draft) return null
   const problems = proposalProblems(draft)
   const card = settings?.rateCard ?? DEFAULT_RATE_CARD
@@ -125,9 +127,11 @@ function ProposalDetail({ p, save, remove, ready, lead }: { p: Proposal; save: (
   const closed = draft.status === 'accepted' || draft.status === 'declined'
 
   const ai = async () => {
+    const editorId = await choice.start()
+    if (!editorId) return
     await flush()
     setBusy('draft')
-    const result = await attempt(() => api('ai.proposal', { id: p.id }), 'The draft did not finish')
+    const result = await attempt(() => api('ai.proposal', { id: p.id, editorId }), 'The draft did not finish')
     setBusy(null)
     if (result) { put(result.record); toast.success(`${result.editor} drafted the proposal`, { description: 'Prices and terms are unchanged. Read every line before sending.' }) }
   }
@@ -167,7 +171,8 @@ function ProposalDetail({ p, save, remove, ready, lead }: { p: Proposal; save: (
       </header>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-6 py-3">
-        <Button icon={Wand} busy={busy === 'draft'} disabled={!ready || closed} onClick={() => void ai()}>{draft.approach ? 'Redraft words' : 'Draft with ChatGPT'}</Button>
+        {!closed && <ActionEditor choice={choice} />}
+        <Button icon={Wand} busy={busy === 'draft'} disabled={!choice.ready || closed} onClick={() => void ai()}>{draft.approach ? 'Redraft words' : 'Draft the words'}</Button>
         <Button icon={FileDown} busy={busy === 'pdf'} onClick={() => void pdf()}>Save PDF</Button>
         <Button icon={Copy} onClick={() => void copy(proposalText(draft, { name: settings?.businessName ?? '' }), 'Proposal copied as text')}>Copy as text</Button>
         <span className="flex-1" />
@@ -269,7 +274,6 @@ export function Proposals({ focus, onFocused }: { focus: string | null; onFocuse
   const { items, save, remove } = useRecords('proposals')
   const leads = useRecords('prospects').items
   const settings = useApp((s) => s.settings)
-  const ready = useChatGPT()
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<'open' | 'all'>('open')
   const [creating, setCreating] = useState(false)
@@ -313,7 +317,7 @@ export function Proposals({ focus, onFocused }: { focus: string | null; onFocuse
             {!shown.length && <p className="p-4 text-xs text-fg-3">No open proposals.</p>}
           </div>
         </>}
-        detail={current && <ProposalDetail key={current.id} p={current} ready={ready} lead={(leads ?? []).find((l) => l.id === current.prospectId) ?? null}
+        detail={current && <ProposalDetail key={current.id} p={current} lead={(leads ?? []).find((l) => l.id === current.prospectId) ?? null}
           save={(id, data) => save(id, data)} remove={() => void remove(current.id)} />} />
       <NewProposal open={creating} onClose={() => setCreating(false)} onMade={(id) => { setSelected(id); setFilter('all') }} card={settings?.rateCard} />
     </>

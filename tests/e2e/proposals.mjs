@@ -30,7 +30,7 @@ try {
   await main.getByRole('button', { name: 'Outreach', exact: true }).click()
   await page.getByRole('heading', { name: 'Outreach', level: 1 }).waitFor()
   await page.getByRole('radio', { name: 'Today' }).click()
-  const signedIn = !(await page.getByText('Sign in ChatGPT to use AI help').count())
+  const signedIn = (await call('editors.list')).some((e) => e.signedIn)
 
   await check('today turns the profit goal into outreach numbers', async () => {
     const plan = page.getByTestId('goal-plan')
@@ -156,9 +156,9 @@ try {
     await s.shot('p-07-rate-card')
   })
 
-  // Without ChatGPT, Draft all fills each message from the template. Point the Codex path somewhere empty and start again.
+  // Without a signed-in editor, Draft all fills each message from the template. Point both programs somewhere empty and start again.
   if (signedIn) {
-    await call('settings.set', { codexPath: join(work, 'proposals', 'missing', 'codex.exe') })
+    await call('settings.set', { codexPath: join(work, 'proposals', 'missing', 'codex.exe'), claudePath: join(work, 'proposals', 'missing', 'claude.exe') })
     await app.close()
     s = await launch('proposals');
     ({ page, call, app } = s)

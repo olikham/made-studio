@@ -1,6 +1,6 @@
 /** Editors: one per signed-in Claude or ChatGPT account. Pick one per edit, manage them in Settings. */
-import { preferredEditorId } from '@shared/routing'
-import { useEffect, useState } from 'react'
+import { actionEditorId, EDITOR_ACTIONS, preferredEditorId, type EditorAction } from '@shared/routing'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { toast } from 'sonner'
 import { Check, ChevronDown, ExternalLink, Gauge, LogIn, LogOut, Plus, Settings2, Trash2, UserRound, type LucideIcon } from 'lucide-react'
@@ -47,20 +47,20 @@ export function modelsFor(provider: Provider) {
 export const preferredEditor = (editors: Editor[], saved: string | null, fallback: string): string => preferredEditorId(editors, saved, fallback, MANUAL)
 
 /** The editor chooser at the top of the agent panel. */
-export function EditorPicker({ value, onChange, disabled, compact }: { value: string; onChange: (id: string) => void; disabled?: boolean; compact?: boolean }) {
+export function EditorPicker({ value, onChange, disabled, compact, action }: { value: string; onChange: (id: string) => void; disabled?: boolean; compact?: boolean; /** What it is chosen for, outside a project. There is then no manual handoff. */ action?: string }) {
   const editors = useApp((s) => s.editors) ?? []
   const current = editors.find((e) => e.id === value)
   const row = 'flex min-h-9 w-full cursor-default items-center gap-2.5 rounded-sm px-2 py-1 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-40'
   return (
     <BaseMenu.Root>
-      <BaseMenu.Trigger disabled={disabled} aria-label="Editor" data-testid="editor-picker" title={compact && current ? editorStatus(current) : undefined}
+      <BaseMenu.Trigger disabled={disabled} aria-label={action ? `Editor for ${action}: ${current?.name ?? 'none chosen'}` : 'Editor'} data-testid={action ? 'action-editor' : 'editor-picker'} title={compact && current ? editorStatus(current) : undefined}
         className={cx('flex min-w-0 items-center gap-2.5 text-left transition-colors duration-100 disabled:opacity-45',
-          compact ? 'mr-auto h-7 rounded-[8px] px-1.5 hover:bg-hover' : 'h-10 flex-1 rounded-[11px] border border-[var(--glass-edge)] bg-field px-2.5 shadow-[inset_0_1px_0_var(--glass-top)] hover:border-line-strong')}>
+          action ? 'h-7 max-w-52 rounded-[8px] border border-line px-1.5 hover:border-line-strong hover:bg-hover' : compact ? 'mr-auto h-7 rounded-[8px] px-1.5 hover:bg-hover' : 'h-10 flex-1 rounded-[11px] border border-[var(--glass-edge)] bg-field px-2.5 shadow-[inset_0_1px_0_var(--glass-top)] hover:border-line-strong')}>
         {current ? <Monogram editor={current} size={compact ? 18 : 20} /> : <UserRound size={15} className="text-fg-3" />}
         <span className="min-w-0 flex-1 leading-tight">
-          <span data-testid="editor-name" className="block min-w-[6ch] truncate text-xs font-medium">{current ? current.name : 'Manual handoff'}</span>
+          <span data-testid="editor-name" className="block min-w-[6ch] truncate text-xs font-medium">{current ? current.name : action ? 'Choose an editor' : 'Manual handoff'}</span>
           {(!compact || (current && !current.signedIn)) && <span className={cx('block truncate text-2xs', current && !current.signedIn ? 'text-warn' : 'text-fg-3')}>
-            {current ? (current.signedIn ? editorStatus(current) : `${PROVIDER_LABEL[current.provider]} · ${editorStatus(current)}`) : 'Copy a prepared prompt into any tool'}
+            {current ? (current.signedIn ? editorStatus(current) : action ? 'Not signed in' : `${PROVIDER_LABEL[current.provider]} · ${editorStatus(current)}`) : 'Copy a prepared prompt into any tool'}
           </span>}
         </span>
         {current && <UsageBadge editor={current} />}
@@ -92,9 +92,9 @@ export function EditorPicker({ value, onChange, disabled, compact }: { value: st
               )
             })}
             <div className="mx-1 my-1 h-px bg-line" />
-            <BaseMenu.Item onClick={() => onChange(MANUAL)} className={row}>
+            {!action && <BaseMenu.Item onClick={() => onChange(MANUAL)} className={row}>
               <UserRound size={15} className="text-fg-3" /><span className="flex-1 text-xs">Manual handoff</span>{value === MANUAL && <Check size={13} className="text-accent" />}
-            </BaseMenu.Item>
+            </BaseMenu.Item>}
             <BaseMenu.Item onClick={() => useApp.setState({ editorsDialog: true })} className={row}>
               <Settings2 size={15} className="text-fg-3" /><span className="flex-1 text-xs">Add or manage editors</span>
             </BaseMenu.Item>
@@ -107,6 +107,76 @@ export function EditorPicker({ value, onChange, disabled, compact }: { value: st
     </BaseMenu.Root>
   )
 }
+
+const COMPANY: Record<Provider, string> = { claude: 'Anthropic', codex: 'OpenAI' }
+
+/** Asks once for each company before anything is sent to it. `dialog` has to be shown by whoever asks. */
+export function useConsent(): { allow: (provider: Provider) => Promise<boolean>; dialog: ReactNode } {
+  const [asking, setAsking] = useState<Provider | null>(null), answer = useRef<(yes: boolean) => void>(() => {})
+  const allow = async (provider: Provider) => {
+    if (useApp.getState().settings!.consent[provider]) return true
+    setAsking(provider)
+    return new Promise<boolean>((resolve) => { answer.current = resolve })
+  }
+  const done = (yes: boolean) => { setAsking(null); answer.current(yes) }
+  const company = COMPANY[asking ?? 'claude'], plan = asking === 'codex' ? 'ChatGPT' : 'Claude'
+  return {
+    allow,
+    dialog: asking && (
+      <Dialog open onClose={() => done(false)} title={`Send content to ${company}?`}
+        footer={<><Button variant="ghost" onClick={() => done(false)}>Cancel</Button><Button variant="primary" onClick={async () => {
+          const { settings, saveSettings } = useApp.getState()
+          await saveSettings({ consent: { ...settings!.consent, [asking]: true } })
+          done(useApp.getState().settings!.consent[asking])
+        }}>Allow and continue</Button></>}>
+        <ul className="list-disc space-y-1.5 pl-4 text-fg-2">
+          <li>The pictures, text and records this action needs are sent to {company}. Editing a project also lets the editor read the files in its folder.</li>
+          <li>It runs under your own {plan} plan and its data settings.</li>
+          <li>Do not continue if a client agreement forbids AI processing of this material.</li>
+          <li>You can withdraw this in Settings.</li>
+        </ul>
+      </Dialog>
+    )
+  }
+}
+
+/** What each action is called in its picker. */
+const ACTION_NAME: Record<EditorAction, string> = {
+  split: 'splitting references', learn: 'learning parts', style: 'training this style', hookVariants: 'making the variants', version: 'this version', listing: 'reading listings', reply: 'drafting replies',
+  research: 'research', outreach: 'drafting messages', leads: 'finding leads', proposal: 'drafting proposals', caseStudy: 'drafting case studies', hookIdeas: 'suggesting hooks'
+}
+export interface ActionChoice { action: EditorAction; id: string | null; editor: Editor | null; /** It can be used now. */ ready: boolean; choose: (id: string) => void; /** Call before the action starts: the editor to use, or null when the user changed their mind. */ start: () => Promise<string | null>; dialog: ReactNode }
+
+/** The editor for one action: the last one chosen for it, or a sensible first one. `fallback` is tried before that. */
+export function useActionEditor(action: EditorAction, fallback?: string | null): ActionChoice {
+  const editors = useApp((s) => s.editors) ?? [], saved = useApp((s) => s.settings?.editorFor[action])
+  const id = actionEditorId(editors, saved, EDITOR_ACTIONS[action], fallback), editor = editors.find((e) => e.id === id) ?? null
+  const { allow, dialog } = useConsent()
+  const choose = async (next: string) => { const { settings, saveSettings } = useApp.getState(); if (settings && settings.editorFor[action] !== next) await saveSettings({ editorFor: { ...settings.editorFor, [action]: next } }) }
+  return {
+    action, id, editor, ready: !!editor?.signedIn, choose: (next) => void choose(next), dialog,
+    start: async () => {
+      if (!editor || !(await allow(editor.provider))) return null
+      // Kept on first use too, so signing another editor in never moves the action to it.
+      await choose(editor.id)
+      return editor.id
+    }
+  }
+}
+
+/** The picker beside an action. It also shows the consent question, so each choice is shown by one picker only. */
+export function ActionEditor({ choice, label, disabled }: { choice: ActionChoice; label?: string; disabled?: boolean }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      {label && <span className="shrink-0 text-xs text-fg-3">{label}</span>}
+      <EditorPicker compact action={ACTION_NAME[choice.action]} value={choice.id ?? ''} onChange={choice.choose} disabled={disabled} />
+      {choice.dialog}
+    </span>
+  )
+}
+
+/** An editor's name, for telling the user who is at work. */
+export const useEditorName = (id: string | undefined, otherwise = 'The editor'): string => useApp((s) => s.editors?.find((e) => e.id === id)?.name) ?? otherwise
 
 const STAGE_TEXT: Record<SignInState['stage'], string> = {
   starting: 'Starting the official sign-in', window: '', browser: '', done: 'Signed in', failed: 'Sign-in did not finish', cancelled: 'Sign-in cancelled'

@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowLeft, Check, CircleAlert, Ellipsis, FolderInput, LoaderCircle, MessageSquare, Pencil, Plus, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { canLearn, level, toRebuild, UNCATEGORISED, usable, type ExampleView, type PartsLibrary, type PartView, type Range, type VersionView } from '@shared/parts'
+import { ActionEditor, useActionEditor, useEditorName, type ActionChoice } from '../editors'
 import { api, attempt, cx } from '../lib'
 import { Button, Dialog, Field, IconButton, Menu, Select, Textarea } from '../ui'
 import { at, Clips, Confirm, count, IN_PROGRESS, LearnButton, NameDialog } from './parts-ui'
@@ -52,9 +53,9 @@ function Learnt({ version }: { version: VersionView }) {
 
 const DOING: Partial<Record<ExampleView['status'], string>> = { measuring: 'Being measured', rebuilding: 'Being rebuilt' }
 
-function Example({ part, example, parts }: { part: PartView; example: ExampleView; parts: PartView[] }) {
+function Example({ part, example, parts, learn }: { part: PartView; example: ExampleView; parts: PartView[]; learn: ActionChoice }) {
   const [removing, setRemoving] = useState(false), id = { id: part.id, exampleId: example.id }, others = parts.filter((p) => p.id !== part.id)
-  const tryAgain = () => void attempt(() => api('parts.retry', id))
+  const tryAgain = async () => { const editorId = await learn.start(); if (editorId) await attempt(() => api('parts.retry', { ...id, editorId })) }
   const bad = example.status === 'failed' || example.status === 'weak'
   return (
     <li data-testid="example" data-status={example.status} className="grid gap-x-5 gap-y-3 border-b border-line py-4 first:pt-0 last:border-0 last:pb-0 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -68,7 +69,7 @@ function Example({ part, example, parts }: { part: PartView; example: ExampleVie
           </p>
           {example.reason && <p className="mt-1 line-clamp-6 text-xs text-fg-3" title={example.reason}>{example.reason}</p>}
           {example.fontNote && <p className="mt-1 text-xs text-fg-3">{example.fontNote}</p>}
-          {bad && <Button size="sm" icon={RotateCcw} className="mt-2.5" onClick={tryAgain}>Try again</Button>}
+          {bad && <Button size="sm" icon={RotateCcw} className="mt-2.5" disabled={!learn.ready} onClick={() => void tryAgain()}>Try again</Button>}
         </div>
         <Menu trigger={<button type="button" aria-label={`Options for ${example.what}`} className="inline-flex size-6.5 shrink-0 items-center justify-center rounded-md text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>} items={[
           ...others.map((p) => ({ label: `Move to ${p.name}`, icon: FolderInput, onSelect: () => void attempt(() => api('parts.exampleMove', { ...id, to: p.id }), 'Not moved') })),
@@ -83,15 +84,19 @@ function Example({ part, example, parts }: { part: PartView; example: ExampleVie
 
 export function PartDetail({ part, library, references, adding, onAdd, onBack }: { part: PartView; library: PartsLibrary; /** Videos added for this part that still wait to be chosen from. */ references: ReactNode; adding: boolean; onAdd: () => void; onBack: () => void }) {
   const [dialog, setDialog] = useState<'rename' | 'delete' | 'back' | null>(null), [note, setNote] = useState(''), [busy, setBusy] = useState(false)
-  const version = part.draft ?? part.approved
+  const version = part.draft ?? part.approved, learn = useActionEditor('learn'), samples = useActionEditor('learn'), name = useEditorName(part.editorId, 'an editor')
+  const stuck = library.queue.stuck.some((s) => s.editorId === part.editorId)
+  const again = async () => { const editorId = await learn.start(); if (editorId) await attempt(() => api('parts.retry', { id: part.id, editorId })) }
+  const sendBack = async () => { const editorId = await samples.start(); if (editorId && await run(() => api('parts.note', { id: part.id, note, editorId }))) setDialog(null) }
   const working = library.progress?.partId === part.id, left = toRebuild(part).length + (working && library.progress?.exampleId ? 1 : 0), fresh = part.examples.filter((e) => e.status === 'waiting').length
   const run = async (work: () => Promise<unknown>) => { setBusy(true); const done = await attempt(work); setBusy(false); return done !== undefined }
   return (
     <div data-testid="part-detail">
       <header className="flex flex-wrap items-center gap-3 px-5 py-4">
         <IconButton label="Back to all parts" icon={ArrowLeft} onClick={onBack} autoFocus />
-        <div className="min-w-0 flex-1"><h2 className="truncate text-xl font-semibold tracking-[-0.015em]">{part.name}</h2><p className="text-xs text-fg-3 tnum">{part.examples.length ? `${count(part.examples.length, 'example')} · ${level(part).label}` : 'No examples yet'}</p></div>
+        <div className="min-w-48 flex-1"><h2 className="truncate text-xl font-semibold tracking-[-0.015em]">{part.name}</h2><p className="text-xs text-fg-3 tnum">{part.examples.length ? `${count(part.examples.length, 'example')} · ${level(part).label}` : 'No examples yet'}</p></div>
         <Select label="Category" className="w-44" value={part.category} onChange={(category) => void attempt(() => api('parts.update', { id: part.id, patch: { category } }), 'Not moved')} options={[...library.categories, UNCATEGORISED].map((c) => ({ value: c, label: c }))} />
+        <ActionEditor choice={learn} label="Learn with" />
         <Button icon={Plus} busy={adding} onClick={onAdd}>Add references</Button>
         <Menu trigger={<button type="button" aria-label="Part options" className="inline-flex size-7 items-center justify-center rounded-md text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>} items={[
           { label: 'Rename', icon: Pencil, onSelect: () => setDialog('rename') }, 'separator', { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setDialog('delete') }
@@ -99,12 +104,12 @@ export function PartDetail({ part, library, references, adding, onAdd, onBack }:
       </header>
 
       {part.error ? (
-        <div role="alert" className="flex items-center gap-3 border-t border-line bg-warn-soft px-5 py-3"><CircleAlert size={15} className="shrink-0 text-warn" /><span className="min-w-0 flex-1 text-xs">It could not learn from these examples. {part.error}</span><Button size="sm" icon={RotateCcw} onClick={() => void attempt(() => api('parts.retry', { id: part.id }))}>Try again</Button></div>
+        <div role="alert" className="flex items-center gap-3 border-t border-line bg-warn-soft px-5 py-3"><CircleAlert size={15} className="shrink-0 text-warn" /><span className="min-w-0 flex-1 text-xs">It could not learn from these examples. {part.error}</span><Button size="sm" icon={RotateCcw} disabled={!learn.ready} onClick={() => void again()}>Try again</Button></div>
       ) : (part.learnAt || canLearn(part)) && (
         <div className="flex items-center gap-3 border-t border-line px-5 py-3">
           <p role="status" className="min-w-0 flex-1 text-xs text-fg-2">
             {!part.learnAt ? fresh ? `${count(fresh, 'new example')} to learn from, about 20 minutes${fresh > 1 ? ' each' : ''}.` : 'Its examples have changed since it last learnt.'
-              : !working ? 'Waiting its turn.' : left ? `Rebuilding its examples, ${left} to go.` : library.progress?.detail || 'Learning from its examples'}
+              : !working ? stuck ? `Waiting for ${name}. All parts shows why, and lets you choose another editor.` : `Waiting its turn with ${name}.` : left ? `${name} is rebuilding its examples, ${left} to go.` : library.progress?.detail || 'Learning from its examples'}
           </p>
           {part.learnAt ? <Button icon={Square} busy={busy} onClick={() => void run(() => api('parts.learn', { id: part.id, on: false }))}>Stop</Button> : <LearnButton part={part} />}
         </div>
@@ -120,7 +125,7 @@ export function PartDetail({ part, library, references, adding, onAdd, onBack }:
       {!part.draft && part.approved && <Block title="Approved samples"><Samples version={part.approved} /></Block>}
       {version && <Block title="What it learnt"><Learnt version={version} /></Block>}
       <Block title="Examples">
-        {part.examples.length ? <ul>{part.examples.map((e) => <Example key={e.id} part={part} example={e} parts={library.parts} />)}</ul> : <p className="text-xs text-fg-3">Add references to teach it.</p>}
+        {part.examples.length ? <ul>{part.examples.map((e) => <Example key={e.id} part={part} example={e} parts={library.parts} learn={learn} />)}</ul> : <p className="text-xs text-fg-3">Add references to teach it.</p>}
       </Block>
       {part.notes.length > 0 && <Block title="Your notes"><p className="mb-2 text-xs text-fg-3">Every later version follows these.</p><ul className="flex flex-col gap-1.5">{part.notes.map((n) => <li key={n.at} className="text-fg-2">{n.text}</li>)}</ul></Block>}
 
@@ -129,8 +134,8 @@ export function PartDetail({ part, library, references, adding, onAdd, onBack }:
       <Confirm open={dialog === 'delete'} title={`Delete ${part.name}?`} action="Delete" onClose={() => setDialog(null)} onYes={() => attempt(() => api('parts.remove', { id: part.id }), 'Not deleted')}>
         The part and {part.examples.length ? `its ${count(part.examples.length, 'example')}` : 'everything in it'} go to the Recycle Bin.
       </Confirm>
-      <Dialog open={dialog === 'back'} onClose={() => setDialog(null)} title="What should change?" description="Claude makes two new samples, and keeps this as a rule for the part." width={440}
-        footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary" busy={busy} disabled={!note.trim()} onClick={async () => { if (await run(() => api('parts.note', { id: part.id, note }))) setDialog(null) }}>Send back</Button></>}>
+      <Dialog open={dialog === 'back'} onClose={() => setDialog(null)} title="What should change?" description="Two new samples are made, and this is kept as a rule for the part." width={440}
+        footer={<><ActionEditor choice={samples} /><span className="flex-1" /><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary" busy={busy} disabled={!note.trim() || !samples.ready} onClick={() => void sendBack()}>Send back</Button></>}>
         <Field label="Your note"><Textarea autoFocus rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="The cursor should arrive faster, and the box should feel lighter." /></Field>
       </Dialog>
     </div>

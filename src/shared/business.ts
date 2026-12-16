@@ -152,7 +152,7 @@ export const portfolioInput = z.object({
   kind: z.enum(['client', 'spec']).default('spec'),
   permission: z.enum(['not-needed', 'not-asked', 'requested', 'granted', 'refused']).default('not-needed'),
   publication: z.enum(['draft', 'ready', 'published']).default('draft'),
-  // Case study (W6): the words are yours, or a ChatGPT draft you edit.
+  // Case study (W6): the words are yours, or an editor's draft you edit.
   caseBrief: text(2000),
   caseMade: text(3000),
   quote: text(600),

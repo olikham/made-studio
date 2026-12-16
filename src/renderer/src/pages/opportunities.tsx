@@ -10,9 +10,10 @@ import {
 import { api, attempt, cx, money, useApp } from '../lib'
 import { Button, Empty, Field, IconButton, Input, Page, Segmented, Select, Spinner, Textarea, Tip } from '../ui'
 import {
-  ChatGPTStatus, Inferred, ListField, ListRow, MasterDetail, NumberField, SaveState, Section, TextField,
-  copy, shortDate, useAutosave, useChatGPT, useRecords
+  Inferred, ListField, ListRow, MasterDetail, NumberField, SaveState, Section, TextField,
+  copy, shortDate, useAutosave, useRecords
 } from './business-ui'
+import { ActionEditor, useActionEditor } from '../editors'
 import { openDialog } from './money'
 import { LandingNote } from './capacity'
 import { addWorkingDays } from '@shared/proposals'
@@ -26,23 +27,26 @@ const budgetText = (o: Pick<Opportunity, 'budgetMin' | 'budgetMax' | 'currency'>
 }
 const ACTIVE: OpportunityStatus[] = ['new', 'interested', 'applied', 'replied', 'trial', 'negotiating']
 
-function Detail({ o, save, remove, ready }: { o: Opportunity; save: (id: string, data: Opportunity) => Promise<unknown>; remove: () => void; ready: boolean }) {
+function Detail({ o, save, remove }: { o: Opportunity; save: (id: string, data: Opportunity) => Promise<unknown>; remove: () => void }) {
   const { draft, change, state, flush } = useAutosave(o, save)
   const { put } = useRecords('opportunities')
   const pieces = useRecords('portfolio').items ?? []
   const [busy, setBusy] = useState<'read' | 'reply' | null>(null)
   const [why, setWhy] = useState('')
+  const reader = useActionEditor('listing'), writer = useActionEditor('reply')
   if (!draft) return null
   /** Editing a field confirms it: it stops being an AI reading. */
   const confirmed = (field: InferableField, patch: Partial<Opportunity>) => change({ ...patch, inferred: draft.inferred.filter((f) => f !== field) })
   const is = (f: InferableField) => draft.inferred.includes(f)
   const bind = (f: InferableField & keyof Opportunity) => ({ value: String(draft[f] ?? ''), onChange: (v: string) => confirmed(f, { [f]: v } as Partial<Opportunity>), extra: <Inferred show={is(f)} /> })
   const ask = async (kind: 'read' | 'reply') => {
+    const editorId = await (kind === 'read' ? reader : writer).start()
+    if (!editorId) return
     await flush()
     setBusy(kind)
     const result = kind === 'read'
-      ? await attempt(() => api('ai.readListing', { id: o.id }), 'The editor could not read the listing')
-      : await attempt(() => api('ai.application', { id: o.id }), 'The editor could not draft a reply')
+      ? await attempt(() => api('ai.readListing', { id: o.id, editorId }), 'The editor could not read the listing')
+      : await attempt(() => api('ai.application', { id: o.id, editorId }), 'The editor could not draft a reply')
     setBusy(null)
     if (!result) return
     put(result.record)
@@ -66,7 +70,7 @@ function Detail({ o, save, remove, ready }: { o: Opportunity; save: (id: string,
       <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="xl:border-r xl:border-line">
           <Section title="Original message" action={
-            <Button size="sm" icon={Wand} busy={busy === 'read'} disabled={!ready || !draft.message.trim()} onClick={() => void ask('read')}>Read with ChatGPT</Button>}>
+            <div className="flex min-w-0 items-center gap-2"><ActionEditor choice={reader} /><Button size="sm" icon={Wand} busy={busy === 'read'} disabled={!reader.ready || !draft.message.trim()} onClick={() => void ask('read')}>Read it</Button></div>}>
             <Textarea aria-label="Original message" rows={9} className="selectable font-mono text-xs" value={draft.message} onChange={(e) => change({ message: e.target.value })} />
             <div className="mt-2 grid grid-cols-[1fr_9rem] gap-2">
               <Field label="Message link">
@@ -103,7 +107,7 @@ function Detail({ o, save, remove, ready }: { o: Opportunity; save: (id: string,
         </div>
         <div>
           <Section title="Your reply" action={
-            <Button size="sm" icon={Wand} busy={busy === 'reply'} disabled={!ready} onClick={() => void ask('reply')}>{draft.draft ? 'Redraft' : 'Draft a reply'}</Button>}>
+            <div className="flex min-w-0 items-center gap-2"><ActionEditor choice={writer} /><Button size="sm" icon={Wand} busy={busy === 'reply'} disabled={!writer.ready} onClick={() => void ask('reply')}>{draft.draft ? 'Redraft' : 'Draft a reply'}</Button></div>}>
             <p className="mb-2 text-2xs text-fg-3">Made Studio never sends anything. Copy the reply into Discord yourself once you are happy with it.</p>
             {why && <p className="mb-2 rounded-sm bg-chrome px-2 py-1.5 text-2xs text-fg-2"><Wand size={10} className="mr-1 inline text-accent" />{why}</p>}
             <Field label="Portfolio pieces to show">
@@ -144,7 +148,7 @@ function Detail({ o, save, remove, ready }: { o: Opportunity; save: (id: string,
   )
 }
 
-function Listings({ ready }: { ready: boolean }) {
+function Listings() {
   const { items, save, remove } = useRecords('opportunities')
   const focus = useApp((s) => s.focus)
   const [selected, setSelected] = useState<string | null>(null)
@@ -183,7 +187,7 @@ function Listings({ ready }: { ready: boolean }) {
           {!shown.length && <p className="p-4 text-xs text-fg-3">No listings match.</p>}
         </div>
       </>}
-      detail={current && <Detail key={current.id} o={current} ready={ready} save={(id, data) => save(id, data)}
+      detail={current && <Detail key={current.id} o={current} save={(id, data) => save(id, data)}
         remove={() => void remove(current.id)} />} />
   )
 }
@@ -314,14 +318,12 @@ function AnalysisView() {
 
 export function Opportunities() {
   const [tab, setTab] = useState<'listings' | 'analysis'>(() => (localStorage.getItem('opportunities-tab') as 'analysis') ?? 'listings')
-  const ready = useChatGPT()
   return (
     <Page title="Opportunities" actions={<>
       <Segmented label="View" value={tab} onChange={(v) => { localStorage.setItem('opportunities-tab', v); setTab(v) }} options={[{ value: 'listings', label: 'Listings' }, { value: 'analysis', label: 'Analysis' }]} />
-      <ChatGPTStatus />
       <Tip label="Paste a listing you saw on Discord"><Button variant="primary" icon={Plus} onClick={() => openDialog('opportunity')}>Add listing</Button></Tip>
     </>}>
-      {tab === 'listings' ? <Listings ready={ready} /> : <AnalysisView />}
+      {tab === 'listings' ? <Listings /> : <AnalysisView />}
     </Page>
   )
 }

@@ -148,7 +148,7 @@ export function whatsWorking(prospects: Prospect[]): Working {
     return [...map.values()].map((r) => ({ ...r, replyRate: r.contacted >= 3 ? Math.round((r.replied / r.contacted) * 100) : null }))
       .sort((a, b) => (b.replyRate ?? -1) - (a.replyRate ?? -1) || b.contacted - a.contacted)
   }
-  const sourceOf = (p: Prospect) => (p.source.startsWith('Suggested by an editor') ? 'Find leads (ChatGPT)' : p.source.split(/[·,(]/)[0].trim())
+  const sourceOf = (p: Prospect) => (p.source.startsWith('Suggested by an editor') ? 'Find leads' : p.source.split(/[·,(]/)[0].trim())
   return {
     plays: group((p) => p.play, (k) => PLAY_INFO[k as Play]?.label ?? k),
     segments: group((p) => p.segment, (k) => SEGMENT_LABELS[k as Segment] ?? k),

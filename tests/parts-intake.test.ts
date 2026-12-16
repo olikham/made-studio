@@ -11,13 +11,14 @@ vi.mock('electron', () => ({ app: { getAppPath: () => process.cwd(), setPath: ()
 const { dirs } = await import('../src/main/env')
 const { PartsStore } = await import('../src/main/parts/store')
 const { Intake } = await import('../src/main/parts/intake')
-const { LimitReached } = await import('../src/main/agents/claude-run')
+const { LimitReached } = await import('../src/main/agents/editor-run')
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
 
 const clip = join(sandbox, 'ad.mov')
 const PIECES = JSON.stringify({ pieces: [{ start: 0, end: 2, what: 'Typing', newPart: { name: 'AI prompting', category: 'Interface' } }, { start: 2, end: 4, what: 'Sending', newPart: { name: 'ai prompting', category: 'Interface' } }, { start: 5, end: 7, what: 'Logo', newPart: { name: 'Logo', category: 'Text' } }] })
 let store: InstanceType<typeof PartsStore>, reply: () => Promise<string>, asked: number, duration: number, cutFails: boolean
-const make = () => new Intake(store, async () => async () => { asked++; return reply() }, {
+let askedOn: string[] = []
+const make = () => new Intake(store, async (editorId) => async () => { asked++; askedOn.push(editorId); return reply() }, {
   check: async () => ({ duration, width: 1920, height: 1080, fps: 30 }),
   prepare: async (_from, to) => { writeFileSync(to, 'video'); return { duration, width: 1920, height: 1080, fps: 30 } },
   study: async () => ({ sheets: ['study/sheet-1.jpg'], cuts: [] }),
@@ -27,7 +28,7 @@ beforeEach(() => {
   rmSync(dirs.parts, { recursive: true, force: true })
   writeFileSync(clip, 'video')
   store = new PartsStore(async (p) => rmSync(p, { recursive: true, force: true }), () => {})
-  asked = 0; duration = 10; cutFails = false; reply = async () => PIECES
+  asked = 0; askedOn = []; duration = 10; cutFails = false; reply = async () => PIECES
 })
 const ready = async () => { const intake = make(); const [u] = await intake.add([clip]); await intake.idle(); return { intake, u: store.upload(u.id) } }
 
@@ -118,15 +119,24 @@ describe('adding a reference', () => {
   it('an unreadable answer gives a reason, and Try again reads it again', async () => {
     reply = async () => 'Sorry'
     const { intake, u } = await ready()
-    expect(u).toMatchObject({ status: 'failed', error: expect.stringMatching(/could not find any animations/i) })
+    expect(u).toMatchObject({ status: 'failed', error: expect.stringMatching(/no animations were found/i) })
     reply = async () => PIECES
     intake.retry(u.id); await intake.idle()
     expect(store.upload(u.id)).toMatchObject({ status: 'review', error: '' })
   })
 
   it('a spent limit says when to try again', async () => {
-    reply = async () => { throw new LimitReached(Date.now() / 1000 + 3600) }
-    expect((await ready()).u.error).toMatch(/Claude’s limit is reached\. Try again after \d\d:\d\d/)
+    reply = async () => { throw new LimitReached(Date.now() / 1000 + 3600, 'Claude') }
+    expect((await ready()).u.error).toMatch(/Claude’s limit is reached\. It resets at \d\d:\d\d.*another editor/)
+  })
+
+  it('is split by the editor that was picked, after a restart too, and by another only when asked', async () => {
+    reply = async () => 'Sorry'
+    const intake = make(), [u] = await intake.add([clip], null, 'g'); await intake.idle()
+    expect(store.upload(u.id)).toMatchObject({ editorId: 'g', status: 'failed' })
+    store.writeUpload({ ...store.upload(u.id), status: 'reading' }); const again = make(); again.recover(); await again.idle()
+    reply = async () => PIECES; again.retry(u.id, 'c'); await again.idle()
+    expect(askedOn).toEqual(['g', 'g', 'c']); expect(store.upload(u.id)).toMatchObject({ editorId: 'c', status: 'review' })
   })
 
   it('reading carries on after a restart', async () => {

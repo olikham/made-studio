@@ -1,10 +1,10 @@
 # Status — 16 December 2026
 
 ## Parts library (stage 1 of the storyboard overhaul): built, not yet trained on real examples
-- **Library › Parts**: add references, review the pieces Claude finds, keep some, and Claude rebuilds each one,
-  learns the part and makes two samples to approve or send back. A part is only learnt when you press **Learn** on it,
+- **Library › Parts**: add references, review the pieces found, keep some, and the editor you choose rebuilds each
+  one, learns the part and makes two samples to approve or send back. A part is only learnt when you press **Learn** on it,
   and again when you add references and press **Learn again**. Runs as one queue that survives restarts and limits.
-- **Tested** from end to end with a stand-in Claude and real rendering (`tests/e2e/parts.mjs`).
+- **Tested** from end to end with a stand-in ChatGPT and Claude and real rendering (`tests/e2e/parts.mjs`).
 - **One real run**, 15 December: Claude (Opus, medium effort) rebuilt a 3.4s prompt animation in 19 minutes, with one
   build and three corrections. Similarity 0.94. Timing, camera and wording matched. It was marked weaker because it
   redrew the photo behind as a gradient. The weekly limit moved by 4 points and the five-hour limit by 36, both shared
@@ -12,7 +12,22 @@
   changed afterwards, and have **not** been run with real Claude since.
 - **Not yet done**: training a part on about five real references and approving its samples. Splitting works
   with real Claude inside the app; learning and samples have not finished a real run there yet.
+- **Any plan**: splitting and learning each run on the Claude or ChatGPT editor you pick. A part keeps its editor through
+  restarts and limits, and only moves when you choose another one.
 - **Next stages**: the storyboard built from parts, scenes you describe, and fitting everything together.
+
+## Choosing the editor of every AI action: built, not yet tried on real ChatGPT training
+- Every action that uses a plan has its own picker, remembers its choice (`settings.editorFor`) and never switches plan
+  by itself. One runner does them all (`src/main/agents/editor-run.ts`).
+- **Tested** with stand-ins for both programs: ChatGPT splits a reference, Claude reaches its limit while learning, and
+  the part moves to ChatGPT only after the user says so. Routing, limits and older saved data are in `tests/editor-run.test.ts`,
+  `tests/parts-*.test.ts` and `tests/phase3.test.ts`.
+- **One real ChatGPT split**, 16 December (GPT-6.1 Sol, high effort): a 10-second edit gave five animations in 64 seconds,
+  with fitting names. The weekly limit moved by about one point. Around a flash at 1.25s, which the app's own cut list
+  missed, one piece ran 7 frames long and the next began 5 frames late; the other boundaries were right.
+- **Not tried with the real services:** ChatGPT rebuilding, learning or training a style; web research with
+  Codex's file tools off; the exact words of a real limit message; and how good ChatGPT's rebuilds are when it cannot
+  take its own snapshots.
 
 ## Phase 1: working
 Desktop app, design system (dark and light, five accents), SQLite with migrations and daily backup,
@@ -52,8 +67,7 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
 - **Analysis**: styles, niches, skills and references (confirmed and AI counts kept apart), average
   and median budgets in GBP using your recorded exchange rates, budgets by niche, recurring clients,
   portfolio coverage and gaps, and matching templates.
-- **Outreach**: a prospect CRM with research (by ChatGPT, which does every non-editing task) and message
-  drafts. Nothing is sent: "I sent it" records that you did. CSV import adds new prospects only and
+- **Outreach**: a prospect CRM with research and message drafts, on the editor you choose. Nothing is sent: "I sent it" records that you did. CSV import adds new prospects only and
   never overwrites existing ones; CSV export is spreadsheet-safe. Google Sheets is not connected; use
   CSV for now.
 - **Portfolio**: client and spec pieces, categories, client permission and publication state. Client
@@ -184,9 +198,9 @@ command menu, Windows launcher. Render queue, role presets and prompt presets.
     own reply and win rates after 20 sent and 5 replies.
   - The message check, What is working, and past-client check-ins (21+ days quiet → next video;
     finished with no testimonial → ask for one) with a short note to copy.
-- **Today:** the goal strip, proposals to chase, Draft all (ChatGPT, or the template when not signed
-  in) and past clients. The lead detail shows the message check and Write/Open proposal.
-- All AI here runs through `Asker` on ChatGPT. Nothing is sent or contacted automatically.
+- **Today:** the goal strip, proposals to chase, Draft all (the editor you choose, or the template when none is
+  signed in) and past clients. The lead detail shows the message check and Write/Open proposal.
+- All AI here runs through `Asker` on the editor chosen for it. Nothing is sent or contacted automatically.
 - Tests: `tests/growth.test.ts` (13, including the accept flow on a real database);
   `node tests/e2e/proposals.mjs` 9/9:
   - the goal plan, the message check, a proposal from a reply, the PDF written, sending logged on the

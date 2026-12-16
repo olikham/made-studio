@@ -459,6 +459,8 @@ export interface Settings {
   /** Where archived projects go as one zip each (W4). */
   archiveDir: string
   defaultEditor: string
+  /** The editor last chosen for each action, by the names in routing.ts. */
+  editorFor: Record<string, string>
   /** Providers the user has agreed may receive project content. */
   consent: { claude: boolean; codex: boolean }
   /** The user's own skills (from ~/.claude/skills) that editors follow. Null until chosen: skills written for HyperFrames. */
@@ -560,7 +562,7 @@ export interface Api {
   'hooks.state': [{ projectId: string }, import('./hooks').HookState]
   'hooks.make': [{ projectId: string; ideas: string[]; agent: AgentId; editorId: string; model?: string; effort?: string }, { total: number }]
   'hooks.use': [{ projectId: string; name: import('./hooks').HookName }, void]
-  'ai.hooks': [{ projectId: string }, { ideas: string[]; editor: string }]
+  'ai.hooks': [{ projectId: string; editorId: string }, { ideas: string[]; editor: string }]
   'projects.version': [{ id: string; aspect: import('./versions').VersionAspect }, { project: Project; instruction: string }]
   'projects.remove': [{ id: string; deleteFiles: boolean }, void]
   'assets.list': [{ projectId: string | null }, Asset[]]
@@ -573,7 +575,7 @@ export interface Api {
   'invoices.pdf': [{ id: string }, string | null]
   'proposals.pdf': [{ id: string }, string | null]
   'portfolio.caseStudyPdf': [{ id: string }, string | null]
-  'ai.caseStudy': [{ id: string }, { record: import('./business').PortfolioPiece; editor: string }]
+  'ai.caseStudy': [{ id: string; editorId: string }, { record: import('./business').PortfolioPiece; editor: string }]
   'proposals.accept': [{ id: string; chosen: number }, { proposal: Proposal; clientId: string; invoiceId: string }]
   /** What is left to invoice for a project at delivery (its price less invoices already raised). */
   'invoices.balance': [{ projectId: string }, { amount: number; currency: 'GBP'; projectName: string } | null]
@@ -702,12 +704,12 @@ export interface Api {
   'styles.removeExample': [{ id: string; exampleId: string }, Style]
   /** Rename a style, rewrite one part of its guide (which locks it), or lock and unlock a part. */
   'styles.edit': [{ id: string; patch: StylePatch }, Style]
-  /** Claude studies the references and writes the guide. Progress and the result arrive as `style-training` events. */
-  'styles.train': [{ id: string }, void]
+  /** The editor given studies the references and writes the guide. Progress and the result arrive as `style-training` events. */
+  'styles.train': [{ id: string; editorId: string }, void]
   'styles.stop': [{ id: string }, void]
   'styles.running': [void, Record<string, TrainingProgress>]
   /** Answers by question id; questions left out are skipped. */
-  'styles.answer': [{ id: string; values: Record<string, string> }, void]
+  'styles.answer': [{ id: string; values: Record<string, string>; editorId: string }, void]
   'styles.decide': [{ id: string; on: boolean }, Style]
   'styles.versions': [{ id: string }, StyleVersion[]]
   'styles.restore': [{ id: string; versionId: string }, Style]
@@ -719,17 +721,17 @@ export interface Api {
   /** To the recycle bin, with its examples. */
   'parts.remove': [{ id: string }, void]
   /** Try a failed or weaker example again, or the learning when no example is given. */
-  'parts.retry': [{ id: string; exampleId?: string }, void]
+  'parts.retry': [{ id: string; exampleId?: string; editorId: string }, void]
   /** Starts learning from what the part has now, or takes that back. Nothing is learnt without it. */
-  'parts.learn': [{ id: string; on: boolean }, void]
+  'parts.learn': [{ id: string; on: boolean; /** Needed to start it. */ editorId?: string }, void]
   'parts.approve': [{ id: string }, PartView]
   /** Sends the samples back with what should change. */
-  'parts.note': [{ id: string; note: string }, PartView]
+  'parts.note': [{ id: string; note: string; editorId: string }, PartView]
   /** From nothing adds a category, to nothing deletes it. */
   'parts.categories': [{ from: string | null; to: string | null }, string[]]
   /** Asks for videos when none are given. Null when the user cancelled. With a part, what is found is meant for it. */
-  'parts.upload': [{ paths?: string[]; partId?: string }, UploadView[] | null]
-  'parts.uploadRetry': [{ id: string }, void]
+  'parts.upload': [{ paths?: string[]; partId?: string; /** The editor that splits them. */ editorId: string }, UploadView[] | null]
+  'parts.uploadRetry': [{ id: string; editorId: string }, void]
   'parts.uploadRemove': [{ id: string }, void]
   'parts.piece': [{ id: string; pieceId: string; patch: Partial<Piece> }, UploadView]
   /** Joins a piece with the one after it. */
@@ -741,17 +743,19 @@ export interface Api {
   'parts.exampleRemove': [{ id: string; exampleId: string }, void]
   'parts.pause': [void, void]
   'parts.resume': [void, void]
+  /** An editor is stuck: its waiting parts go on with the editor given, which may be the same one. */
+  'parts.carryOn': [{ from: string; editorId: string }, void]
   'outreach.import': [void, { added: number; duplicates: number; skipped: number; unmapped: string[] } | null]
   'outreach.importSheet': [{ url: string }, { added: number; duplicates: number; skipped: number; unmapped: string[] }]
   'outreach.export': [void, string | null]
-  // Everything below runs on the ChatGPT editor; Claude is kept for editing.
-  'ai.readListing': [{ id: string }, { record: Opportunity; filled: InferableField[]; editor: string }]
-  'ai.application': [{ id: string }, { record: Opportunity; why: string; editor: string }]
-  'ai.research': [{ id: string; web: boolean }, { record: Prospect; editor: string }]
-  'ai.outreach': [{ id: string }, { record: Prospect; editor: string }]
-  'ai.proposal': [{ id: string }, { record: Proposal; editor: string }]
+  // Everything below runs on the editor given, which the user picked for that action.
+  'ai.readListing': [{ id: string; editorId: string }, { record: Opportunity; filled: InferableField[]; editor: string }]
+  'ai.application': [{ id: string; editorId: string }, { record: Opportunity; why: string; editor: string }]
+  'ai.research': [{ id: string; web: boolean; editorId: string }, { record: Prospect; editor: string }]
+  'ai.outreach': [{ id: string; editorId: string }, { record: Prospect; editor: string }]
+  'ai.proposal': [{ id: string; editorId: string }, { record: Proposal; editor: string }]
   /** An editor suggests leads that fit the profile. Nothing is saved until the user adds them. */
-  'ai.leads': [{ web: boolean; focus: string }, { leads: LeadSuggestion[]; editor: string }]
+  'ai.leads': [{ web: boolean; focus: string; editorId: string }, { leads: LeadSuggestion[]; editor: string }]
   /** Add chosen suggestions as prospects. Ones already here are skipped. */
   'outreach.addLeads': [{ leads: LeadSuggestion[] }, { added: number; duplicates: number }]
   /** A won lead becomes a client (once); returns both. */

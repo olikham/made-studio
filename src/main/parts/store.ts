@@ -61,6 +61,13 @@ export class PartsStore {
 
   queue(): PartsQueue { return this.library().queue }
   setQueue(queue: PartsQueue): void { this.saveLibrary({ queue }) }
+  /** Work asked for before an editor could be chosen was asked of Claude, so it goes on there. */
+  adopt(claudeId: string): void {
+    for (const p of this.list()) if (p.learnAt && !p.editorId) this.patch(p.id, { editorId: claudeId })
+    for (const u of this.uploads()) if (u.status === 'reading' && !u.editorId) this.writeUpload({ ...u, editorId: claudeId })
+    const queue = this.queue()
+    if (queue.stuck.some((s) => !s.editorId)) this.setQueue({ ...queue, stuck: queue.stuck.map((s) => s.editorId ? s : { ...s, editorId: claudeId }) })
+  }
 
   // ---- Parts --------------------------------------------------------------------------------
   private find(id: string): Part | null { return read(join(this.folder(id), 'part.json'), partSchema) }

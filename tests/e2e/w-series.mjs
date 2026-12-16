@@ -354,6 +354,13 @@ try {
   // ------------------------------------------------------------------ W2 platform versions
   const fake = fileURLToPath(new URL('./fake-codex-editor.js', import.meta.url))
   let version
+  /** The stand-in does every edit here, never an editor of this computer. */
+  const useFake = async (dialog, action) => {
+    const fakeName = (await s.call('editors.list')).find((e) => e.provider === 'codex').name
+    await dialog.getByRole('button', { name: new RegExp(`^Editor for ${action}`) }).click()
+    await page.getByRole('menuitem').filter({ hasText: fakeName }).click()
+    await dialog.getByRole('button', { name: `Editor for ${action}: ${fakeName}`, exact: true }).waitFor()
+  }
   await check('W2: Versions makes a linked square copy and sends the reflow brief to the editor', async () => {
     const settings = await s.call('settings.get')
     await s.call('settings.set', { codexPath: fake, defaultEditor: '', consent: { ...settings.consent, codex: true }, automation: { ...settings.automation, checkAfterEdit: true, reviewRound: false } })
@@ -373,6 +380,7 @@ try {
     const dialog = page.getByRole('dialog', { name: 'Make a Square 1:1 version' })
     await dialog.waitFor()
     assert(/1080×1080/.test(await dialog.textContent()), 'size not shown')
+    await useFake(dialog, 'this version')
     await s.shot('w2-01-version-dialog')
     await dialog.getByRole('button', { name: 'Make the version' }).click()
     await dialog.waitFor({ state: 'detached', timeout: 30000 })
@@ -452,6 +460,7 @@ try {
     const ideas = ['Open on the finished launch with the line “Shipped in a day.”', 'A question on screen: “Still editing every video yourself?”', 'The product close-up with the strongest line from the talk.']
     for (const [i, idea] of ideas.entries()) await dialog.getByLabel(`Hook ${'ABC'[i]}`).fill(idea)
     await dialog.getByText(/Each idea becomes its own version of the opening \(0\.0–\d\.\ds/).waitFor({ timeout: 10000 })
+    await useFake(dialog, 'making the variants')
     await s.shot('w3-01-ideas')
     await dialog.getByRole('button', { name: 'Make 3 variants' }).click()
     let state

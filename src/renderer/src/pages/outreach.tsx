@@ -15,9 +15,10 @@ import {
 import { api, attempt, cx, money, useApp } from '../lib'
 import { Button, Dialog, Empty, Field, IconButton, Input, Menu, Page, Segmented, Select, Spinner, Switch, Textarea, Tip } from '../ui'
 import {
-  ChatGPTStatus, ListRow, MasterDetail, NumberField, SaveState, Section, TextField,
-  copy, shortDate, today, useAutosave, useChatGPT, useRecords
+  ListRow, MasterDetail, NumberField, SaveState, Section, TextField,
+  copy, shortDate, today, useAutosave, useRecords
 } from './business-ui'
+import { ActionEditor, useActionEditor } from '../editors'
 import { openDialog } from './money'
 import { checkMessage } from '@shared/growth'
 import { CheckIns, GoalStrip, MessageCheck, RateCardSection, Working } from './growth-ui'
@@ -87,7 +88,7 @@ function History({ history, onChange }: { history: Contact[]; onChange: (h: Cont
 
 // ---------------------------------------------------------------- one lead
 
-function Detail({ p, save, remove, ready, onProposal }: { p: Prospect; save: (id: string, data: Prospect) => Promise<unknown>; remove: () => void; ready: boolean; onProposal: (id: string) => void }) {
+function Detail({ p, save, remove, onProposal }: { p: Prospect; save: (id: string, data: Prospect) => Promise<unknown>; remove: () => void; onProposal: (id: string) => void }) {
   const { draft, change, state, flush } = useAutosave(p, save)
   const { put } = useRecords('prospects')
   const settings = useApp((s) => s.settings)
@@ -95,6 +96,7 @@ function Detail({ p, save, remove, ready, onProposal }: { p: Prospect; save: (id
   const [busy, setBusy] = useState<'research' | 'draft' | 'won' | 'proposal' | null>(null)
   const [reply, setReply] = useState<string | null>(null)
   const [web, setWeb] = useState(true)
+  const researcher = useActionEditor('research'), writer = useActionEditor('outreach')
   if (!draft) return null
   const fit = fitScore(draft)
   const c = cadence(draft)
@@ -103,11 +105,13 @@ function Detail({ p, save, remove, ready, onProposal }: { p: Prospect; save: (id
   const toggle = (s: Signal) => change({ signals: draft.signals.includes(s) ? draft.signals.filter((x) => x !== s) : [...draft.signals, s] })
 
   const ask = async (kind: 'research' | 'draft') => {
+    const editorId = await (kind === 'research' ? researcher : writer).start()
+    if (!editorId) return
     await flush()
     setBusy(kind)
     const result = kind === 'research'
-      ? await attempt(() => api('ai.research', { id: p.id, web }), 'Research did not finish')
-      : await attempt(() => api('ai.outreach', { id: p.id }), 'The draft did not finish')
+      ? await attempt(() => api('ai.research', { id: p.id, web, editorId }), 'Research did not finish')
+      : await attempt(() => api('ai.outreach', { id: p.id, editorId }), 'The draft did not finish')
     setBusy(null)
     if (result) { put(result.record); toast.success(kind === 'research' ? `${result.editor} researched ${p.company}` : `${result.editor} drafted a message`) }
   }
@@ -204,8 +208,9 @@ function Detail({ p, save, remove, ready, onProposal }: { p: Prospect; save: (id
             </div>
           </Section>
           <Section title="Research" action={<div className="flex items-center gap-2">
-            <Tip label="Lets ChatGPT search the web and read their site"><span><Switch checked={web} onChange={setWeb} label="Use the web" /></span></Tip>
-            <Button size="sm" icon={web ? Globe : Wand} busy={busy === 'research'} disabled={!ready} onClick={() => void ask('research')}>{draft.research ? 'Research again' : 'Research'}</Button>
+            <Tip label="Lets the editor search the web and read their site"><span><Switch checked={web} onChange={setWeb} label="Use the web" /></span></Tip>
+            <ActionEditor choice={researcher} />
+            <Button size="sm" icon={web ? Globe : Wand} busy={busy === 'research'} disabled={!researcher.ready} onClick={() => void ask('research')}>{draft.research ? 'Research again' : 'Research'}</Button>
           </div>}>
             <Textarea aria-label="Research summary" rows={8} value={draft.research} placeholder="What they do, their video today, and two or three hooks for a first message." onChange={(e) => change({ research: e.target.value })} />
           </Section>
@@ -216,9 +221,10 @@ function Detail({ p, save, remove, ready, onProposal }: { p: Prospect; save: (id
             <p className="mt-2 text-xs text-fg-2">{PLAY_INFO[draft.play].summary}</p>
             <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-2xs text-fg-3">{PLAY_INFO[draft.play].steps.map((s) => <li key={s}>{s}</li>)}</ol>
           </Section>
-          <Section title={c.stage === 'closed' ? 'Message' : c.label} action={c.stage !== 'closed' && c.stage !== 'done' ? <div className="flex gap-1.5">
+          <Section title={c.stage === 'closed' ? 'Message' : c.label} action={c.stage !== 'closed' && c.stage !== 'done' ? <div className="flex min-w-0 items-center gap-1.5">
             {c.stage !== 'reply' && <Tip label="A plain message from the facts and play, no editor needed"><Button size="sm" variant="ghost" icon={FileText} onClick={useTemplate}>Template</Button></Tip>}
-            <Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!ready} onClick={() => void ask('draft')}>{draft.draft ? 'Redraft' : 'Draft'}</Button>
+            <ActionEditor choice={writer} />
+            <Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!writer.ready} onClick={() => void ask('draft')}>{draft.draft ? 'Redraft' : 'Draft'}</Button>
           </div> : null}>
             {c.note && <p className="mb-2 text-2xs text-fg-3" data-testid="cadence-note">{c.note}</p>}
             <Textarea aria-label="Draft message" rows={9} value={draft.draft} onChange={(e) => change({ draft: e.target.value })} />
@@ -278,7 +284,7 @@ function Today({ items, open, onFind, onPlaybook, onProposal, onGoal }: { items:
   const profile = settings?.outreach ?? DEFAULT_PROFILE
   const proposals = useRecords('proposals').items ?? []
   const { put, save } = useRecords('prospects')
-  const ready = useChatGPT()
+  const writer = useActionEditor('outreach')
   const [drafting, setDrafting] = useState<{ done: number; total: number } | null>(null)
   const q = todayQueue(items, today(), Math.max(3, Math.ceil(profile.weeklyTarget / 5)))
   const chase = proposalsToChase(proposals, today())
@@ -289,21 +295,25 @@ function Today({ items, open, onFind, onPlaybook, onProposal, onGoal }: { items:
     { title: 'Research next', list: q.research, action: (p) => p.notes.trim() ? `Find a hook · ${p.notes.split('\n')[0].slice(0, 80)}` : 'Find two concrete facts to mention' }
   ]
   const toDraft = [...q.due, ...q.ready].filter((p) => !p.draft.trim())
-  /** Drafts every due follow-up and first message in turn, with ChatGPT when signed in, otherwise from the template. */
+  /** Drafts every due follow-up and first message in turn, with the editor chosen, or from the template when there is none. Stops at the first that fails: the next would too. */
   const draftAll = async () => {
+    const editorId = writer.ready ? await writer.start() : null
+    if (writer.ready && !editorId) return
     setDrafting({ done: 0, total: toDraft.length })
-    let failed = 0
+    let made = 0
     for (const [i, p] of toDraft.entries()) {
-      if (ready) {
-        const result = await attempt(() => api('ai.outreach', { id: p.id }), `The draft for ${p.company} did not finish`)
-        if (result) put(result.record); else failed++
+      if (editorId) {
+        const result = await attempt(() => api('ai.outreach', { id: p.id, editorId }), `The draft for ${p.company} did not finish`)
+        if (!result) break
+        put(result.record)
       } else {
         await save(p.id, { ...p, draft: templateMessage(p, profile, settings?.businessName ?? '') })
       }
+      made++
       setDrafting({ done: i + 1, total: toDraft.length })
     }
     setDrafting(null)
-    toast.success(`Drafted ${toDraft.length - failed} ${toDraft.length - failed === 1 ? 'message' : 'messages'}`, { description: 'Open each one, check it against the notes under the message, and send it yourself.' })
+    if (made) toast.success(`Drafted ${made} ${made === 1 ? 'message' : 'messages'}`, { description: 'Open each one, check it against the notes under the message, and send it yourself.' })
   }
   const empty = groups.every((g) => !g.list.length) && !chase.length
   return (
@@ -318,8 +328,9 @@ function Today({ items, open, onFind, onPlaybook, onProposal, onGoal }: { items:
       {toDraft.length > 1 && (
         <div className="flex items-center gap-3 border-b border-line px-6 py-3 text-xs" data-testid="draft-all">
           <span className="tnum flex-1 text-fg-2">{drafting ? `Drafting ${Math.min(drafting.done + 1, drafting.total)} of ${drafting.total}…` : `${toDraft.length} messages to write today.`}</span>
-          <Tip label={ready ? 'ChatGPT drafts each one from its facts and play. Nothing is sent.' : 'Fills each from the template. Sign in ChatGPT for tailored drafts.'}>
-            <span><Button size="sm" icon={ready ? Wand : FileText} busy={!!drafting} onClick={() => void draftAll()}>Draft all</Button></span>
+          <ActionEditor choice={writer} disabled={!!drafting} />
+          <Tip label={writer.ready ? 'Each one is drafted from its facts and play. Nothing is sent.' : 'Fills each from the template. Choose a signed-in editor for tailored drafts.'}>
+            <span><Button size="sm" icon={writer.ready ? Wand : FileText} busy={!!drafting} onClick={() => void draftAll()}>Draft all</Button></span>
           </Tip>
         </div>
       )}
@@ -428,7 +439,6 @@ export function Outreach() {
   const { items, save, remove, reload } = useRecords('prospects')
   const focus = useApp((s) => s.focus)
   const profile = useApp((s) => s.settings?.outreach) ?? DEFAULT_PROFILE
-  const ready = useChatGPT()
   const [view, setView] = useState<View>(() => (localStorage.getItem('outreach-view') as View | null) ?? 'today')
   const [selected, setSelected] = useState<string | null>(null)
   const [filter, setFilter] = useState<'open' | 'all' | 'due' | ProspectStatus>('open')
@@ -466,14 +476,13 @@ export function Outreach() {
 
   return (
     <Page title="Outreach" actions={<>
-      <ChatGPTStatus />
       <Menu trigger={<Button icon={Upload} aria-label="Import and export">Import</Button>} items={[
         { label: 'Import CSV', icon: Upload, onSelect: () => void importCsv() },
         { label: 'Read Google Sheets', icon: Sheet, onSelect: () => setSheetOpen(true) },
         'separator',
         { label: 'Export CSV', icon: Download, onSelect: () => void exportCsv(), disabled: !items?.length }
       ]} />
-      <Button icon={Radar} disabled={!ready} onClick={() => setFindOpen(true)}>Find leads</Button>
+      <Button icon={Radar} onClick={() => setFindOpen(true)}>Find leads</Button>
       <Button variant="primary" icon={Plus} onClick={() => openDialog('prospect')}>New prospect</Button>
     </>}>
       {!items ? <Spinner label="Loading prospects" /> : (
@@ -491,7 +500,7 @@ export function Outreach() {
             {view === 'playbook' ? <Playbook prospects={items} /> : view === 'proposals' ? <Proposals focus={proposalFocus} onFocused={() => setProposalFocus(null)} /> : !items.length ? (
               <Empty big icon={Send} title="No leads yet" action={<>
                 <Button variant="primary" icon={Plus} onClick={() => openDialog('prospect')}>New prospect</Button>
-                <Button icon={Radar} disabled={!ready} onClick={() => setFindOpen(true)}>Find leads</Button>
+                <Button icon={Radar} onClick={() => setFindOpen(true)}>Find leads</Button>
                 <Button icon={Upload} onClick={() => void importCsv()}>Import CSV</Button>
               </>}>
                 Small teams that already market themselves and need video now. Start with your playbook, then add ten.
@@ -517,7 +526,7 @@ export function Outreach() {
                     {!shown.length && <p className="p-4 text-xs text-fg-3">No prospects match.</p>}
                   </div>
                 </>}
-                detail={current && <Detail key={current.id} p={current} ready={ready} onProposal={showProposal} save={(id, data) => save(id, data)}
+                detail={current && <Detail key={current.id} p={current} onProposal={showProposal} save={(id, data) => save(id, data)}
                   remove={() => void remove(current.id)} />} />
             )}
           </div>
@@ -533,15 +542,17 @@ export function Outreach() {
 
 /** An editor suggests leads that fit the playbook. The user reviews each one; only chosen leads are added. */
 function FindLeads({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => Promise<void> | void }) {
-  const ready = useChatGPT()
+  const choice = useActionEditor('leads')
   const [focus, setFocus] = useState('')
   const [busy, setBusy] = useState(false)
   const [leads, setLeads] = useState<LeadSuggestion[] | null>(null)
   const [chosen, setChosen] = useState<Set<number>>(new Set())
   useEffect(() => { if (open) { setLeads(null); setChosen(new Set()) } }, [open])
   const find = async () => {
+    const editorId = choice.ready ? await choice.start() : null
+    if (!editorId) return
     setBusy(true)
-    const result = await attempt(() => api('ai.leads', { web: true, focus }), 'No leads came back')
+    const result = await attempt(() => api('ai.leads', { web: true, focus, editorId }), 'No leads came back')
     setBusy(false)
     if (!result) return
     setLeads(result.leads)
@@ -560,10 +571,10 @@ function FindLeads({ open, onClose, onDone }: { open: boolean; onClose: () => vo
   }
   return (
     <Dialog open={open} onClose={() => !busy && onClose()} width={640} title="Find leads"
-      description="ChatGPT searches public pages for small businesses that fit your playbook. Nobody is contacted. Check each fact before you use it."
-      footer={<><Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>{leads?.length
+      description="The editor you choose searches public pages for small businesses that fit your playbook. Nobody is contacted. Check each fact before you use it."
+      footer={<>{!leads?.length && <><ActionEditor choice={choice} label="Search with" disabled={busy} /><span className="flex-1" /></>}<Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>{leads?.length
         ? <Button variant="primary" busy={busy} disabled={!chosen.size} onClick={() => void add()}>Add {chosen.size} to research</Button>
-        : <Button variant="primary" icon={Radar} busy={busy} disabled={!ready} onClick={() => void find()}>Find leads</Button>}</>}>
+        : <Button variant="primary" icon={Radar} busy={busy} disabled={!choice.ready} onClick={() => void find()}>Find leads</Button>}</>}>
       {!leads ? (
         <Field label="Focus" hint="Optional. Your playbook’s ideal client and types are always used.">
           <Input autoFocus value={focus} placeholder="Fitness apps that launched this month" onChange={(e) => setFocus(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void find() }} />

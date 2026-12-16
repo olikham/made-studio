@@ -33,7 +33,9 @@ export const uploadSchema = z.object({
   id: z.string().max(40), name: text(300), /** The user's own file, only needed until it has been copied. */ path: text(2000), at: text(40), status: z.enum(['reading', 'review', 'failed']).default('failed'), error: text(1000),
   duration: num, width: num, height: num, fps: num, pieces: z.array(pieceSchema).max(MAX_PIECES).default([]),
   /** The part it was added for, when it was added from that part's page. */
-  partId: z.string().max(40).nullable().default(null)
+  partId: z.string().max(40).nullable().default(null),
+  /** The editor that splits it. Empty in records saved before one could be chosen. */
+  editorId: text(40)
 })
 export type Upload = z.infer<typeof uploadSchema>
 
@@ -82,15 +84,27 @@ export const partSchema = z.object({
   approved: versionSchema.nullable().default(null), draft: versionSchema.nullable().default(null),
   /** It needs to learn again: examples or notes changed. */
   stale: z.boolean().default(false), error: text(1000),
-  /** When the user asked for it to learn, until that is done. Claude does nothing for a part without this. */
-  learnAt: text(40)
+  /** When the user asked for it to learn, until that is done. No editor does anything for a part without this. */
+  learnAt: text(40),
+  /** The editor that rebuilds and learns it. Empty in records saved before one could be chosen. */
+  editorId: text(40)
 })
 export type Part = z.infer<typeof partSchema>
 
-export const queueSchema = z.object({ paused: z.boolean().default(false), reason: z.enum(['', 'user', 'limit', 'claude']).default(''), resumeAt: z.string().nullable().default(null), /** Why Claude cannot be asked, when that is the reason. */ message: text(500) })
+/** An editor that cannot go on for now. Only parts that use it wait; another is never used in its place unless the user says so. */
+const stuckSchema = z.object({ editorId: text(40), /** Its limit is spent, or it cannot be asked at all. */ reason: z.enum(['limit', 'editor']), resumeAt: z.string().nullable().default(null), message: text(500) })
+export type StuckEditor = z.infer<typeof stuckSchema>
+/** Before an editor could be chosen, the queue had one reason to wait, for the one Claude editor it used. */
+function fromOldQueue(value: unknown): unknown {
+  const v = value as { paused?: unknown; reason?: unknown; resumeAt?: unknown; message?: unknown } | null
+  if (typeof v?.reason !== 'string') return value
+  const reason = v.paused ? { limit: 'limit', claude: 'editor' }[v.reason] : undefined
+  return { paused: v.paused === true && !reason, stuck: reason ? [{ editorId: '', reason, resumeAt: v.resumeAt ?? null, message: v.message ?? '' }] : [] }
+}
+export const queueSchema = z.preprocess(fromOldQueue, z.object({ /** The user paused it. */ paused: z.boolean().default(false), stuck: z.array(stuckSchema).max(60).default([]) }))
 export type PartsQueue = z.infer<typeof queueSchema>
 /** What the queue is doing now. `round` is the correction while rebuilding, and the sample while making samples. */
-export interface PartsProgress { partId: string; exampleId: string | null; phase: 'measuring' | 'rebuilding' | 'comparing' | 'learning' | 'samples'; round: number; detail: string; waiting: number }
+export interface PartsProgress { partId: string; /** The editor doing it. */ editorId: string; exampleId: string | null; phase: 'measuring' | 'rebuilding' | 'comparing' | 'learning' | 'samples'; round: number; detail: string; waiting: number }
 export type Job = { kind: 'example'; partId: string; exampleId: string } | { kind: 'learn'; partId: string }
 
 export interface DiffScore { pass: boolean; mean: number; /** Seconds where the two differ most. */ worst: number[]; /** Moments where something is missing. */ missing: string[] }
@@ -154,7 +168,7 @@ export function clampPiece(p: Piece, duration: number, fps: number): Piece | nul
 
 const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), mid = s.length >> 1; return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2 }
 
-/** Ranges worked out from what the examples measured. Claude only says which measurements belong together. */
+/** Ranges worked out from what the examples measured. The editor only says which measurements belong together. */
 export function rangesFrom(examples: PartExample[], sources: Record<string, { exampleId: string; name: string }[]>): Range[] {
   return Object.entries(sources).flatMap(([name, from]) => {
     const found = from.flatMap((f) => {

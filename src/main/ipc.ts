@@ -12,8 +12,8 @@ import { Library } from './library'
 import { Studio } from './studio'
 import { readParams, writeParams } from './parameters'
 import { Business } from './business'
-import { StyleTrainer, claudeForTraining } from './style-training'
-import { claudeFor } from './agents/claude-run'
+import { StyleTrainer } from './style-training'
+import { askOn } from './agents/editor-run'
 import { Intake } from './parts/intake'
 import { measureClip, measured } from './parts/measure'
 import { sourceTools } from './parts/source'
@@ -95,10 +95,18 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
       .map((j) => ({ projectId: j.projectId, name: live.get(j.projectId)!.name, client: live.get(j.projectId)!.client, at: j.deliveredAt ?? j.finishedAt ?? j.createdAt }))
   }
   const asker = new Asker(() => editors!, () => settings.get())
-  const trainer = new StyleTrainer(business, send, () => claudeForTraining(editors!, settings.get()))
+  const ask = (editorId: string) => askOn(editors!, settings.get(), editorId)
+  const trainer = new StyleTrainer(business, send, ask)
   const parts = new PartsStore((path) => shell.trashItem(path), () => send({ type: 'parts-changed' }))
-  const partsTrainer = new PartsTrainer(parts, async (onSpawn) => realTools(await claudeFor(editors!, settings.get(), 'Parts are learnt'), onSpawn), { done: measured, clip: measureClip }, send)
-  const intake = new Intake(parts, () => claudeFor(editors!, settings.get(), 'References are split'), sourceTools)
+  const partsTrainer = new PartsTrainer(parts, async (editorId, onSpawn) => realTools(await ask(editorId), onSpawn), { done: measured, clip: measureClip }, send)
+  const intake = new Intake(parts, ask, sourceTools)
+  editors.busyWith = (id) => partsTrainer.using() === id ? 'learning a part' : trainer.using().includes(id) ? 'training a style' : intake.using().includes(id) ? 'splitting a reference' : null
+  /** Carries on with what was running when the app closed. */
+  const recoverParts = async () => {
+    try { const claude = await editors!.signedIn('claude'); if (claude) parts.adopt(claude.id) } catch (error) { log('error', 'parts editors', error) }
+    intake.recover()
+    partsTrainer.recover()
+  }
   const hooks = new HookVariants(projects, checkpoints, agents, locks, (projectId) => studio.storyboard(projectId), send)
   renders.swapVariant = (projectId, dir, name) => hooks.swapIn(projectId, dir, name)
 
@@ -131,11 +139,14 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
     settings.set({ remindedOn: { ...kept, ...Object.fromEntries(fresh.map((r) => [`${r.kind}:${r.id}`, today])) } })
   }
 
-  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, trainer, parts, partsTrainer, intake, hooks, remind }
+  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, trainer, parts, partsTrainer, intake, recoverParts, hooks, remind }
 }
 export type Services = ReturnType<typeof createServices>
 
 const id = z.string().uuid()
+
+/** The editor the user picked for an action. */
+const by = (editorId: unknown): string => z.string({ error: 'Choose an editor first.' }).min(1, 'Choose an editor first.').max(40).parse(editorId)
 
 export function createHandlers(
   s: Services, window: () => BrowserWindow | null, themed: (theme: 'dark' | 'light') => void,
@@ -295,12 +306,12 @@ export function createHandlers(
       editorId: z.string().max(80).parse(editorId), model: z.string().max(120).parse(model ?? ''), effort: z.string().max(40).parse(effort ?? '')
     }),
     'hooks.use': ({ projectId, name }) => hooks.use(id.parse(projectId), z.enum(HOOK_NAMES).parse(name)),
-    'ai.hooks': async ({ projectId }) => {
+    'ai.hooks': async ({ projectId, editorId }) => {
       const project = projects.require(id.parse(projectId))
       let opening = ''
       try { const first = studio.storyboard(project.id).scenes[0]; if (first) opening = [first.title, first.visuals, first.dialogue].filter(Boolean).join(' · ') } catch { /* no storyboard */ }
       const footage = join(project.dir, 'studio', 'FOOTAGE.md')
-      const answer = await asker.ask(hookIdeasPrompt(project, opening, existsSync(footage) ? readFileSync(footage, 'utf8') : ''))
+      const answer = await asker.ask(hookIdeasPrompt(project, opening, existsSync(footage) ? readFileSync(footage, 'utf8') : ''), { editorId: by(editorId) })
       return { ideas: readHookIdeas(answer.text), editor: answer.editor }
     },
     'projects.version': ({ id: pid, aspect }) => projects.makeVersion(id.parse(pid), z.enum(VERSION_ASPECTS).parse(aspect)),
@@ -649,7 +660,7 @@ export function createHandlers(
       return business.save(recordKind, rid === null ? null : id.parse(rid), data)
     },
     'records.remove': async ({ kind: k, id: rid }) => {
-      // A style's folder cannot move to the bin while Claude is reading it.
+      // A style's folder cannot move to the bin while an editor is reading it.
       if (k === 'styles') await trainer.stop(id.parse(rid))
       business.remove(kind.parse(k), id.parse(rid))
     },
@@ -690,10 +701,10 @@ export function createHandlers(
     },
     'styles.removeExample': ({ id: sid, exampleId }) => business.removeStyleExample(id.parse(sid), id.parse(exampleId)),
     'styles.edit': ({ id: sid, patch }) => business.editStyle(id.parse(sid), patch),
-    'styles.train': ({ id: sid }) => trainer.train(id.parse(sid)),
+    'styles.train': ({ id: sid, editorId }) => trainer.train(id.parse(sid), by(editorId)),
     'styles.stop': ({ id: sid }) => trainer.stop(id.parse(sid)),
     'styles.running': () => trainer.running(),
-    'styles.answer': ({ id: sid, values }) => trainer.answer(id.parse(sid), z.record(z.string(), z.string().max(1000)).parse(values)),
+    'styles.answer': ({ id: sid, values, editorId }) => trainer.answer(id.parse(sid), z.record(z.string(), z.string().max(1000)).parse(values), by(editorId)),
     'styles.decide': ({ id: sid, on }) => trainer.decide(id.parse(sid), on),
     'styles.versions': ({ id: sid }) => business.styleVersions(id.parse(sid)),
     'styles.reveal': ({ id: sid }) => shell.showItemInFolder(join(business.styleFolder(id.parse(sid)), 'STYLE.md')),
@@ -702,21 +713,22 @@ export function createHandlers(
     'parts.create': ({ name, category }) => parts.view(parts.create(name, category)),
     'parts.update': ({ id: pid, patch }) => parts.view(parts.update(id.parse(pid), z.object({ name: z.string().optional(), category: z.string().optional() }).parse(patch))),
     'parts.remove': async ({ id: pid }) => { const part = id.parse(pid); await partsTrainer.change(part, null, () => parts.remove(part)) },
-    'parts.retry': ({ id: pid, exampleId }) => partsTrainer.retry(id.parse(pid), exampleId ? id.parse(exampleId) : null),
-    'parts.learn': async ({ id: pid, on }) => { const part = id.parse(pid); if (on) partsTrainer.learn(part); else await partsTrainer.unlearn(part) },
+    'parts.retry': ({ id: pid, exampleId, editorId }) => partsTrainer.retry(id.parse(pid), exampleId ? id.parse(exampleId) : null, by(editorId)),
+    'parts.learn': async ({ id: pid, on, editorId }) => { const part = id.parse(pid); if (on) partsTrainer.learn(part, by(editorId)); else await partsTrainer.unlearn(part) },
     'parts.approve': ({ id: pid }) => parts.view(parts.approve(id.parse(pid))),
-    'parts.note': ({ id: pid, note }) => { const part = parts.addNote(id.parse(pid), note); partsTrainer.pump(); return parts.view(part) },
+    'parts.note': ({ id: pid, note, editorId }) => { const chosen = by(editorId), part = parts.addNote(id.parse(pid), note); partsTrainer.learn(part.id, chosen); return parts.view(parts.get(part.id)) },
     'parts.categories': ({ from, to }) => parts.setCategories({ from, to }),
-    'parts.upload': async ({ paths, partId }) => {
+    'parts.upload': async ({ paths, partId, editorId }) => {
+      const splitter = by(editorId)
       let chosen = paths
       if (!chosen?.length) {
         const result = await dialog.showOpenDialog(window()!, { title: 'Add references', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'webm', 'm4v'] }] })
         if (result.canceled || !result.filePaths.length) return null
         chosen = result.filePaths
       }
-      return (await intake.add(chosen.slice(0, 20), partId ? id.parse(partId) : null)).map((u) => parts.uploadView(u))
+      return (await intake.add(chosen.slice(0, 20), partId ? id.parse(partId) : null, splitter)).map((u) => parts.uploadView(u))
     },
-    'parts.uploadRetry': ({ id: uid }) => intake.retry(id.parse(uid)),
+    'parts.uploadRetry': ({ id: uid, editorId }) => intake.retry(id.parse(uid), by(editorId)),
     'parts.uploadRemove': async ({ id: uid }) => intake.remove(id.parse(uid)),
     'parts.piece': ({ id: uid, pieceId, patch }) => parts.uploadView(intake.edit(id.parse(uid), pieceId, patch)),
     'parts.pieceJoin': ({ id: uid, pieceId }) => parts.uploadView(intake.join(id.parse(uid), pieceId)),
@@ -726,6 +738,7 @@ export function createHandlers(
     'parts.exampleRemove': async ({ id: pid, exampleId }) => { const part = id.parse(pid), example = id.parse(exampleId); await partsTrainer.change(part, example, () => parts.removeExample(part, example)) },
     'parts.pause': () => partsTrainer.pause(),
     'parts.resume': () => partsTrainer.resume(),
+    'parts.carryOn': ({ from, editorId }) => partsTrainer.carryOn(z.string().max(40).parse(from), by(editorId)),
     'outreach.import': async () => {
       const result = await dialog.showOpenDialog(window()!, { title: 'Import prospects from CSV', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] })
       if (result.canceled || !result.filePaths[0]) return null
@@ -798,52 +811,52 @@ export function createHandlers(
       writeFileSync(result.filePath, `\uFEFF${business.exportProspects()}`)
       return result.filePath
     },
-    'ai.readListing': async ({ id: oid }) => {
+    'ai.readListing': async ({ id: oid, editorId }) => {
       const current = business.get('opportunities', id.parse(oid))
       if (!current.message.trim()) throw new Error('Paste the original message first.')
-      const answer = await asker.ask(listingPrompt(current, vocabulary(business.list('opportunities'))))
+      const answer = await asker.ask(listingPrompt(current, vocabulary(business.list('opportunities'))), { editorId: by(editorId) })
       const { next, filled } = mergeListing(current, answer.text)
       return { record: business.save('opportunities', current.id, next), filled, editor: answer.editor }
     },
-    'ai.application': async ({ id: oid }) => {
+    'ai.application': async ({ id: oid, editorId }) => {
       const current = business.get('opportunities', id.parse(oid))
       const pieces = business.list('portfolio').filter((p) => p.publication !== 'draft' && canPublish(p))
-      const answer = await asker.ask(applicationPrompt(current, pieces, businessInfo()))
+      const answer = await asker.ask(applicationPrompt(current, pieces, businessInfo()), { editorId: by(editorId) })
       const draft = readApplication(answer.text, pieces.map((p) => p.id))
       return { record: business.save('opportunities', current.id, { ...current, draft: draft.message, portfolioIds: draft.pieces }), why: draft.why, editor: answer.editor }
     },
-    'ai.research': async ({ id: pid, web }) => {
+    'ai.research': async ({ id: pid, web, editorId }) => {
       const current = business.get('prospects', id.parse(pid))
-      const answer = await asker.ask(researchPrompt(current, !!web), { web: !!web })
+      const answer = await asker.ask(researchPrompt(current, !!web), { editorId: by(editorId), web: !!web })
       return { record: business.save('prospects', current.id, { ...current, research: answer.text.slice(0, 20_000) }), editor: answer.editor }
     },
-    'ai.outreach': async ({ id: pid }) => {
+    'ai.outreach': async ({ id: pid, editorId }) => {
       const current = business.get('prospects', id.parse(pid))
       const pieces = business.list('portfolio').filter((p) => p.publication !== 'draft' && canPublish(p))
-      const answer = await asker.ask(outreachPrompt(current, pieces, businessInfo(), settings.get().outreach))
+      const answer = await asker.ask(outreachPrompt(current, pieces, businessInfo(), settings.get().outreach), { editorId: by(editorId) })
       return { record: business.save('prospects', current.id, { ...current, draft: answer.text.slice(0, 20_000) }), editor: answer.editor }
     },
-    'ai.leads': async ({ web, focus }) => {
+    'ai.leads': async ({ web, focus, editorId }) => {
       const existing = business.list('prospects').map((p) => p.company)
-      const answer = await asker.ask(leadsPrompt(settings.get().outreach, existing, z.string().max(300).parse(focus ?? ''), !!web), { web: !!web })
+      const answer = await asker.ask(leadsPrompt(settings.get().outreach, existing, z.string().max(300).parse(focus ?? ''), !!web), { editorId: by(editorId), web: !!web })
       return { leads: readLeads(answer.text), editor: answer.editor }
     },
     'outreach.addLeads': ({ leads }) => business.addLeads(z.array(leadSuggestion).max(20).parse(leads)),
     'outreach.won': ({ id: pid }) => business.winProspect(id.parse(pid)),
-    'ai.caseStudy': async ({ id: pid }) => {
+    'ai.caseStudy': async ({ id: pid, editorId }) => {
       const piece = business.get('portfolio', id.parse(pid))
       let project = null
       if (piece.projectId) try { project = projects.get(piece.projectId) } catch { /* removed */ }
       const results = resultsFor(business.list('results'), piece)
-      const answer = await asker.ask(caseStudyPrompt(piece, project, results, businessInfo()))
+      const answer = await asker.ask(caseStudyPrompt(piece, project, results, businessInfo()), { editorId: by(editorId) })
       return { record: business.save('portfolio', piece.id, readCaseStudy(piece, answer.text)), editor: answer.editor }
     },
-    'ai.proposal': async ({ id: pid }) => {
+    'ai.proposal': async ({ id: pid, editorId }) => {
       const current = business.get('proposals', id.parse(pid))
       const prospect = current.prospectId ? business.list('prospects').find((p) => p.id === current.prospectId) ?? null : null
       const client = current.clientId ? business.list('clients').find((c) => c.id === current.clientId) ?? null : null
       const listing = current.opportunityId ? business.list('opportunities').find((o) => o.id === current.opportunityId) ?? null : null
-      const answer = await asker.ask(proposalPrompt(current, { prospect, client, listing }, settings.get().outreach, businessInfo()))
+      const answer = await asker.ask(proposalPrompt(current, { prospect, client, listing }, settings.get().outreach, businessInfo()), { editorId: by(editorId) })
       return { record: business.save('proposals', current.id, readProposal(current, answer.text)), editor: answer.editor }
     }
   }

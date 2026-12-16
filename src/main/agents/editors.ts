@@ -51,6 +51,8 @@ const ANSI = new RegExp(String.raw`\u001b\[[0-9;]*m`, 'g')
 interface Attempt { child: ChildProcess | null; window: Electron.BrowserWindow | null; url: string | null; external: boolean; done: boolean; urlFile: string | null }
 
 export class Editors {
+  /** What an editor is doing outside projects, in words, so it is not removed half way. */
+  busyWith: (id: string) => string | null = () => null
   private status = new Map<string, { at: number; value: SignIn }>()
   private attempts = new Map<string, Attempt>()
   private checking = new Map<string, Promise<EditorUsage>>()
@@ -89,8 +91,7 @@ export class Editors {
     return { editor, env: homeEnv(editor.provider, home) }
   }
 
-  /** The ChatGPT (Codex) editor that answers everything outside editing: a signed-in one if there is one. */
-  chatgpt(): Promise<Row | null> { return this.signedIn('codex') }
+  find(id: string): Row | null { return this.db.get<Row>('SELECT * FROM editors WHERE id = ?', id) ?? null }
 
   /** A signed-in editor of one provider, or its first editor when none is signed in. */
   async signedIn(provider: Provider): Promise<Row | null> {
@@ -211,6 +212,8 @@ export class Editors {
   async remove(id: string): Promise<void> {
     const row = this.row(id)
     if ([...this.working().values()].includes(id)) throw new Error('This editor is working on a project. Stop it first.')
+    const busy = this.busyWith(id)
+    if (busy) throw new Error(`This editor is ${busy}. Stop it first.`)
     this.cancel(id)
     const home = this.home(row)
     if (home) {

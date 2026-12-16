@@ -325,7 +325,7 @@ describe('data', () => {
 
 const O = await import('../src/shared/outreach')
 const B = await import('../src/shared/business')
-const { readLeads, leadsPrompt, outreachPrompt, askArgs, Asker } = await import('../src/main/agents/ask')
+const { readLeads, leadsPrompt, outreachPrompt } = await import('../src/main/agents/ask')
 const { Business } = await import('../src/main/business')
 
 describe('outreach', () => {
@@ -438,22 +438,6 @@ describe('outreach', () => {
     expect(() => readLeads('sorry, no')).toThrow(/expected format/)
   })
 
-  it('runs every question outside editing on ChatGPT, with web search only when asked', async () => {
-    const plain = askArgs('codex', { model: '', effort: '', web: false, dir: 'D', out: 'O' })
-    const web = askArgs('codex', { model: '', effort: '', web: true, dir: 'D', out: 'O' })
-    expect(plain).not.toContain('--search')
-    expect(web[0]).toBe('--search')
-    expect(web.slice(web.indexOf('--sandbox'), web.indexOf('--sandbox') + 2)).toEqual(['--sandbox', 'read-only'])
-    // With no ChatGPT editor there is no fallback to Claude.
-    const none = new Asker(() => ({ chatgpt: async () => null }) as never, () => ({ consent: { claude: true, codex: true } }) as never)
-    await expect(none.ask('hi')).rejects.toThrow(/uses ChatGPT/)
-    // The ChatGPT editor is the one asked, even when Claude is allowed and ChatGPT is not.
-    const row = { id: 'cx', provider: 'codex', name: 'ChatGPT' }
-    const editors = { chatgpt: async () => row, resolve: () => ({ editor: row, env: {} }) }
-    const asker = new Asker(() => editors as never, () => ({ consent: { claude: true, codex: false } }) as never)
-    await expect(asker.ask('hi')).rejects.toThrow(/ChatGPT has not been allowed/)
-  })
-
   it('adds chosen leads once and turns a win into one client', async () => {
     const db = new Database(join(temp(), 'db.sqlite'))
     const settings = new SettingsStore(db)
@@ -475,7 +459,7 @@ describe('outreach', () => {
 })
 
 describe('edit routing', async () => {
-  const { preferredEditorId } = await import('../src/shared/routing')
+  const { actionEditorId, EDITOR_ACTIONS, preferredEditorId } = await import('../src/shared/routing')
   const claude = { id: 'c', provider: 'claude' as const, signedIn: true }
   const gpt = { id: 'g', provider: 'codex' as const, signedIn: true }
   it('sends video edits to Claude unless a choice was made', () => {
@@ -486,6 +470,18 @@ describe('edit routing', async () => {
     expect(preferredEditorId([{ ...gpt, signedIn: false }, { ...claude, signedIn: false }], null, '', 'manual')).toBe('c')
     expect(preferredEditorId([], null, '', 'manual')).toBe('manual')
     expect(preferredEditorId([claude], 'manual', '', 'manual')).toBe('manual')
+  })
+  it('every other action starts on a sensible editor and then keeps the one chosen', () => {
+    expect(actionEditorId([gpt, claude], undefined, EDITOR_ACTIONS.split)).toBe('c')
+    expect(actionEditorId([claude, gpt], undefined, EDITOR_ACTIONS.leads)).toBe('g')
+    expect(actionEditorId([claude], undefined, 'codex')).toBe('c')
+    expect(actionEditorId([claude, gpt], 'g', 'claude')).toBe('g')
+    expect(actionEditorId([claude, gpt], undefined, 'claude', 'g')).toBe('g')
+    expect(actionEditorId([], undefined, 'claude')).toBeNull()
+  })
+  it('never moves to another plan when the chosen editor is signed out or removed', () => {
+    expect(actionEditorId([claude, { ...gpt, signedIn: false }], 'g', 'codex')).toBe('g')
+    expect(actionEditorId([claude, gpt], 'gone', 'claude', 'c')).toBeNull()
   })
 })
 

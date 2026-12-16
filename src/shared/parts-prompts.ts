@@ -1,4 +1,4 @@
-/** What Claude is asked at each stage of learning a part, and how its answers are read. Pure. */
+/** What the editor is asked at each stage of learning a part, and how its answers are read. Pure. */
 import {
   clampPiece, learntSchema, MAX_PIECE, MIN_PIECE, moveSchema, rangesFrom, UNCATEGORISED,
   type Box, type Learnt, type Move, type Part, type PartExample, type Piece
@@ -48,7 +48,7 @@ export function readPieces(text: string, o: { duration: number; fps: number; par
   // One name is one animation, so its first spelling and category are used for all of them.
   const named = new Map<string, NonNullable<Piece['newPart']>>()
   for (const p of pieces) if (p.newPart) { const key = p.newPart.name.toLowerCase(); p.newPart = named.get(key) ?? p.newPart; named.set(key, p.newPart) }
-  if (!pieces.length) throw new Error('Claude could not find any animations in this reference. Try again, or add a piece yourself.')
+  if (!pieces.length) throw new Error('No animations were found in this reference. Try again, or add a piece yourself.')
   return pieces
 }
 
@@ -80,7 +80,7 @@ export function tracksPrompt(e: PartExample, sheets: string[]): string {
   ].join('\n\n')
 }
 
-/** What Claude asked to follow, with frames counted from 0. */
+/** What the editor asked to follow, with frames counted from 0. */
 export function readTracks(text: string, e: Pick<PartExample, 'width' | 'height' | 'fps' | 'duration'>): { name: string; frame: number; box: Box }[] {
   const frames = Math.round(e.duration * e.fps)
   return listOf(objectIn(text)?.tracks).flatMap((t) => {
@@ -162,13 +162,13 @@ Say only what the pictures and measurements show. Never write down an example's 
   ].filter(Boolean).join('\n\n')
 }
 
-/** Examples are known to Claude as E1, E2…, in the order given here. */
+/** Examples are known to the editor as E1, E2…, in the order given here. */
 export const labelled = (examples: PartExample[]) => examples.filter((e) => e.status === 'good' || e.status === 'weak').map((example, i) => ({ label: `E${i + 1}`, example }))
 
 export function readLearnt(text: string, examples: PartExample[]): Learnt {
   const data = objectIn(text) ?? {}, always = strings(data.always, 20), known = labelled(examples)
   const options = listOf(data.options).flatMap((o) => { const moment = oneLine(o.moment).slice(0, 120), ways = strings(o.ways, 12); return moment && ways.length ? [{ moment, ways }] : [] }).slice(0, 16)
-  if (!always.length || !known.length) throw new Error('Claude did not say what it learnt from these examples. Try again.')
+  if (!always.length || !known.length) throw new Error('The answer did not say what was learnt from these examples. Try again, or choose another editor.')
   const sources = Object.fromEntries(listOf(data.ranges).slice(0, 40).flatMap((r) => {
     const name = oneLine(r.name).slice(0, 80)
     return name ? [[name, listOf(r.from).flatMap((f) => { const e = known.find((k) => k.label === f.example); return e ? [{ exampleId: e.example.id, name: oneLine(f.move) }] : [] })]] : []
@@ -184,7 +184,7 @@ export function readLearnt(text: string, examples: PartExample[]): Learnt {
   })
 }
 
-/** What a part has learnt, in plain words, for people and for Claude. */
+/** What a part has learnt, in plain words, for people and for editors. */
 export function learntFile(part: Pick<Part, 'name' | 'notes'>, l: Learnt): string {
   const list = (title: string, items: string[]) => items.length ? `## ${title}\n${items.map((x) => `- ${x}`).join('\n')}` : ''
   return [
@@ -235,7 +235,7 @@ export function readSample(text: string): { name: string; idea: string; faults: 
   return data && { name: oneLine(data.name).slice(0, 120), idea: oneLine(data.idea).slice(0, 600), faults: strings(data.faults, 12, 300) }
 }
 
-/** The empty scene Claude starts from, so size, length, blur, fonts and registration are right from the first try. */
+/** The empty scene the editor starts from, so size, length, blur, fonts and registration are right from the first try. */
 export function starterScene(o: { width: number; height: number; fps: number; duration: number }): string {
   const duration = Number(o.duration.toFixed(4))
   return `<!doctype html>

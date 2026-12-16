@@ -1,12 +1,13 @@
 /**
- * Parts: animations Claude has learnt from several examples the user chose. References come in here,
- * are reviewed piece by piece, and what is kept is learnt in the background.
+ * Parts: animations learnt from several examples the user chose. References come in here, are reviewed
+ * piece by piece, and what is kept is learnt in the background, each step by the editor chosen for it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Blend, CircleAlert, Ellipsis, Film, LoaderCircle, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { canLearn, level, toRebuild, UNCATEGORISED, type PartsLibrary, type PartView, type UploadView } from '@shared/parts'
-import { api, attempt, cx } from '../lib'
+import { canLearn, level, toRebuild, UNCATEGORISED, type PartsLibrary, type PartView, type StuckEditor, type UploadView } from '@shared/parts'
+import { ActionEditor, EditorPicker, useActionEditor, useConsent, useEditorName } from '../editors'
+import { api, attempt, cx, useApp } from '../lib'
 import { Button, Empty, IconButton, Menu, Spinner } from '../ui'
 import { droppedPaths } from './actions'
 import { PartDetail } from './part-detail'
@@ -70,50 +71,70 @@ function Tile({ part, onOpen }: { part: PartView; onOpen: () => void }) {
   )
 }
 
-/** What is being worked on, what waits, and the way to stop or carry on. */
-function QueueStrip({ library }: { library: PartsLibrary }) {
-  const { parts, queue, progress } = library, [busy, setBusy] = useState(false)
-  const waiting = parts.reduce((n, p) => n + toRebuild(p).length, 0)
-  const toLearn = parts.filter((p) => p.learnAt && p.id !== (progress?.exampleId ? '' : progress?.partId)).length
-  if (!progress && !queue.paused) return null
-  if (queue.paused && !waiting && !toLearn && !progress) return null
-  const part = parts.find((p) => p.id === progress?.partId), example = part?.examples.find((e) => e.id === progress?.exampleId)
-  const left = waiting ? `${count(waiting, 'example')} waiting` : toLearn ? `${count(toLearn, 'part')} to learn` : ''
-  const clock = queue.resumeAt && new Date(queue.resumeAt)
+const remaining = (examples: number, parts: number) => examples ? `${count(examples, 'example')} waiting` : parts ? `${count(parts, 'part')} to learn` : ''
+const strip = 'flex min-h-11 shrink-0 items-center gap-2.5 border-b border-line px-5 py-1.5 text-xs'
+
+/** An editor that cannot go on, and the parts that wait for it. They move to another only when the user says so here. */
+function StuckRow({ stuck, parts }: { stuck: StuckEditor; parts: PartView[] }) {
+  const editors = useApp((s) => s.editors) ?? [], name = useEditorName(stuck.editorId), { allow, dialog } = useConsent()
+  const [to, setTo] = useState(stuck.editorId), [busy, setBusy] = useState(false), next = editors.find((e) => e.id === to)
+  const clock = stuck.resumeAt && new Date(stuck.resumeAt)
   const when = clock && `${clock.toDateString() === new Date().toDateString() ? '' : `${clock.toLocaleDateString('en-GB', { weekday: 'long' })} `}${clock.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
-  const doing = progress?.phase === 'measuring' ? 'Measuring' : progress?.phase === 'learning' ? 'Learning' : progress?.phase === 'samples' ? `Making sample ${progress.round} of` : 'Rebuilding'
-  const text = queue.paused
-    ? queue.reason === 'limit' ? `Claude’s limit is reached. ${when ? `Carries on at ${when}.` : 'Press Carry on once it has reset.'}`
-      : queue.reason === 'claude' ? queue.message || 'Claude could not be asked.' : progress ? 'Stopping' : 'Paused'
-    : `${doing} ${example?.what ?? part?.name ?? ''}`
-  const turn = async (channel: 'parts.pause' | 'parts.resume') => { setBusy(true); await attempt(() => api(channel)); setBusy(false) }
+  const go = async () => { if (!next || !(await allow(next.provider))) return; setBusy(true); await attempt(() => api('parts.carryOn', { from: stuck.editorId, editorId: next.id })); setBusy(false) }
   return (
-    <div role="status" data-testid="parts-queue" className="flex h-11 shrink-0 items-center gap-2.5 border-b border-line px-5 text-xs">
-      {queue.paused ? <Pause size={13} className="shrink-0 text-fg-3" /> : <LoaderCircle size={13} className="spin shrink-0 text-accent" />}
-      <span className="truncate font-medium">{text}</span>
-      {!queue.paused && progress?.detail && <span className="hidden truncate text-fg-3 lg:block">{progress.detail}{progress.phase !== 'samples' && progress.round > 1 ? `, correction ${progress.round - 1} of 3` : ''}</span>}
-      <span className="flex-1" />
-      {left && <span className="shrink-0 text-fg-3 tnum">{left}</span>}
-      {queue.paused
-        ? <Button size="sm" icon={Play} busy={busy} onClick={() => void turn('parts.resume')}>Carry on</Button>
-        : <Button size="sm" icon={Pause} busy={busy} onClick={() => void turn('parts.pause')}>Pause</Button>}
+    <div role="status" data-testid="parts-stuck" className={strip}>
+      <CircleAlert size={13} className="shrink-0 text-warn" />
+      <span className="min-w-0 flex-1 font-medium">{stuck.reason === 'limit' ? `${name}’s limit is reached. ${when ? `Carries on at ${when}, or choose another editor.` : 'Carry on once it has reset, or choose another editor.'}` : stuck.message || `${name} could not be asked.`}</span>
+      <span className="shrink-0 text-fg-3 tnum">{remaining(parts.reduce((n, p) => n + toRebuild(p).length, 0), parts.length)}</span>
+      <EditorPicker compact action="the waiting parts" value={to} onChange={setTo} />
+      <Button size="sm" icon={Play} busy={busy} disabled={!next?.signedIn} onClick={() => void go()}>Carry on</Button>
+      {dialog}
     </div>
   )
 }
 
+/** What is being worked on, what waits, and the way to stop or carry on. */
+function QueueStrip({ library }: { library: PartsLibrary }) {
+  const { parts, queue, progress } = library, [busy, setBusy] = useState(false), name = useEditorName(progress?.editorId)
+  const held = queue.stuck.map((stuck) => ({ stuck, parts: parts.filter((p) => p.learnAt && p.editorId === stuck.editorId) })).filter((h) => h.parts.length)
+  const free = parts.filter((p) => p.learnAt && !held.some((h) => h.stuck.editorId === p.editorId))
+  const waiting = free.reduce((n, p) => n + toRebuild(p).length, 0), toLearn = free.filter((p) => p.id !== (progress?.exampleId ? '' : progress?.partId)).length
+  const part = parts.find((p) => p.id === progress?.partId), example = part?.examples.find((e) => e.id === progress?.exampleId)
+  const left = remaining(waiting, toLearn)
+  const doing = progress?.phase === 'measuring' ? 'Measuring' : progress?.phase === 'learning' ? 'Learning' : progress?.phase === 'samples' ? `Making sample ${progress.round} of` : 'Rebuilding'
+  const text = queue.paused ? progress ? 'Stopping' : 'Paused' : `${doing} ${example?.what ?? part?.name ?? ''}`
+  const turn = async (channel: 'parts.pause' | 'parts.resume') => { setBusy(true); await attempt(() => api(channel)); setBusy(false) }
+  return <>
+    {(progress || (queue.paused && left)) && (
+      <div role="status" data-testid="parts-queue" className={strip}>
+        {queue.paused ? <Pause size={13} className="shrink-0 text-fg-3" /> : <LoaderCircle size={13} className="spin shrink-0 text-accent" />}
+        <span className="truncate font-medium">{text}</span>
+        {!queue.paused && <span className="hidden truncate text-fg-3 lg:block">{[name, progress?.detail && `${progress.detail}${progress.phase !== 'samples' && progress.round > 1 ? `, correction ${progress.round - 1} of 3` : ''}`].filter(Boolean).join(' · ')}</span>}
+        <span className="flex-1" />
+        {left && <span className="shrink-0 text-fg-3 tnum">{left}</span>}
+        {queue.paused
+          ? <Button size="sm" icon={Play} busy={busy} onClick={() => void turn('parts.resume')}>Carry on</Button>
+          : <Button size="sm" icon={Pause} busy={busy} onClick={() => void turn('parts.pause')}>Pause</Button>}
+      </div>
+    )}
+    {held.map((h) => <StuckRow key={h.stuck.editorId} stuck={h.stuck} parts={h.parts} />)}
+  </>
+}
+
 function UploadRow({ upload, onReview }: { upload: UploadView; onReview: () => void }) {
-  const open = upload.pieces.filter((p) => p.state === 'open').length
+  const open = upload.pieces.filter((p) => p.state === 'open').length, name = useEditorName(upload.editorId), split = useActionEditor('split')
+  const again = async () => { const editorId = await split.start(); if (editorId) await attempt(() => api('parts.uploadRetry', { id: upload.id, editorId })) }
   return (
     <li data-testid="upload-row" className="flex min-h-11 items-center gap-3 border-b border-line px-3 py-2 last:border-0">
       {upload.status === 'reading' ? <LoaderCircle size={14} className="spin shrink-0 text-accent" /> : upload.status === 'failed' ? <CircleAlert size={14} className="shrink-0 text-warn" /> : <Film size={14} className="shrink-0 text-fg-3" />}
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium" title={upload.name}>{upload.name}</span>
         <span className={cx('block text-xs text-fg-3', upload.status !== 'failed' && 'truncate')}>
-          {upload.status === 'reading' ? 'Claude is finding the separate animations' : upload.status === 'failed' ? upload.error || 'It could not be read.' : open ? count(open, 'animation') : 'Nothing left to choose'}
+          {upload.status === 'reading' ? `${name} is finding the separate animations` : upload.status === 'failed' ? upload.error || 'It could not be read.' : open ? count(open, 'animation') : 'Nothing left to choose'}
         </span>
       </span>
       {upload.status === 'review' && <Button variant="primary" size="sm" onClick={onReview}>Choose</Button>}
-      {upload.status === 'failed' && <Button size="sm" icon={RotateCcw} onClick={() => void attempt(() => api('parts.uploadRetry', { id: upload.id }))}>Try again</Button>}
+      {upload.status === 'failed' && <><ActionEditor choice={split} /><Button size="sm" icon={RotateCcw} disabled={!split.ready} onClick={() => void again()}>Try again</Button></>}
       {upload.status === 'failed' && upload.source && <Button size="sm" onClick={onReview}>Choose them myself</Button>}
       <IconButton label={`Remove ${upload.name}`} icon={Trash2} onClick={() => void attempt(() => api('parts.uploadRemove', { id: upload.id }), 'Not removed')} />
     </li>
@@ -124,16 +145,22 @@ export function Parts({ query }: { query: string }) {
   const { library, failed, load } = useParts()
   const [view, setView] = useState<string | null>(null), [reviewing, setReviewing] = useState<string | null>(null)
   const [category, setCategory] = useState(''), [naming, setNaming] = useState<'add' | 'rename' | null>(null), [over, setOver] = useState(false), [adding, setAdding] = useState(false), [choosing, setChoosing] = useState(false)
+  const split = useActionEditor('split'), learn = useActionEditor('learn')
   const back = useCallback(() => setView(null), []), part = library?.parts.find((p) => p.id === view)
 
-  const add = async (paths?: string[]) => {
+  const add = async (editorId: string, paths?: string[]) => {
     const videos = paths?.filter((p) => VIDEO.test(p))
     if (paths && videos!.length < paths.length) toast.error('Only videos can be added here', { description: 'MP4, MOV, WebM and M4V work.' })
     if (paths && !videos!.length) return false
     setAdding(true)
-    const added = await attempt(() => api('parts.upload', { paths: videos, partId: part?.id }), 'Not added')
+    const added = await attempt(() => api('parts.upload', { paths: videos, partId: part?.id, editorId }), 'Not added')
     setAdding(false)
     return !!added
+  }
+  /** Dropped videos are split straight away, with the editor shown on this page. */
+  const drop = (paths: string[]) => {
+    if (!split.ready) return void toast.error('Choose an editor to split with first', { description: 'It has to be signed in.' })
+    void split.start().then((editorId) => { if (editorId) void add(editorId, paths) })
   }
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -146,7 +173,7 @@ export function Parts({ query }: { query: string }) {
   const references = listed.length > 0 && <ul className="rounded-lg border border-line">{listed.map((u) => <UploadRow key={u.id} upload={u} onReview={() => setReviewing(u.id)} />)}</ul>
   const boxes = <>
     {upload && upload.source && <PartReview key={upload.id} upload={upload} parts={parts} categories={categories} onClose={() => setReviewing(null)} />}
-    <VideoPicker open={choosing} onClose={() => setChoosing(false)} onAdd={add} onComputer={() => void add().then((added) => { if (added) setChoosing(false) })} />
+    <VideoPicker open={choosing} onClose={() => setChoosing(false)} onAdd={add} onComputer={(editorId) => void add(editorId).then((added) => { if (added) setChoosing(false) })} />
   </>
   if (part) return <><PartDetail key={part.id} part={part} library={library} references={references} adding={adding} onAdd={() => setChoosing(true)} onBack={back} />{boxes}</>
 
@@ -156,14 +183,14 @@ export function Parts({ query }: { query: string }) {
     <div className={cx('flex min-h-full flex-col rounded-[inherit]', over && 'bg-accent-soft outline-2 -outline-offset-2 outline-accent')} data-testid="parts"
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
-      onDrop={(e) => { e.preventDefault(); setOver(false); void add(droppedPaths(e.dataTransfer.files)) }}>
+      onDrop={(e) => { e.preventDefault(); setOver(false); drop(droppedPaths(e.dataTransfer.files)) }}>
       <QueueStrip library={library} />
       {!parts.length && !uploads.length ? (
-        <Empty big icon={Blend} title="Teach Made Studio an animation" action={addButton}>Add a few videos that do it well, keep the moments you like, and use it in any video.</Empty>
+        <Empty big icon={Blend} title="Teach Made Studio an animation" action={<div className="flex flex-col items-center gap-3">{addButton}<ActionEditor choice={split} label="Split with" /></div>}>Add a few videos that do it well, keep the moments you like, and use it in any video.</Empty>
       ) : (
         <div className="flex flex-col gap-5 p-5">
-          <div className="flex items-start gap-4">
-            <div role="group" aria-label="Category" className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+            <div role="group" aria-label="Category" className="flex min-h-7 min-w-64 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
               {['', ...tabs].map((c) => {
                 const n = c ? parts.filter((p) => p.category === c).length : parts.length
                 return <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className={cx('h-6 rounded-sm text-xs font-medium transition-colors duration-100', category === c ? 'text-fg' : 'text-fg-3 hover:text-fg-2')}>{c || 'All'} <span className="font-normal text-fg-3 tnum">{n || ''}</span></button>
@@ -176,6 +203,8 @@ export function Parts({ query }: { query: string }) {
                 ] : [])
               ]} />
             </div>
+            <ActionEditor choice={split} label="Split with" />
+            <ActionEditor choice={learn} label="Learn with" />
             {addButton}
           </div>
           {references && (

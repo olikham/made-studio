@@ -109,7 +109,7 @@ export function ListRow({ selected, onClick, title, meta, aside, testId }: { sel
 
 export const Section = ({ title, action, children, className }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={cx('border-b border-line px-6 py-5', className)}>
-    <div className="mb-3.5 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold tracking-[-0.005em] text-fg">{title}</h3>{action}</div>
+    <div className="mb-3.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5"><h3 className="shrink-0 text-sm font-semibold tracking-[-0.005em] text-fg">{title}</h3>{action}</div>
     {children}
   </section>
 )
@@ -150,19 +150,6 @@ export function ListField({ label, value, onChange, hint, extra }: { label: stri
         onChange={(e) => { setText(e.target.value); onChange(parseList(e.target.value)) }} />
     </Field>
   )
-}
-
-/** AI help outside editing (finding leads, research, drafts, reading listings) always runs on ChatGPT. True once it is signed in. */
-export function useChatGPT(): boolean {
-  return (useApp((s) => s.editors) ?? []).some((e) => e.provider === 'codex' && e.signedIn)
-}
-
-export function ChatGPTStatus() {
-  const ready = useChatGPT()
-  if (!ready) {
-    return <button type="button" className="text-2xs text-fg-3 underline hover:text-fg-2" onClick={() => useApp.setState({ editorsDialog: true })}>Sign in ChatGPT to use AI help</button>
-  }
-  return <Tip label="Finding leads, research and drafts use your ChatGPT plan. Claude is kept for editing."><span tabIndex={0} className="text-2xs text-fg-3">AI help uses ChatGPT</span></Tip>
 }
 
 export const today = () => new Date().toISOString().slice(0, 10)

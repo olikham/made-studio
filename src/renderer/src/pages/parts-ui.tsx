@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GraduationCap, Play } from 'lucide-react'
 import { UNCATEGORISED, type PartView } from '@shared/parts'
 import { api, attempt, cx } from '../lib'
+import { useActionEditor } from '../editors'
 import { Button, Dialog, Field, Input, Select } from '../ui'
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -11,11 +12,12 @@ export const at = (s: number) => { const t = Math.round(s * 10) / 10; return t <
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 export const IN_PROGRESS = new Set(['waiting', 'measuring', 'rebuilding'])
 
-/** Claude learns a part only once this is pressed. */
+/** A part is learnt only once this is pressed, by the editor chosen for learning. */
 export function LearnButton({ part, size, className }: { part: PartView; size?: 'sm'; className?: string }) {
-  const [busy, setBusy] = useState(false), label = part.approved || part.draft ? 'Learn again' : 'Learn'
+  const [busy, setBusy] = useState(false), choice = useActionEditor('learn'), label = part.approved || part.draft ? 'Learn again' : 'Learn'
+  const learn = async () => { const editorId = await choice.start(); if (!editorId) return; setBusy(true); await attempt(() => api('parts.learn', { id: part.id, on: true, editorId }), 'Not started'); setBusy(false) }
   // On a tile the name says which one it is for.
-  return <Button variant={size ? 'secondary' : 'primary'} size={size} icon={GraduationCap} busy={busy} className={className} aria-label={size ? `${label} ${part.name}` : undefined} onClick={async () => { setBusy(true); await attempt(() => api('parts.learn', { id: part.id, on: true }), 'Not started'); setBusy(false) }}>{label}</Button>
+  return <><Button variant={size ? 'secondary' : 'primary'} size={size} icon={GraduationCap} busy={busy} disabled={!choice.ready} className={className} aria-label={size ? `${label} ${part.name}` : undefined} onClick={() => void learn()}>{label}</Button>{choice.dialog}</>
 }
 
 /** One or two clips that play together, on a loop. Press to play or pause; `auto` starts them, `hover` plays while pointed at. */

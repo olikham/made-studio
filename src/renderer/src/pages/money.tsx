@@ -1,12 +1,13 @@
 /** Quick-add dialogs for business records, opened from Home, the command menu and the business pages. */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { EXPENSE_CATEGORIES, EXPENSE_LABELS, invoiceStates, type Invoice, type RecordKind } from '@shared/business'
 import { nextInvoiceNumber } from '@shared/invoice'
+import { ActionEditor, useActionEditor } from '../editors'
 import { api, attempt, money, useApp, type BusinessDialog, type Page } from '../lib'
 import { Button, Dialog, Field, Input, Select, Switch, Textarea } from '../ui'
 import { SEGMENTS, SEGMENT_LABELS, WARMTH, WARMTH_HINTS, WARMTH_LABELS, suggestPlay, type Segment, type Warmth } from '@shared/outreach'
-import { NumberField, today, useChatGPT, useRecords } from './business-ui'
+import { NumberField, today, useRecords } from './business-ui'
 
 const CURRENCIES = ['GBP', 'USD', 'EUR', 'CAD', 'AUD']
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
@@ -202,14 +203,15 @@ function ClientDialog({ onClose }: { onClose: () => void }) {
 
 function OpportunityDialog({ onClose }: { onClose: () => void }) {
   const [f, setF] = useState({ message: '', link: '', source: localStorage.getItem('opportunity-source') ?? '', postedAt: today(), title: '' })
-  const canAsk = useChatGPT()
-  const [read, setRead] = useState(canAsk)
+  const choice = useActionEditor('listing'), reader = useRef<string | null>(null)
+  const [read, setRead] = useState(true)
   const { busy, run } = useSave('opportunities', async (r) => {
     localStorage.setItem('opportunity-source', f.source)
     onClose()
     goTo('opportunities', r.id)
-    if (read && canAsk && f.message.trim()) {
-      const result = await attempt(() => api('ai.readListing', { id: r.id }), 'The editor could not read the listing')
+    const editorId = reader.current
+    if (editorId) {
+      const result = await attempt(() => api('ai.readListing', { id: r.id, editorId }), 'The editor could not read the listing')
       if (result) {
         window.dispatchEvent(new CustomEvent('studio:records', { detail: 'opportunities' }))
         toast.success(`${result.editor} read the listing`, { description: result.filled.length ? `Filled in ${result.filled.length} fields, marked AI until you confirm them.` : 'Nothing new to fill in.' })
@@ -219,7 +221,10 @@ function OpportunityDialog({ onClose }: { onClose: () => void }) {
   return (
     <Frame open width={560} title="Add a job listing" description="Paste a listing you saw. Made Studio never reads Discord itself." busy={busy}
       disabled={!f.message.trim() && !f.title.trim()} saveLabel="Add listing" onClose={onClose}
-      onSave={() => void run({ ...f, title: f.title.trim() || 'Untitled listing' })}>
+      onSave={() => void (async () => {
+        reader.current = read && choice.ready && f.message.trim() ? await choice.start() : null
+        await run({ ...f, title: f.title.trim() || 'Untitled listing' })
+      })()}>
       <Field label="Original message"><Textarea autoFocus rows={8} value={f.message} placeholder="Paste the full listing text" onChange={(e) => setF({ ...f, message: e.target.value })} /></Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Where you saw it"><Input value={f.source} placeholder="Discord server and channel" onChange={(e) => setF({ ...f, source: e.target.value })} /></Field>
@@ -227,11 +232,10 @@ function OpportunityDialog({ onClose }: { onClose: () => void }) {
       </div>
       <Field label="Message link"><Input value={f.link} placeholder="https://discord.com/channels/…" onChange={(e) => setF({ ...f, link: e.target.value })} /></Field>
       <Field label="Title (optional)"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
-      {canAsk && (
-        <div className="flex items-center justify-between gap-3 rounded-sm border border-line p-2">
-          <Switch checked={read} onChange={setRead} label="Read it with ChatGPT" hint="Fills empty fields from the message. Filled fields are marked AI until you confirm them." />
-        </div>
-      )}
+      <div className="flex flex-col gap-2 rounded-sm border border-line p-2">
+        <Switch checked={read && choice.ready} onChange={(on) => choice.ready && setRead(on)} label="Read it and fill in the details" hint={choice.ready ? 'Fills empty fields from the message. Filled fields are marked AI until you confirm them.' : 'Needs an editor that is signed in.'} />
+        <ActionEditor choice={choice} label="Read with" />
+      </div>
     </Frame>
   )
 }

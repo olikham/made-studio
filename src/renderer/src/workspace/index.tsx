@@ -8,8 +8,7 @@ import { keyLabel } from '@shared/shortcuts'
 import { CAPTION_LOOKS, captionBrand, onAccent, type CaptionLook } from '@shared/caption-track'
 import { VERSION_ASPECTS, VERSION_INFO, aspectOf, versionSize, type VersionAspect } from '@shared/versions'
 import { HOOK_NAMES, hookLabel, type HookState } from '@shared/hooks'
-import { preferredEditor } from '../editors'
-import { useChatGPT } from '../pages/business-ui'
+import { ActionEditor, preferredEditor, useActionEditor } from '../editors'
 import { api, attempt, cx, shortcutFor, timecode, useApp, useShortcuts } from '../lib'
 import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch, Textarea } from '../ui'
 import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
@@ -102,12 +101,14 @@ function CaptionsDialog({ project, open, onClose }: { project: Project; open: bo
   )
 }
 
+/** The editor chosen in this project's editor panel, or the one it would start on. */
+const useProjectEditor = (project: Project) => preferredEditor(useApp((s) => s.editors) ?? [], localStorage.getItem(`editor:${project.id}`), useApp((s) => s.settings?.defaultEditor ?? ''))
+
 /** Platform versions (W2): a linked copy at the new frame, and the reflow brief for the editor. */
 function VersionDialog({ project, aspect, onClose }: { project: Project; aspect: VersionAspect | null; onClose: () => void }) {
   const [send, setSend] = useState(true)
   const [busy, setBusy] = useState(false)
-  const editors = useApp((s) => s.editors) ?? []
-  const ready = editors.some((e) => e.signedIn)
+  const choice = useActionEditor('version', useProjectEditor(project)), ready = choice.ready
   if (!aspect) return null
   const info = VERSION_INFO[aspect]
   const size = versionSize(aspect, project)
@@ -117,33 +118,36 @@ function VersionDialog({ project, aspect, onClose }: { project: Project; aspect:
       footer={<>
         <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button variant="primary" icon={Copy} busy={busy} onClick={async () => {
+          const editorId = send && ready ? await choice.start() : null
+          if (send && ready && !editorId) return
           setBusy(true)
           const made = await attempt(() => api('projects.version', { id: project.id, aspect }), 'Could not make the version')
           setBusy(false)
           if (!made) return
+          if (editorId) localStorage.setItem(`editor:${made.project.id}`, editorId)
           sessionStorage.setItem(VERSION_BRIEF(made.project.id), JSON.stringify({ text: made.instruction, send: send && ready }))
           onClose()
           await useApp.getState().loadProjects()
           useApp.getState().go('workspace', made.project.id)
-          toast.success(`${made.project.name} made`, { description: send && ready ? 'The reflow brief went to your editor. Check and review it as usual.' : 'The reflow brief is in the editor panel, ready to send.' })
+          toast.success(`${made.project.name} made`, { description: send && ready ? `The reflow brief went to ${choice.editor!.name}. Check and review it as usual.` : 'The reflow brief is in the editor panel, ready to send.' })
         }}>Make the version</Button>
       </>}>
       <Switch checked={send && ready} onChange={(v) => ready && setSend(v)} label="Send the reflow brief to the editor straight away"
-        hint={ready ? 'Uses your default editor, then the usual check and review round.' : 'No editor is signed in: the brief waits in the editor panel.'} />
+        hint={ready ? 'Then the usual check and review round.' : 'The editor chosen is not signed in: the brief waits in the editor panel.'} />
+      <div className="mt-3"><ActionEditor choice={choice} label="Reflow with" disabled={busy} /></div>
     </Dialog>
   )
 }
 
 /** Hook variants for testing (W3): two or three openings, each made by the editor and kept in the history. */
 function HooksDialog({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
-  const editors = useApp((s) => s.editors) ?? []
   const settings = useApp((s) => s.settings!)
   const renders = useApp((s) => s.renders)
-  const chatgpt = useChatGPT()
+  const suggest = useActionEditor('hookIdeas'), maker = useActionEditor('hookVariants', useProjectEditor(project))
   const [state, setState] = useState<HookState | null>(null)
   const [ideas, setIdeas] = useState(['', '', ''])
   const [busy, setBusy] = useState<'draft' | 'make' | null>(null)
-  const editor = editors.find((e) => e.id === preferredEditor(editors, localStorage.getItem(`editor:${project.id}`), settings.defaultEditor))
+  const editor = maker.ready ? maker.editor : null
   const load = () => void attempt(() => api('hooks.state', { projectId: project.id })).then((x) => x && setState(x))
   useEffect(() => { if (open) load() }, [open, project.id])
   // While the editor works through the ideas, follow along.
@@ -158,8 +162,11 @@ function HooksDialog({ project, open, onClose }: { project: Project; open: boole
     <Dialog open={open} onClose={onClose} width={620} title="Try other hooks"
       description={range ? `Each idea becomes its own version of the opening (${range.start.toFixed(1)}–${range.end.toFixed(1)}s${range.scene ? `, scene 1 “${range.scene}”` : ''}). The editor changes nothing after it. Each one is kept in the project's history; the project goes back to the original afterwards.` : undefined}
       footer={<>
+        <ActionEditor choice={maker} label="Make with" disabled={!!state?.running} />
+        <span className="flex-1" />
         <Button variant="ghost" onClick={onClose}>Close</Button>
         <Button variant="primary" icon={Sparkles} busy={busy === 'make' || !!state?.running} disabled={count < 2 || !editor || !!state?.running} onClick={async () => {
+          if (!(await maker.start())) return
           setBusy('make')
           const made = await attempt(() => api('hooks.make', { projectId: project.id, ideas, agent: editor!.provider, editorId: editor!.id }), 'Could not start the hook variants')
           setBusy(null)
@@ -169,12 +176,14 @@ function HooksDialog({ project, open, onClose }: { project: Project; open: boole
       <div className="flex flex-col gap-2" data-testid="hook-ideas">
         <div className="flex items-center justify-between">
           <span className="label">Hook ideas</span>
-          <Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!chatgpt || !!busy || !!state?.running} title={chatgpt ? undefined : 'Sign in to ChatGPT on the Editors page to draft ideas'} onClick={async () => {
+          <span className="flex items-center gap-2"><ActionEditor choice={suggest} disabled={!!busy} /><Button size="sm" icon={Wand} busy={busy === 'draft'} disabled={!suggest.ready || !!busy || !!state?.running} onClick={async () => {
+            const editorId = await suggest.start()
+            if (!editorId) return
             setBusy('draft')
-            const result = await attempt(() => api('ai.hooks', { projectId: project.id }), 'No ideas this time')
+            const result = await attempt(() => api('ai.hooks', { projectId: project.id, editorId }), 'No ideas this time')
             setBusy(null)
             if (result) { setIdeas([...result.ideas, '', '', ''].slice(0, 3)); toast.success(`${result.editor} suggested ${result.ideas.length} hooks`, { description: 'Edit them freely before making the variants.' }) }
-          }}>Suggest with ChatGPT</Button>
+          }}>Suggest ideas</Button></span>
         </div>
         {ideas.map((idea, i) => (
           <Field key={i} label={hookLabel(HOOK_NAMES[i])}>
@@ -182,7 +191,7 @@ function HooksDialog({ project, open, onClose }: { project: Project; open: boole
               onChange={(e) => setIdeas(ideas.map((x, j) => (j === i ? e.target.value : x)))} />
           </Field>
         ))}
-        {!editor && <p className="text-2xs text-warn">Sign in an editor on the Editors page first.</p>}
+        {!editor && <p className="text-2xs text-warn">Choose an editor that is signed in to make the variants.</p>}
         {state?.error && <p className="text-2xs text-bad">{state.error}</p>}
       </div>
       {!!state?.variants.length && (

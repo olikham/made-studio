@@ -1,10 +1,11 @@
 /**
- * Styles: add reference videos, press Train, and Claude writes the guide every video in the style
+ * Styles: add reference videos, press Train, and the editor you choose writes the guide every video in the style
  * follows. Any part of the guide can be changed, and more references can be trained in at any time.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Clapperboard, Ellipsis, FolderOpen, GraduationCap, History, ImageOff, Lock, Palette, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { hasGuide, STYLE_PARTS, untrained, usable, workingGuide, type Style, type StyleExample, type StylePart, type StylePatch } from '@shared/style'
+import { ActionEditor, useActionEditor } from '../editors'
 import { api, attempt, cx, useApp } from '../lib'
 import { standing, UNNAMED } from '../style-choice'
 import { Button, Cover, Dialog, Empty, Field, IconButton, Input, Menu, Page, Spinner, Status, Textarea, Tip } from '../ui'
@@ -44,8 +45,8 @@ function GuidePart({ style, part, label, covers, edit }: { style: Style; part: S
     <div data-testid={`part-${part}`} className="grid gap-x-6 gap-y-1.5 border-b border-line py-3.5 last:border-0 lg:grid-cols-[180px_minmax(0,1fr)]">
       <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 self-start">
         <h4 className="font-medium">{label}</h4>
-        {style.locked.includes(part) && <Tip label="You wrote this, so training never changes it. Click to let Claude update it.">
-          <button type="button" aria-label={`Let Claude update ${label}`} onClick={() => void edit({ part, locked: false })} className="flex h-6 items-center gap-1 rounded-sm bg-hover px-1.5 text-2xs text-fg-2 hover:text-fg"><Lock size={10} />Yours</button>
+        {style.locked.includes(part) && <Tip label="You wrote this, so training never changes it. Click to let training update it.">
+          <button type="button" aria-label={`Let training update ${label}`} onClick={() => void edit({ part, locked: false })} className="flex h-6 items-center gap-1 rounded-sm bg-hover px-1.5 text-2xs text-fg-2 hover:text-fg"><Lock size={10} />Yours</button>
         </Tip>}
       </div>
       {draft === null ? (
@@ -134,6 +135,7 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
   const [over, setOver] = useState(false)
   const [history, setHistory] = useState(false)
   const [byHand, setByHand] = useState(false)
+  const choice = useActionEditor('style')
 
   const edit = async (patch: StylePatch) => {
     const next = await attempt(() => api('styles.edit', { id: style.id, patch }), 'Not saved')
@@ -152,8 +154,10 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
     if (next) put(next)
   }
   const train = async () => {
+    const editorId = await choice.start()
+    if (!editorId) return
     setBusy('train')
-    await attempt(() => api('styles.train', { id: style.id }), 'Training did not start')
+    await attempt(() => api('styles.train', { id: style.id, editorId }), 'Training did not start')
     setBusy(null)
   }
   const fresh = untrained(style).length
@@ -185,10 +189,11 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
         {relearn && <div data-testid="style-relearn" className="px-6 pt-5">
           <div className="flex flex-wrap items-center gap-4 rounded-lg border border-accent/60 bg-accent-soft px-5 py-4">
             <div className="min-w-60 flex-1">
-              <p className="text-sm font-semibold">Claude has not learnt how {unmeasured === 1 ? 'one of these videos moves' : `${unmeasured} of these videos move`}</p>
-              <p className="mt-0.5 text-xs text-fg-2">Train again so the guide covers their motion.{waiting ? ' It replaces the waiting questions.' : ''} Uses your Claude plan.</p>
+              <p className="text-sm font-semibold">The guide does not cover how {unmeasured === 1 ? 'one of these videos moves' : `${unmeasured} of these videos move`}</p>
+              <p className="mt-0.5 text-xs text-fg-2">Train again to add their motion.{waiting ? ' It replaces the waiting questions.' : ''}</p>
             </div>
-            <Button size="lg" variant="primary" icon={GraduationCap} busy={busy === 'train'} onClick={() => void train()}>Train again</Button>
+            <ActionEditor choice={choice} label="Train with" />
+            <Button size="lg" variant="primary" icon={GraduationCap} disabled={!choice.ready} busy={busy === 'train'} onClick={() => void train()}>Train again</Button>
           </div>
         </div>}
         {(progress || waiting) && <div className="px-6 pt-5">
@@ -215,17 +220,18 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
             )}
           </div>
           {!progress && !waiting && !relearn && <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button size="lg" variant={fresh || !trained ? 'primary' : 'secondary'} icon={GraduationCap} disabled={!style.examples.some((e) => e.kind !== 'missing')} busy={busy === 'train'} onClick={() => void train()}>
-              {!trained ? 'Train Claude' : fresh ? `Train on ${count(fresh, 'new reference')}` : 'Train again'}
+            <Button size="lg" variant={fresh || !trained ? 'primary' : 'secondary'} icon={GraduationCap} disabled={!choice.ready || !style.examples.some((e) => e.kind !== 'missing')} busy={busy === 'train'} onClick={() => void train()}>
+              {!trained ? 'Train' : fresh ? `Train on ${count(fresh, 'new reference')}` : 'Train again'}
             </Button>
-            <p className="text-xs text-fg-3">{trained ? 'You see every change before it is kept.' : 'Claude studies them and writes your style guide. It may ask a few questions.'} Uses your Claude plan.</p>
+            <ActionEditor choice={choice} label="with" />
+            <p className="text-xs text-fg-3">{trained ? 'You see every change before it is kept.' : 'It studies them and writes your style guide. It may ask a few questions.'}</p>
           </div>}
         </Section>
 
         <Section title="The guide">
           {written || byHand ? (
             <>
-              <p className="-mt-2 mb-2 text-xs text-fg-3">Claude follows this in every video that uses the style. Click any part to change it.</p>
+              <p className="-mt-2 mb-2 text-xs text-fg-3">Every video that uses the style follows this. Click any part to change it.</p>
               {STYLE_PARTS.map(([part, label, covers]) => <GuidePart key={part} style={style} part={part} label={label} covers={covers} edit={edit} />)}
               {style.decisions.length > 0 && <div data-testid="style-decisions" className="mt-4">
                 <h4 className="mb-1.5 font-medium">Your decisions</h4>
@@ -233,7 +239,7 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
                   {style.decisions.map((d) => (
                     <li key={d.id} className="group flex items-start gap-2 py-1">
                       <span className="min-w-0 flex-1"><span className="text-fg-3">{d.question}</span> <span className="text-fg-2">{d.answer}</span></span>
-                      <IconButton label="Remove this decision, so Claude can ask again" icon={X} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => void edit({ forget: d.id })} />
+                      <IconButton label="Remove this decision, so training can ask again" icon={X} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => void edit({ forget: d.id })} />
                     </li>
                   ))}
                 </ul>
@@ -241,7 +247,7 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
             </>
           ) : style.proposal && usable(style) ? (
             <div data-testid="first-guide">
-              <p className="-mt-2 mb-2 text-sm text-fg-2">Claude’s first guide. Videos can use it now, and your answers above finish it.</p>
+              <p className="-mt-2 mb-2 text-sm text-fg-2">The first guide. Videos can use it now, and your answers above finish it.</p>
               {STYLE_PARTS.filter(([part]) => workingGuide(style)[part].trim()).map(([part, label]) => (
                 <div key={part} className="grid gap-x-6 gap-y-1.5 border-b border-line py-3.5 last:border-0 lg:grid-cols-[180px_minmax(0,1fr)]">
                   <h4 className="font-medium">{label}</h4><GuideText text={workingGuide(style)[part]} className="text-fg-2" />
@@ -249,7 +255,7 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
               ))}
             </div>
           ) : (
-            <p className="text-fg-2">Claude writes this when you train it.{' '}
+            <p className="text-fg-2">This is written when you train the style.{' '}
               <button type="button" className="underline decoration-line-strong underline-offset-2 hover:text-fg" onClick={() => setByHand(true)}>Write it yourself</button>
             </p>
           )}
@@ -315,7 +321,7 @@ export function Styles() {
     <Page title="Styles" actions={newButton}>
       {!items ? <Spinner label="Loading styles" /> : !items.length ? (
         <Empty big icon={Palette} title="No styles yet" action={newButton}>
-          Add a few videos you love and press Train. Claude learns the style, writes it down, and follows it in every video you use it for.
+          Add a few videos you love and press Train. Made Studio learns the style, writes it down, and follows it in every video you use it for.
         </Empty>
       ) : (
         <MasterDetail width={280}

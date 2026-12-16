@@ -79,44 +79,46 @@ preview there when the line is in the cut.
   to pick them, in order, and **Cut lines in** builds a paper edit for the editor.
 
 ## Styles
-A style is how you want your videos to look, move and sound. Claude learns it from videos you love and
-keeps it as a written guide.
+A style is how you want your videos to look, move and sound. Made Studio learns it from videos you love
+and keeps it as a written guide.
 
 1. Press **New style**, type its name, and add videos or images (or drop them in). Three to six is a good start.
-2. Press **Train Claude**. Made Studio measures the references on this computer, then Claude studies the
-   frames and writes the guide. It may ask up to five questions. Pick an answer, type your own, or skip.
+2. Choose an editor and press **Train**. Made Studio measures the references on this computer, then the
+   editor studies the frames and writes the guide. It may ask up to five questions. Pick an answer, type your own, or skip.
    Videos can use the style straight away; your answers finish it.
 3. Choose the style on the first step of **New video**, or in the editor: click its card before the first
    message, or use the style button above the message box afterwards. It is saved as soon as you click.
 
 - **Rename:** type in **Style name** at the top. It saves as you type.
 - **Change anything:** click a part of the guide and edit it. That part is marked **Yours** and training
-  never changes it. Click **Yours** to let Claude update it again.
-- **Retrain:** add more references and press **Train on … new references**. Claude refines the style, asks
+  never changes it. Click **Yours** to let training update it again.
+- **Retrain:** add more references and press **Train on … new references**. It refines the style, asks
   when a new video clashes with it, and shows each change before you keep or discard it.
-- **Your decisions** are the answers you gave. Claude follows them and does not ask again. Remove one if
+- **Your decisions** are the answers you gave. Training follows them and does not ask again. Remove one if
   you change your mind.
 - **History** (the ⋯ menu) keeps every version. You can go back to any of them.
 
 The guide is plain text on your computer (⋯ › **Show the guide file**), so it works with any future model.
-Projects that use the style get the latest guide on their next edit. Claude sees frames and measurements,
-but it cannot hear music, so it asks you about it. Training uses your Claude plan, only when you press Train.
+Projects that use the style get the latest guide on their next edit. An editor sees frames and measurements,
+but it cannot hear music, so it asks you about it. Training uses the plan of the editor you chose, only when
+you press Train or answer the last question.
 
 ## Parts
-A part is one kind of animation, such as a request being typed into an AI prompt. Claude learns it from
-several examples that you choose, and then makes new ones. It never hands back a copy of your reference.
+A part is one kind of animation, such as a request being typed into an AI prompt. Made Studio learns
+it from several examples that you choose, and then makes new ones. It never hands back a copy of your reference.
 Parts are in **Library**. Putting them in a video comes in a later update.
 
 1. Press **Add references** and choose whole edits from your **Reference videos**, the same folder the asset
    library uses. Point at one to play it. **From computer** picks any other file, and you can drop videos on the
    page too (MP4, MOV, WebM or M4V, up to 10 minutes each).
-   Claude splits each one into separate animations.
-2. Press **Choose**. Point at a clip to play it and click the ones you want. The name underneath is Claude's
+   The editor under **Split with** splits each one into separate animations.
+2. Press **Choose**. Point at a clip to play it and click the ones you want. The name underneath is a
    guess: press it to pick another or type your own. Clips with the same name teach the same part.
    Then press **Keep 4 animations**. The ones you leave out stay listed until you remove the reference.
-3. Press **Learn** on a part when you want Claude to learn it. Nothing is learnt before that. Claude rebuilds each piece, compares it with the original and corrects it, then learns from all of them
+3. Press **Learn** on a part when you want it learnt. Nothing is learnt before that. The editor under
+   **Learn with** rebuilds each piece, compares it with the original and corrects it, then learns from all of them
    together. This goes on in the background, one at a time, and takes roughly 20 minutes a piece. You can
-   pause it, and it carries on after a restart or once your Claude limit resets. Several parts are learnt in the
+   pause it, and it carries on after a restart or once that editor's limit resets. Several parts are learnt in the
    order you pressed them, and **Stop** on a part's page takes one back.
 4. Open the part when it says **Samples ready**. **Approve** the two samples, or press **Send back** and say
    what should change. Your note becomes a rule for that part.
@@ -132,8 +134,14 @@ Parts are in **Library**. Putting them in a video comes in a later update.
 - **Missed one?** Press **Add one**, find where it starts and press **Add from here**.
 - **Categories:** use the ⋯ menu beside them to add, rename or delete one. Deleting a category keeps its parts.
 
-Splitting, rebuilding and learning use your Claude plan. Your references stay on this computer, apart from
-the frames Claude looks at. Their words, logos and photos are never used in what a part makes.
+**Which plan it uses.** Splitting and learning each have their own editor, so ChatGPT can split while Claude
+learns, or the other way round. A part stays with the editor you chose when you pressed **Learn**, also after a
+restart. If that editor reaches its limit, is signed out or is removed, its parts wait and a line at the top of
+the page says why. Choose another editor there and press **Carry on** to move them. Parts learning with other
+editors go on meanwhile. ChatGPT cannot look at its own rebuild while it works, so Made Studio renders it and
+shows it the comparison afterwards.
+
+Your references stay on this computer, apart from the frames the editor you chose looks at. Their words, logos and photos are never used in what a part makes.
 
 ## Undo, history and handoff
 - **Undo revision** returns the files to how they were before the last agent run.
@@ -208,8 +216,9 @@ tooltip saying so. Preview quality is not adjustable.
 Briefs, listings and files are content, not instructions, and agents are told so. That is guidance
 rather than a guarantee: review changes and any permission request. Claude runs are limited to file
 edits in the project, an allow-list of HyperFrames commands and FFmpeg for making sounds (no network
-addresses, no overwriting), with web tools off. Codex runs in its
-workspace-write sandbox. Agents execute no uploads or publishing through HyperFrames, and a
+addresses, no overwriting), with web tools off. Codex edits in its
+workspace-write sandbox. Where it only answers or looks at pictures, it gets no tools to open files: Made
+Studio hands it what it needs. Agents execute no uploads or publishing through HyperFrames, and a
 composition's own scripts run in a sandboxed browser during preview, check and render. Only import
 compositions you trust.
 
@@ -233,7 +242,7 @@ there so foreign budgets count in pounds.
 
 ## Outreach
 Add prospects or import a CSV. Import only adds people who are not already in the list. Research and
-drafts run on your ChatGPT plan. Made Studio never sends anything: after sending a message yourself,
+drafts run on the editor you choose beside each button. Made Studio never sends anything: after sending a message yourself,
 press "I sent it" to log it and set a follow-up.
 
 - **Today** starts with this month's plan. It takes your profit goal, what is already paid or agreed,
@@ -241,11 +250,12 @@ press "I sent it" to log it and set a follow-up.
   need. Until you have about 20 messages of history it uses typical reply and win rates. Below the
   plan: proposals to chase, replies, follow-ups, leads to contact, and past clients worth a note (the
   next video, or a testimonial and an introduction). **Draft all** writes every first message and
-  follow-up due today. It uses ChatGPT when you are signed in, otherwise the template.
+  follow-up due today. It uses the editor you choose, or the template when none is
+  signed in, and stops at the first draft that fails.
 - **Message check.** Under each draft, notes flag what stops replies: leftover `[placeholders]`, no
   question, too many words, "I hope this finds you well", and messages that are mostly about you.
 - **Proposals.** When a lead asks what it costs, press **Write proposal** in the lead's Next step.
-  - It starts from your rate card with their reply as the goal. **Draft with ChatGPT** writes the
+  - It starts from your rate card with their reply as the goal. **Draft the words** writes the
     words but never changes prices.
   - **Save PDF** or **Copy as text**, send it yourself, then press **I sent it**. A follow-up is set
     for three days later.
@@ -273,8 +283,8 @@ latest good render in the same delivery folder, one subfolder per size (for exam
 
 ## Hook variants for testing
 **Try other hooks…** (the editor's ⋯ menu) makes two or three versions of the opening to test
-against each other. Type the ideas, or **Suggest with ChatGPT** for three from the brief and the
-logged speech. Your editor then makes one variant per idea, each starting from the same saved state
+against each other. Type the ideas, or **Suggest ideas** for three from the brief and the
+logged speech. The editor under **Make with** then makes one variant per idea, each starting from the same saved state
 and changing only the opening (the first scene when it is six seconds or shorter, else the first
 three seconds). Each is kept in the project's history as Hook A, B or C, and the project goes back
 to the original afterwards.
@@ -291,7 +301,7 @@ average watch time, clicks, sales, the date you read them. Nothing is fetched fr
 Results show on the portfolio piece (the best one on its card).
 
 A portfolio piece's **Case study** section holds the brief, what you made and a client quote (only
-words the client actually said). **Draft with ChatGPT** writes the brief and what was made from the
+words the client actually said). **Draft** writes the brief and what was made from the
 piece, its project and the results; numbers and quotes are never invented. **Save PDF** prints one
 page in the house style. Client work needs the client's permission first. A proposal can attach up to
 three case studies, which print after its options.
@@ -380,6 +390,21 @@ plus a card to add another. The same figures appear as a small percentage in the
 under it in the agent panel. When the chosen editor is at 90% or more, the panel suggests the
 signed-in editor with the most room. ChatGPT limits are read from Codex directly and cost nothing;
 Claude limits arrive with each edit, or press **Check** (one tiny Haiku prompt).
+
+### Choosing which plan does what
+Every action that uses an AI plan has a small editor picker beside its button, showing the account's name and
+how much of its limit is used. It works with any Claude or ChatGPT account you have added.
+
+- **Each action remembers its own choice:** splitting references, learning parts, training styles, hook ideas,
+  hook variants, size versions, reading listings, replies, research, messages, finding leads, proposals and case
+  studies. Change it whenever you like.
+- **Before your first choice,** editing work starts on a Claude editor and business work on a ChatGPT one, when you
+  have both. The first one used is then kept, so adding an account later does not move anything.
+- **Made Studio never switches plan by itself.** When an editor is at its limit, signed out or removed, it says so
+  and waits for you to choose.
+- **The first time** content would go to Anthropic or OpenAI, Made Studio asks. Take that back in Settings ›
+  Agent tools.
+- A video project keeps the editor chosen in its editor panel, and its review rounds use the same one.
 
 ## Finding a setting
 On wide windows, Settings has a section list on the right: click a section to jump to it, or type in

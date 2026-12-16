@@ -1,7 +1,7 @@
 /**
- * Editing styles: a guide Claude writes by studying reference videos, kept as plain words, measurements,
+ * Editing styles: a guide an editor writes by studying reference videos, kept as plain words, measurements,
  * the user's decisions and key frames. Nothing in it depends on a model, so any editor can follow it.
- * Pure: the measuring and the Claude run live in src/main/style-training.ts.
+ * Pure: the measuring and the run live in src/main/style-training.ts.
  */
 import { z } from 'zod'
 import { motionFacts, motionTarget, targetWords, type Motion, type MotionTarget } from './motion'
@@ -84,14 +84,14 @@ export interface StyleVersion {
   guide: StyleGuide; locked: StylePart[]; decisions: StyleDecision[]; learnt: string[]; trainedAt: string
 }
 
-export interface TrainingProgress { phase: 'measuring' | 'studying' | 'finishing'; done: number; total: number; detail: string }
+export interface TrainingProgress { /** The editor doing it. */ editorId: string; phase: 'measuring' | 'studying' | 'finishing'; done: number; total: number; detail: string }
 
 export const stylePatch = z.object({
   name: z.string().trim().min(1, 'Give the style a name').max(120).optional(),
   part: partSchema.optional(),
   text: z.string().max(PART_MAX).optional(),
   locked: z.boolean().optional(),
-  /** A decision to drop, so it no longer counts and Claude may ask again. */
+  /** A decision to drop, so it no longer counts and may be asked again. */
   forget: z.string().max(40).optional()
 })
 export type StylePatch = z.infer<typeof stylePatch>
@@ -194,7 +194,7 @@ export function referenceFacts(r: RawReference): string {
   return out.join(' ')
 }
 
-// ---------------------------------------------------------------- what Claude is asked
+// ---------------------------------------------------------------- what the editor is asked
 
 export interface StudyReference { name: string; facts: string; frames: string[]; details: string; isNew: boolean }
 
@@ -257,12 +257,12 @@ const partOf = (v: unknown): StylePart | null => partSchema.safeParse(v).data ??
 
 export interface TrainingAnswer { guide: StyleGuide; why: Partial<Record<StylePart, string>>; questions: StyleQuestion[] }
 
-/** Reads Claude's answer, or throws: a style is never half written. */
+/** Reads the editor's answer, or throws: a style is never half written. */
 export function readTraining(answer: string, { questions = true } = {}): TrainingAnswer {
   let data: { guide?: Record<string, unknown>; changes?: unknown; questions?: unknown } | null = null
   try { data = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)) } catch { /* reported below */ }
   const guide = Object.fromEntries(PARTS.map((p) => [p, asText(data?.guide?.[p]).slice(0, PART_MAX)])) as StyleGuide
-  if ((['pacing', 'typography', 'colour', 'motion'] as const).filter((p) => guide[p]).length < 3) throw new Error('Claude did not return a complete style guide. The style has not changed. Try training again.')
+  if ((['pacing', 'typography', 'colour', 'motion'] as const).filter((p) => guide[p]).length < 3) throw new Error('The answer was not a complete style guide. The style has not changed. Try again, or choose another editor.')
   const why: TrainingAnswer['why'] = {}
   for (const c of Array.isArray(data?.changes) ? data.changes as Record<string, unknown>[] : []) {
     const part = partOf(c?.part), reason = oneLine(asText(c?.why)).slice(0, 600)

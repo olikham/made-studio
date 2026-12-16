@@ -474,7 +474,7 @@ export function AgentPanel({ project }: { project: Project }) {
               : <Button variant="primary" icon={agent === 'manual' ? Copy : ArrowUp} busy={sending} disabled={!draft.trim() || !!busy || (agent !== 'manual' && (info?.available === false || !editor?.signedIn))} onClick={send} title={agent === 'claude' || agent === 'codex' ? `Ctrl+Enter · sent to ${agent === 'claude' ? 'Anthropic' : 'OpenAI'} with the files it reads` : 'Ctrl+Enter'}>{agent === 'manual' ? 'Prepare handoff' : 'Send'}</Button>}
           </div>
         </div>
-        {agent === 'codex' && EDIT_ROLES.includes(role) && busy !== 'render' && <p className="mt-1.5 truncate px-1 text-2xs text-fg-3" data-testid="edit-routing-note" title="Claude does the video editing in this studio; ChatGPT is for research and drafts. Pick a Claude editor at the top of this panel.">Video edits are set to go to Claude. Using ChatGPT for this edit.</p>}
+        {agent === 'codex' && EDIT_ROLES.includes(role) && busy !== 'render' && <p className="mt-1.5 truncate px-1 text-2xs text-fg-3" data-testid="edit-routing-note" title="Video edits start on a Claude editor when you have one. Pick any editor at the top of this panel.">Video edits are set to go to Claude. Using ChatGPT for this edit.</p>}
         {(busy === 'render' || agent === 'manual') && <p className="mt-1.5 truncate px-1 text-2xs text-fg-4">{busy === 'render' ? 'Editing is paused while this project renders.' : 'Nothing is sent. You paste the prompt where you choose.'}</p>}
       </div>
 
