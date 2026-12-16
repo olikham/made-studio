@@ -127,8 +127,11 @@ try {
     await s.shot('parts-10-approved')
     await page.getByRole('button', { name: 'Back to all parts' }).click()
     const tile = page.getByTestId('part-tile')
+    await tile.evaluate((el) => { const seen = window.__tile = []; for (const t of ['mouseenter', 'mouseleave']) el.addEventListener(t, (e) => seen.push(`${t} ${e.clientX},${e.clientY}`)); const v = el.querySelector('video'); for (const t of ['play', 'playing', 'pause', 'emptied', 'error']) v.addEventListener(t, () => seen.push(t)) })
     await tile.hover(); await page.waitForTimeout(700)
-    assert(await tile.locator('video').evaluate((v) => !v.paused && v.src.includes('sample.mp4')), 'the tile does not play the sample')
+    const state = await tile.locator('video').evaluate((v) => ({ paused: v.paused, src: v.src.slice(-60), seen: window.__tile }))
+    console.log(`     ${JSON.stringify(state)}`)
+    assert(!state.paused && state.src.includes('sample.mp4'), `the tile does not play the sample: ${JSON.stringify(state)}`)
     assert((await list()).parts[0].approved && !(await list()).parts[0].draft, 'not approved on disk')
   })
 
