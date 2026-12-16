@@ -29,9 +29,9 @@ const folder = () => {
 const reply = (all: string[]) => JSON.stringify({ moves: [{ name: 'settle', value: 0.6, unit: 's' }], fontNote: '', faults: all.filter((f) => f[0] !== '~'), small: all.filter((f) => f[0] === '~') })
 
 /** Runs a rebuild where each render scores the next number and Claude then declares the next faults. */
-async function rebuild(o: { scores?: number[]; faults?: string[][]; checks?: string[][]; askThrows?: Error }) {
+async function rebuild(o: { scores?: number[]; faults?: string[][]; checks?: string[][]; askThrows?: Error; /** Answers to the comparisons, in order, given instead of the faults. Null gives the faults. */ answers?: (string | null)[] }) {
   const dir = folder(), prompts: string[] = [], modes: string[] = []
-  const scores = [...(o.scores ?? [])], faults = [...(o.faults ?? [])], checks = [...(o.checks ?? [])]
+  const scores = [...(o.scores ?? [])], faults = [...(o.faults ?? [])], checks = [...(o.checks ?? [])], answers = [...(o.answers ?? [])]
   let renders = 0, version = 0
   const tools: BuildTools = {
     ask: async (prompt, run) => {
@@ -39,7 +39,7 @@ async function rebuild(o: { scores?: number[]; faults?: string[][]; checks?: str
       prompts.push(prompt); modes.push(run.mode)
       if (prompts.length === 1) return '{"tracks":[{"name":"cursor","frame":3,"box":{"x":1,"y":2,"w":30,"h":30}}]}'
       if (run.mode === 'build') writeFileSync(join(dir, 'rebuild', 'index.html'), `round ${++version}`)
-      return prompt.includes('compare/pairs') ? reply(faults.shift() ?? []) : reply([])
+      return prompt.includes('compare/pairs') ? answers.shift() ?? reply(faults.shift() ?? []) : reply([])
     },
     check: async () => checks.shift() ?? [],
     render: async (_d, out) => { renders++; writeFileSync(out, `video ${version}`) },
@@ -79,6 +79,38 @@ describe('rebuilding an example', () => {
   it('of rounds that measure the same, keeps the latest, which has the most put right', async () => {
     const r = await rebuild({ scores: [0.940, 0.940, 0.915, 0.938], faults: [['a'], ['b'], ['c'], ['Softer blur']] })
     expect(r).toMatchObject({ status: 'weak', score: 0.938, reason: 'Softer blur.', html: 'round 4', video: 'video 4' })
+  })
+
+  // Seen on 16 December 2026: a rebuild that scored 0.982 and passed was marked weaker only because its last answer could not be read.
+  describe('an answer that cannot be read', () => {
+    const CLOSE = { scores: [0.97, 0.975, 0.98, 0.982], faults: [['a'], ['b'], ['c']] }, three = [null, null, null]
+    const cases = { 'no JSON': 'I opened every picture and nothing stands out.', 'broken JSON': '{"moves":[],"faults":["The "faster." pair is sharp"]}', 'no list of faults': '{"moves":[]}', 'faults that are not sentences': '{"faults":[{"what":"Late"}]}' }
+    for (const [name, bad] of Object.entries(cases)) it(`is asked for once more after the last look: ${name}`, async () => {
+      const r = await rebuild({ ...CLOSE, answers: [...three, bad] })
+      expect(r).toMatchObject({ status: 'good', score: 0.982, reason: '', renders: 4, corrections: 3, html: 'round 4' })
+      expect(r.modes.slice(-2)).toEqual(['look', 'look'])
+      expect(r.prompts.at(-1)).toMatch(/could not be read/)
+    })
+    it('faults in the second answer still make it weaker', async () => {
+      expect(await rebuild({ ...CLOSE, faults: [...CLOSE.faults, ['Blur missing']], answers: [...three, 'Sorry'] })).toMatchObject({ status: 'weak', reason: 'Blur missing.' })
+    })
+    it('is not asked for a third time, and is never taken as no faults', async () => {
+      const r = await rebuild({ ...CLOSE, answers: [...three, 'Sorry', 'Sorry'] })
+      expect(r).toMatchObject({ status: 'weak', score: 0.982, reason: 'Claude did not say what it saw in the last comparison.' })
+      expect(r.modes.filter((m) => m === 'look')).toHaveLength(3)
+    })
+    it('from an earlier round that passed is asked for without changing the scene again', async () => {
+      expect(await rebuild({ scores: [0.95], answers: ['Sorry'] })).toMatchObject({ status: 'good', renders: 1, corrections: 1, html: 'round 1' })
+    })
+    it('from an earlier round that did not pass just goes on to the next round', async () => {
+      const r = await rebuild({ scores: [0.5, 0.95], answers: ['Sorry'] })
+      expect(r).toMatchObject({ status: 'good', renders: 2 }); expect(r.modes.filter((m) => m === 'look')).toHaveLength(1)
+    })
+    it('is written to the log, so the cause can be seen', async () => {
+      await rebuild({ ...CLOSE, answers: [...three, 'Nothing stands out to me.'] })
+      const logs = join(sandbox, 'data', 'logs'), text = readdirSync(logs).map((f) => readFileSync(join(logs, f), 'utf8')).join('')
+      expect(text).toMatch(/parts unread answer .*"round":4.*Nothing stands out to me\./)
+    })
   })
 
   it('a failed check goes back to Claude without rendering', async () => {
