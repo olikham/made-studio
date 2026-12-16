@@ -114,15 +114,16 @@ export function Select<T extends string>({ value, onChange, options, label, clas
   )
 }
 
-export type MenuEntry = 'separator' | { label: string; icon?: LucideIcon; onSelect: () => void; danger?: boolean; disabled?: boolean; keys?: string }
+export type MenuEntry = 'separator' | { heading: string } | { label: string; /** Quieter words on the right. */ hint?: string; icon?: LucideIcon; onSelect: () => void; danger?: boolean; disabled?: boolean; keys?: string }
 
 const entries = (list: MenuEntry[], Item: typeof BaseMenu.Item) => {
   // When some entries have icons (a tick on the chosen one, say), the rest keep the same text edge.
-  const indent = list.some((e) => e !== 'separator' && e.icon)
-  return list.map((e, i) => e === 'separator' ? <div key={i} className="mx-1 my-1 h-px bg-line" /> : (
+  const indent = list.some((e) => typeof e === 'object' && 'label' in e && e.icon)
+  return list.map((e, i) => e === 'separator' ? <div key={i} className="mx-1 my-1 h-px bg-line" /> : 'heading' in e ? <div key={i} className="px-2 pt-2 pb-1 text-2xs font-medium text-fg-3">{e.heading}</div> : (
     <Item key={i} onClick={e.onSelect} disabled={e.disabled} className={cx(item, e.danger && 'text-bad')}>
       {e.icon ? <e.icon size={14} strokeWidth={1.75} className={e.danger ? '' : 'text-fg-3'} /> : indent && <span aria-hidden className="w-3.5 shrink-0" />}
       <span className="flex-1 truncate">{e.label}</span>
+      {e.hint && <span className="shrink-0 text-2xs text-fg-3">{e.hint}</span>}
       {e.keys && <Kbd>{e.keys}</Kbd>}
     </Item>
   ))

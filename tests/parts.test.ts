@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampPiece, level, nextJob, partSchema, rangesFrom, shapes, uploadSchema, type ExampleStatus, type Move, type Part, type PartExample, type Piece } from '../src/shared/parts'
+import { animationChoices, clampPiece, level, nextJob, partSchema, rangesFrom, shapes, uploadSchema, type ExampleStatus, type Move, type Part, type PartExample, type Piece } from '../src/shared/parts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const piece = (patch: Partial<Piece> = {}): Piece => ({ id: ID, start: 0, end: 2, what: 'Typing', partId: null, newPart: null, state: 'open', ...patch })
@@ -10,6 +10,44 @@ const part = (patch: Partial<Part> = {}): Part => ({ ...partSchema.parse({ id: I
 const partWith = (n: number, status: ExampleStatus) => part({ examples: Array.from({ length: n }, (_, i) => ex(String(i), status)) })
 
 describe('parts', () => {
+  describe('choosing what animation a piece is', () => {
+    const CATS = ['Text', 'Interface', 'Logo and endings']
+    const names = (c: ReturnType<typeof animationChoices>) => Object.fromEntries(c.map((g) => [g.title, g.choices.map((x) => x.name)]))
+
+    it('offers saved parts, then names used in this video, then common animations', () => {
+      const here = piece({ id: 'a', newPart: { name: 'Box slide', category: 'Text' } }), other = piece({ id: 'b', newPart: { name: 'Bar grow', category: 'Text' } })
+      const groups = animationChoices(here, [here, other], [part({ id: 'p1', name: 'Search bar', category: 'Interface' })], CATS)
+      expect(groups.map((g) => g.title)).toEqual(['Your parts', 'In this video', 'Common animations'])
+      expect(names(groups)).toMatchObject({ 'Your parts': ['Search bar'], 'In this video': ['Bar grow', 'Box slide'], 'Common animations': expect.arrayContaining(['AI prompting', 'Logo reveal']) })
+      expect(groups.flatMap((g) => g.choices).filter((c) => c.chosen).map((c) => c.name)).toEqual(['Box slide'])
+      expect(groups[0].choices[0].patch).toEqual({ partId: 'p1' })
+      expect(groups[1].choices[0].patch).toEqual({ newPart: { name: 'Bar grow', category: 'Text' } })
+    })
+
+    it('never offers one name twice, however it is written', () => {
+      const here = piece({ id: 'a', newPart: { name: 'logo reveal', category: 'Text' } }), other = piece({ id: 'b', newPart: { name: 'ai PROMPTING', category: 'Interface' } })
+      const all = animationChoices(here, [here, other], [part({ id: 'p1', name: 'AI prompting', category: 'Interface' })], CATS).flatMap((g) => g.choices.map((c) => c.name.toLowerCase()))
+      expect(new Set(all).size).toBe(all.length)
+    })
+
+    it('keeps the piece’s own name and the same name in another category apart, so the tick is always right', () => {
+      const here = piece({ id: 'a', newPart: { name: 'AI prompting', category: 'Text' } })
+      const groups = animationChoices(here, [here], [part({ id: 'p1', name: 'AI prompting', category: 'Interface' })], CATS)
+      expect(groups.flatMap((g) => g.choices).filter((c) => c.chosen)).toMatchObject([{ name: 'AI prompting', category: 'Text' }])
+    })
+
+    it('ticks a saved part, and leaves out a group with nothing in it', () => {
+      const here = piece({ partId: 'p1' })
+      expect(animationChoices(here, [here], [part({ id: 'p1' })], CATS).map((g) => [g.title, g.choices.filter((c) => c.chosen).length])).toEqual([['Your parts', 1], ['Common animations', 0]])
+    })
+
+    it('puts a common animation under Uncategorised when its category was deleted', () => {
+      const common = animationChoices(piece(), [], [], ['Text']).at(-1)!.choices
+      expect(common.find((c) => c.name === 'Logo reveal')).toMatchObject({ category: 'Uncategorised' })
+      expect(common.find((c) => c.name === 'Text reveal')).toMatchObject({ category: 'Text' })
+    })
+  })
+
   it('snaps a piece to frames inside the clip, and refuses one under 0.5s, over 20s or without real times', () => {
     expect(clampPiece(piece({ start: 1.01, end: 4.99 }), 4.5, 30)).toMatchObject({ start: 1, end: 4.5 })
     for (const bad of [{ start: 1, end: 1.3 }, { start: 0, end: 25 }, { start: NaN, end: 2 }, { start: 3, end: 1 }]) expect(clampPiece(piece(bad), 30, 30)).toBeNull()

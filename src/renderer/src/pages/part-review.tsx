@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKey, type PointerEvent as ReactPointer } from 'react'
 import { toast } from 'sonner'
 import { ArrowLeft, Check, ChevronDown, Combine, Pause, Play, Plus, X } from 'lucide-react'
-import { MAX_PIECE, MIN_PIECE, UNCATEGORISED, type PartView, type Piece, type UploadView } from '@shared/parts'
+import { animationChoices, MAX_PIECE, MIN_PIECE, UNCATEGORISED, type PartView, type Piece, type UploadView } from '@shared/parts'
 import { api, attempt, cx } from '../lib'
 import { Button, IconButton, Kbd, Menu } from '../ui'
 import { at, calm, count, NameDialog } from './parts-ui'
@@ -72,22 +72,24 @@ function Trimmer({ piece, upload, view, onTrim, onDone }: { piece: Piece; upload
   )
 }
 
-function PartPicker({ piece, parts, categories, onChange }: { piece: Piece; parts: PartView[]; categories: string[]; onChange: (patch: Partial<Piece>) => Promise<boolean> }) {
-  const [naming, setNaming] = useState(false), chosen = parts.find((p) => p.id === piece.partId)
-  const label = chosen?.name ?? piece.newPart?.name ?? 'Choose a part'
+/** Says which animation a piece is, and so which part it teaches. Starts on what Claude thinks it is. */
+function AnimationPicker({ piece, pieces, parts, categories, onOpen, onChange }: { piece: Piece; pieces: Piece[]; parts: PartView[]; categories: string[]; /** Puts this piece on the player, so it is the one being named. */ onOpen: () => void; onChange: (patch: Partial<Piece>) => Promise<boolean> }) {
+  const [naming, setNaming] = useState(false), saved = parts.find((p) => p.id === piece.partId)
+  const label = saved?.name ?? piece.newPart?.name ?? 'Choose an animation'
   return (
-    <>
+    <div className="mt-2">
+      <span aria-hidden className="text-2xs text-fg-3">What animation is this?</span>
       <Menu align="start" trigger={
-        <button type="button" aria-label={`Part: ${label}`} className="flex h-6 max-w-full min-w-0 items-center gap-1 rounded-sm text-xs text-fg-2 hover:text-fg">
-          <span className="truncate">{label}</span>{!chosen && piece.newPart && <span className="shrink-0 text-fg-3">new, in {piece.newPart.category}</span>}<ChevronDown size={12} className="shrink-0 text-fg-3" />
+        <button type="button" onClick={onOpen} aria-label={`What animation is this? ${label}`} className="mt-1 flex h-7 w-full min-w-0 items-center gap-2 rounded-sm border border-line bg-field px-2.5 text-left text-fg transition-colors duration-100 hover:border-line-strong">
+          <span className="min-w-0 flex-1 truncate">{label}</span>{!saved && piece.newPart && <span className="shrink-0 text-2xs text-fg-3">New</span>}<ChevronDown size={13} className="shrink-0 text-fg-3" />
         </button>
       } items={[
-        { label: 'New part', icon: Plus, onSelect: () => setNaming(true) }, ...(parts.length ? ['separator' as const] : []),
-        ...parts.map((p) => ({ label: `${p.name} (${p.category})`, icon: p.id === piece.partId ? Check : undefined, onSelect: () => void onChange({ partId: p.id }) }))
+        { label: 'Type a name…', icon: Plus, onSelect: () => setNaming(true) },
+        ...animationChoices(piece, pieces, parts, categories).flatMap((g) => [{ heading: g.title }, ...g.choices.map((c) => ({ label: c.name, hint: c.category, icon: c.chosen ? Check : undefined, onSelect: () => { if (!c.chosen) void onChange(c.patch) } }))])
       ]} />
-      <NameDialog open={naming} title="New part" action="Use this part" categories={categories} start={{ name: piece.newPart?.name ?? '', category: piece.newPart?.category ?? chosen?.category ?? categories[0] ?? UNCATEGORISED }} onClose={() => setNaming(false)}
+      <NameDialog open={naming} title="Name this animation" action="Use this name" categories={categories} start={{ name: piece.newPart?.name ?? '', category: piece.newPart?.category ?? saved?.category ?? categories[0] ?? UNCATEGORISED }} onClose={() => setNaming(false)}
         onSave={(name, category) => onChange({ newPart: { name, category } })} />
-    </>
+    </div>
   )
 }
 
@@ -196,7 +198,7 @@ export function PartReview({ upload, parts, categories, onBack }: { upload: Uplo
     <div ref={root} tabIndex={-1} onKeyDown={onKey} data-testid="part-review" className="flex h-full min-h-[430px] flex-col outline-none">
       <header className="flex items-center gap-3 border-b border-line px-5 py-3">
         <IconButton label="Back to all parts" keys="Esc" icon={ArrowLeft} onClick={onBack} />
-        <div className="min-w-0 flex-1"><h2 className="truncate text-base font-semibold tracking-[-0.01em]">{upload.name}</h2><p className="text-xs text-fg-3">Keep the moments worth learning. Choose which to keep, then press the button on the right.</p></div>
+        <div className="min-w-0 flex-1"><h2 className="truncate text-base font-semibold tracking-[-0.01em]">{upload.name}</h2><p className="text-xs text-fg-3">Say what animation each piece is, keep the ones you like, then press the button on the right.</p></div>
         <Button variant="primary" busy={busy} disabled={!keptOpen.length} onClick={() => void accept()}>{keptOpen.length ? `Keep ${count(keptOpen.length, 'piece')}` : 'Keep pieces'}</Button>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -235,8 +237,8 @@ export function PartReview({ upload, parts, categories, onBack }: { upload: Uplo
                   <span className="block font-mono text-2xs text-fg-3 tnum">{at(t.start)} to {at(t.end)}</span>
                   <span className={cx('mt-0.5 block', on ? 'font-medium' : 'line-clamp-2 text-fg-2')}>{p.what}</span>
                 </button>
-                {!skipped && <PartPicker piece={p} parts={parts} categories={categories} onChange={(patch) => edit(p.id, patch)} />}
-                <div className="mt-1.5 flex items-center gap-1.5">
+                {!skipped && <AnimationPicker piece={p} pieces={pieces} parts={parts} categories={categories} onOpen={() => { if (!on) select(p.id) }} onChange={(patch) => edit(p.id, patch)} />}
+                <div className="mt-2 flex items-center gap-1.5">
                   <Button size="sm" variant={isKept ? 'primary' : 'secondary'} icon={Check} aria-pressed={isKept} onClick={() => keep(p)}>{isKept ? 'Keeping' : 'Keep'}</Button>
                   <Button size="sm" variant="ghost" icon={X} aria-pressed={skipped} onClick={() => skip(p)}>{skipped ? 'Skipped' : 'Skip'}</Button>
                   <span className="flex-1" />

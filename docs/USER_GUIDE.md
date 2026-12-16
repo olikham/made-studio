@@ -107,11 +107,12 @@ A part is one kind of animation, such as a request being typed into an AI prompt
 several examples that you choose, and then makes new ones. It never hands back a copy of your reference.
 Parts are in **Library**. Putting them in a video comes in a later update.
 
-1. Press **Add references**, or drop videos on the page (MP4, MOV, WebM or M4V, up to 10 minutes each).
+1. Press **Add references** and choose a whole edit, or drop videos on the page (MP4, MOV, WebM or M4V, up to 10 minutes each).
    Claude splits each one into separate animations.
-2. Press **Review**. Each piece plays on a loop. Choose **Keep** or **Skip**, drag the ends to trim it, and
-   pick which part it teaches: one you have, or a new one. Press **Keep 4 pieces** when you are done.
-   Nothing is learnt before that.
+2. Press **Review**. Each piece plays on a loop. Choose **Keep** or **Skip**, and drag the ends to trim it.
+   Under **What animation is this?** Claude has put its own guess. Change it to one of your parts, a name you
+   used in the same video, a common animation, or type your own. Pieces with the same name teach the same part.
+   Press **Keep 4 pieces** when you are done. Nothing is learnt before that.
 3. Claude rebuilds each piece, compares it with the original and corrects it, then learns from all of them
    together. This goes on in the background, one at a time, and takes roughly 20 minutes a piece. You can
    pause it, and it carries on after a restart or once your Claude limit resets.

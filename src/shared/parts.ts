@@ -106,6 +106,31 @@ export function scoreOf(data: unknown): DiffScore | null {
   }
 }
 
+/** Names for the animations most edits are made of. Only names: nothing exists until the user teaches it. */
+const COMMON: [string, string][] = [
+  ['AI prompting', 'Interface'], ['Chat conversation', 'Interface'], ['App screen reveal', 'Interface'], ['Cursor and clicks', 'Interface'], ['Notification pop-up', 'Interface'],
+  ['Text reveal', 'Text'], ['Word-by-word text', 'Text'], ['Number counting up', 'Text'],
+  ['Device mockup', 'Motion graphics'], ['Chart build', 'Motion graphics'], ['Icon animation', 'Motion graphics'],
+  ['Logo reveal', 'Logo and endings'], ['End card', 'Logo and endings'], ['Moving background', 'Backgrounds'], ['Scene transition', 'Transitions']
+]
+export interface AnimationChoice { name: string; category: string; chosen: boolean; /** What to change on the piece. */ patch: Partial<Piece> }
+
+/** What a piece can be called: the user's parts, names already used in the same video, then common ones. Each name once. */
+export function animationChoices(piece: Piece, pieces: Piece[], parts: Pick<Part, 'id' | 'name' | 'category'>[], categories: string[]): { title: string; choices: AnimationChoice[] }[] {
+  const key = (name: string) => name.trim().toLowerCase(), own = piece.partId ? null : piece.newPart
+  const saved = parts.map((p) => ({ name: p.name, category: p.category, chosen: p.id === piece.partId || (!!own && key(own.name) === key(p.name) && own.category === p.category), patch: { partId: p.id } }))
+  const used = new Set(saved.map((c) => key(c.name))), here: AnimationChoice[] = []
+  const named = (name: string, category: string, chosen = false): AnimationChoice => ({ name, category, chosen, patch: { newPart: { name, category } } })
+  // Its own name always shows, even when a part in another category shares it, or nothing would be ticked.
+  if (own && !saved.some((c) => c.chosen)) { here.push(named(own.name, own.category, true)); used.add(key(own.name)) }
+  for (const p of pieces) if (p.id !== piece.id && p.state === 'open' && !p.partId && p.newPart && !used.has(key(p.newPart.name))) { here.push(named(p.newPart.name, p.newPart.category)); used.add(key(p.newPart.name)) }
+  const byName = <T extends { name: string }>(list: T[]) => list.sort((a, b) => a.name.localeCompare(b.name))
+  return [
+    { title: 'Your parts', choices: byName(saved) }, { title: 'In this video', choices: byName(here) },
+    { title: 'Common animations', choices: COMMON.filter(([name]) => !used.has(key(name))).map(([name, category]) => named(name, categories.includes(category) ? category : UNCATEGORISED)) }
+  ].filter((g) => g.choices.length)
+}
+
 const tidy = (n: number) => Math.round(n * 1000) / 1000
 
 /** The piece on exact frames and inside the clip, or null when it cannot be used. */
