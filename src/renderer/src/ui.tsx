@@ -7,8 +7,9 @@ import { Switch as BaseSwitch } from '@base-ui/react/switch'
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
 import { Bot, Briefcase, Check, ChevronDown, FolderKanban, Images, LayoutTemplate, ListVideo, LoaderCircle, Palette, PoundSterling, Radar, Send, Settings, Users, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { statusLabel } from '@shared/mode'
 import { STATUS_LABELS, type ProjectStatus } from '@shared/types'
-import { cx } from './lib'
+import { cx, useBusiness } from './lib'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 const variants: Record<Variant, string> = {
@@ -223,10 +224,11 @@ const STATUS_TONE: Record<ProjectStatus, string> = {
   'client-review': 'bg-warn', revisions: 'bg-bad', approved: 'bg-ok', delivered: 'bg-ok', archived: 'bg-fg-4'
 }
 export const StatusDot = ({ status }: { status: ProjectStatus }) => <span aria-hidden className={cx('size-1.5 shrink-0 rounded-full', STATUS_TONE[status])} />
-export const Status = ({ status }: { status: ProjectStatus }) => (
-  <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-fg-2"><StatusDot status={status} />{STATUS_LABELS[status]}</span>
-)
-export const STATUS_OPTIONS = (Object.keys(STATUS_LABELS) as ProjectStatus[]).map((value) => ({ value, label: STATUS_LABELS[value] }))
+export const Status = ({ status }: { status: ProjectStatus }) => {
+  const business = useBusiness()
+  return <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-fg-2"><StatusDot status={status} />{statusLabel(status, business)}</span>
+}
+export const statusOptions = (business: boolean) => (Object.keys(STATUS_LABELS) as ProjectStatus[]).map((value) => ({ value, label: statusLabel(value, business) }))
 
 /** A cover for something with no picture yet: a soft light in a colour of its own, picked from its name. */
 export function Cover({ name, className, children }: { name: string; className?: string; children?: ReactNode }) {

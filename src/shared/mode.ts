@@ -19,5 +19,9 @@ export const noteSource = (business: boolean) => (business ? 'Client' : 'Feedbac
 /** A review note as shown: ones saved as the client's read as feedback while business is off. */
 export const issueText = (text: string, business: boolean) => (business ? text : text.replace(/^Client: /, 'Feedback: '))
 
+/** A ready-made instruction to an editor, as the user reads it: a video without a client is judged by its viewer. */
+export const plainPrompt = (text: string, business: boolean) => (business ? text
+  : text.replace('a demanding client', 'a demanding viewer').replace('before the client sees this', 'before anyone sees this').replace('a client would notice', 'a viewer would notice'))
+
 /** The name question is asked once, and never when a name is known. */
 export const askName = (s: Pick<Settings, 'nameAsked' | 'businessName'>): boolean => !s.nameAsked && !s.businessName.trim()

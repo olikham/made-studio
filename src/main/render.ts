@@ -450,7 +450,7 @@ export class RenderQueue {
     ].filter(Boolean)
     writeFileAtomic(join(folder, 'README.txt'), sections.length ? `${note.trimEnd()}\n\n${sections.join('\n\n')}\n` : note)
     writeFileAtomic(join(folder, 'delivery.json'), JSON.stringify({
-      project: project.name, client, version, file: name, deliveredAt: deliveredAt.toISOString(),
+      project: project.name, ...(businessTools ? { client } : {}), version, file: name, deliveredAt: deliveredAt.toISOString(),
       settings: job.settings, checks: job.qa, sourceIncluded: includeSource, captions, cover,
       closedIssues: closed.map((i) => i.id), versions: versions.map(({ size, file }) => ({ size, file })),
       hooks: hooks.map(({ name, file }) => ({ name, file }))

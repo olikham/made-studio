@@ -2,10 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force'
 import { Maximize2, Network, Search } from 'lucide-react'
-import { STATUS_LABELS } from '@shared/types'
-import { cx, useApp } from './lib'
+import { statusLabel } from '@shared/mode'
+import { cx, useApp, useBusiness } from './lib'
 import { Button, Empty, IconButton, Input, Segmented } from './ui'
-import { around, KIND_LABEL, KIND_SINGULAR, NODE_KINDS, openNode, refOf, useStudioGraph, type GNode, type NodeKind, type StudioGraph } from './studio-graph'
+import { around, kindsFor, KIND_LABEL, KIND_SINGULAR, NODE_KINDS, openNode, refOf, useStudioGraph, type GNode, type NodeKind, type StudioGraph } from './studio-graph'
 
 type SimNode = GNode & SimulationNodeDatum & { r: number }
 type SimLink = { source: SimNode | string; target: SimNode | string }
@@ -56,6 +56,7 @@ const makeStars = (n: number): Star[] => Array.from({ length: n }, () => ({
 
 export function GraphView() {
   const graph = useStudioGraph()
+  const business = useBusiness()
   const selected = useApp((s) => s.selected)
   const theme = useApp((s) => s.settings?.theme)
   const accent = useApp((s) => s.settings?.accent)
@@ -370,7 +371,7 @@ export function GraphView() {
       </div>
 
       {graph.ready && !graph.nodes.length && (
-        <div className="absolute inset-0"><Empty icon={Network} title="Nothing to connect yet">Clients, projects, assets, editors and invoices appear here as you add them, joined by what links them.</Empty></div>
+        <div className="absolute inset-0"><Empty icon={Network} title="Nothing to connect yet">{business ? 'Clients, projects, assets, editors and invoices' : 'Projects, assets and editors'} appear here as you add them, joined by what links them.</Empty></div>
       )}
 
       <div className="absolute top-3 left-3 flex items-center gap-2">
@@ -391,7 +392,7 @@ export function GraphView() {
       <fieldset className="glass absolute top-3 right-3 flex w-48 flex-col gap-0.5 rounded-[16px] p-2.5">
         <legend className="sr-only">Show in the graph</legend>
         <p aria-hidden className="label px-1 pb-1">Show</p>
-        {NODE_KINDS.map((k) => (
+        {kindsFor(business).map((k) => (
           <label key={k} className={cx('flex h-6 items-center gap-2 rounded-sm px-1 text-xs hover:bg-hover has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent', hidden.includes(k) ? 'text-fg-4' : 'text-fg-2')}>
             <input type="checkbox" checked={!hidden.includes(k)} onChange={() => toggleKind(k)} className="sr-only" />
             <span aria-hidden className="size-2 rounded-full transition-opacity duration-100" style={{ background: `var(--node-${k})`, opacity: hidden.includes(k) ? 0.25 : 1, boxShadow: hidden.includes(k) ? 'none' : `0 0 6px var(--node-${k})` }} />
@@ -422,7 +423,7 @@ function NodeCard({ node, graph }: { node: GNode; graph: StudioGraph }) {
       <div className="border-b border-line p-3">
         <p className="flex items-center gap-1.5 text-2xs text-fg-3">
           <span aria-hidden className="size-1.5 rounded-full" style={{ background: `var(--node-${node.kind})` }} />
-          {KIND_SINGULAR[node.kind]}{node.status && ` · ${STATUS_LABELS[node.status]}`}
+          {KIND_SINGULAR[node.kind]}{node.status && ` · ${statusLabel(node.status, useApp.getState().settings!.businessTools)}`}
         </p>
         <p className="mt-0.5 truncate text-base font-semibold tracking-[-0.01em]">{node.label}</p>
         <Button size="sm" variant="primary" className="mt-2" onClick={() => openNode(node)}>Open</Button>

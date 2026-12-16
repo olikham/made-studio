@@ -44,7 +44,7 @@ export function SaveTemplateDialog({ open, project, onClose, onSaved }: { open: 
         <Field label="Template name"><Input autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="What it is for"><Textarea rows={2} value={description} maxLength={2000} placeholder="Vertical product teaser with kinetic headline and end card" onChange={(e) => setDescription(e.target.value)} /></Field>
         <Field label="Tags" hint="Separate with commas."><Input value={tags} placeholder="product, vertical, kinetic type" onChange={(e) => setTags(e.target.value)} /></Field>
-        <Switch checked={media} onChange={setMedia} label="Include images, audio, fonts and short video" hint="Video files over 100 MB are always left out. Turn off for client footage you must not reuse." />
+        <Switch checked={media} onChange={setMedia} label="Include images, audio, fonts and short video" hint="Video files over 100 MB are always left out. Turn off for footage you must not reuse." />
         {source && <p className="tnum text-2xs text-fg-3">{source.width}×{source.height} · {source.fps} fps · {source.duration}s. Videos made from it keep this size and length.</p>}
       </div>
     </Dialog>

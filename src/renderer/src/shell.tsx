@@ -7,7 +7,7 @@ import {
   PanelLeft, Clock, FileText, Plus, PoundSterling, Radar, Receipt, RotateCw, Scan, Scissors, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
 import { keyLabel } from '@shared/shortcuts'
-import { api, attempt, cx, restart, roughAssembly, useApp, useShortcuts, type Page } from './lib'
+import { api, attempt, cx, restart, roughAssembly, useApp, useBusiness, useShortcuts, type Page } from './lib'
 import { Button, IconButton, Kbd, Tip } from './ui'
 import { startNewStyle } from './style-choice'
 import { importFootage } from './pages/actions'
@@ -45,8 +45,10 @@ export function TitleBar() {
 interface NavItem { page: Page; label: string; icon: LucideIcon }
 interface NavGroup { title: string | null; items: NavItem[] }
 
+const GRAPH: NavItem = { page: 'graph', label: 'Graph', icon: Network }
+
 /** The making side of the app. Business pages sit in their own group below, closed until needed. */
-export const GROUPS: NavGroup[] = [
+const GROUPS: NavGroup[] = [
   { title: null, items: [
     { page: 'home', label: 'Home', icon: House },
     { page: 'projects', label: 'Projects', icon: FolderKanban },
@@ -62,15 +64,17 @@ export const GROUPS: NavGroup[] = [
     { page: 'renders', label: 'Render queue', icon: ListVideo }
   ] }
 ]
-export const BUSINESS: NavItem[] = [
+const BUSINESS: NavItem[] = [
   { page: 'clients', label: 'Clients', icon: Users },
   { page: 'opportunities', label: 'Opportunities', icon: Radar },
   { page: 'outreach', label: 'Outreach', icon: Send },
   { page: 'portfolio', label: 'Portfolio', icon: Briefcase },
   { page: 'finances', label: 'Finances', icon: PoundSterling },
-  { page: 'graph', label: 'Graph', icon: Network }
+  GRAPH
 ]
-export const NAV: NavItem[] = [...GROUPS.flatMap((g) => g.items), ...BUSINESS]
+/** With business off its group is gone, and the graph, which every editor has, sits under Make. */
+const groupsFor = (business: boolean): NavGroup[] => business ? GROUPS : GROUPS.map((g) => (g.title === 'Make' ? { ...g, items: [...g.items, GRAPH] } : g))
+const navFor = (business: boolean): NavItem[] => [...groupsFor(business).flatMap((g) => g.items), ...(business ? BUSINESS : [])]
 
 export const toggleSidebar = () => {
   const collapsed = !useApp.getState().navCollapsed
@@ -84,9 +88,10 @@ export function Sidebar() {
   // The editor needs every pixel: the nav shrinks to its icon rail there.
   const forced = page === 'workspace'
   const collapsed = navCollapsed || forced
+  const business = useBusiness()
   const onBusiness = BUSINESS.some((b) => b.page === page)
   const [businessOpen, setBusinessOpen] = useState(() => localStorage.getItem('business-open') === '1')
-  const showBusiness = businessOpen || onBusiness
+  const showBusiness = business && (businessOpen || onBusiness)
   const active = renders.filter((r) => r.status === 'queued' || r.status === 'rendering').length
   const keys: Partial<Record<Page, string>> = { home: sc.home, projects: sc.projects, workspace: sc.editor, graph: sc.graph, settings: sc.settings }
 
@@ -134,9 +139,9 @@ export function Sidebar() {
       {/* Only the page list scrolls: New video and Settings stay in view in a short window. */}
       <div className="no-scrollbar -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
       <ul className="flex flex-col gap-px">
-        {GROUPS.map((g) => [g.title && heading(g.title), ...g.items.map((i) => row(i))])}
-        {collapsed && <li aria-hidden className="mx-2 my-2 h-px bg-line" />}
-        <li className={collapsed ? '' : 'pt-3'}>
+        {groupsFor(business).map((g) => [g.title && heading(g.title), ...g.items.map((i) => row(i))])}
+        {business && collapsed && <li aria-hidden className="mx-2 my-2 h-px bg-line" />}
+        {business && <li className={collapsed ? '' : 'pt-3'}>
           <button type="button" aria-expanded={showBusiness} onClick={() => { localStorage.setItem('business-open', businessOpen ? '0' : '1'); setBusinessOpen(!businessOpen) }}
             aria-label="Business" disabled={onBusiness}
             className={cx('group flex w-full items-center gap-1 rounded-md transition-colors duration-100 disabled:hover:bg-transparent',
@@ -145,7 +150,7 @@ export function Sidebar() {
               ? <Briefcase size={16} strokeWidth={1.75} className="text-fg-3" />
               : <><span className="text-left">Business</span><ChevronRight size={12} className={cx('opacity-70 transition-[transform,opacity] duration-150 ease-out-strong group-hover:opacity-100', showBusiness && 'rotate-90')} /><span className="h-px flex-1 bg-gradient-to-r from-line to-transparent" /></>}
           </button>
-        </li>
+        </li>}
         {showBusiness && BUSINESS.map((i) => row(i))}
       </ul>
       </div>
@@ -164,7 +169,9 @@ export function CommandMenu() {
   const run = (work: () => unknown) => () => { close(); void work() }
   const app = useApp.getState
   const current = projects.find((p) => p.id === projectId)
-  const clients = useRecords('clients').items ?? []
+  const business = useBusiness()
+  const saved = useRecords('clients').items ?? []
+  const clients = business ? saved : []
   // Spoken moments in every project's footage (V7), asked for once typing pauses.
   const [search, setSearch] = useState('')
   const [said, setSaid] = useState<{ query: string; hits: SpokenHit[] }>({ query: '', hits: [] })
@@ -215,6 +222,7 @@ export function CommandMenu() {
                 })}
                 {entry('Make a new style', Palette, startNewStyle, undefined, 'style new create editing look examples training')}
                 {entry('Add or manage editors', Users, () => app().go('editors'), undefined, 'editors accounts sign in claude chatgpt codex usage limits')}
+                {business && <>
                 {entry('Create a client', UserPlus, () => openDialog('client'), undefined, 'new client customer')}
                 {entry('Add a job listing', Radar, () => openDialog('opportunity'), undefined, 'add opportunity discord job listing')}
                 {entry('Add a prospect', Send, () => openDialog('prospect'), undefined, 'new prospect outreach lead')}
@@ -222,6 +230,7 @@ export function CommandMenu() {
                 {entry('Record an invoice', FileText, () => openDialog('invoice'), undefined, 'invoice bill')}
                 {entry('Record an expense', Receipt, () => openDialog('expense'), undefined, 'expense cost subscription')}
                 {entry('Log time', Clock, () => openDialog('time', current ? { projectId: current.id } : undefined), undefined, 'log time hours tracking')}
+                </>}
                 {entry('Start a video from a template', LayoutTemplate, () => { localStorage.setItem('library-tab', 'templates'); app().go('templates') })}
                 {entry('Run system health check', ShieldCheck, () => app().go('settings'))}
                 {entry(settings?.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', settings?.theme === 'dark' ? Sun : Moon,
@@ -229,7 +238,7 @@ export function CommandMenu() {
               </Command.Group>
               {projects.length > 0 && (
                 <Command.Group heading="Projects">
-                  {projects.map((p) => entry(p.name, Clapperboard, () => app().go('workspace', p.id), p.client, `${p.name} ${p.client} ${p.id}`))}
+                  {projects.map((p) => entry(p.name, Clapperboard, () => app().go('workspace', p.id), business ? p.client : undefined, `${p.name} ${business ? p.client : ''} ${p.id}`))}
                 </Command.Group>
               )}
               {clients.length > 0 && (
@@ -252,7 +261,7 @@ export function CommandMenu() {
                 </Command.Group>
               )}
               <Command.Group heading="Go to">
-                {[...NAV.filter((n) => n.page !== 'workspace'), { page: 'settings' as Page, label: 'Settings', icon: Settings }]
+                {[...navFor(business).filter((n) => n.page !== 'workspace'), { page: 'settings' as Page, label: 'Settings', icon: Settings }]
                   .map((n) => entry(n.label, n.icon, () => app().go(n.page), undefined, `go ${n.label}`))}
               </Command.Group>
             </Command.List>

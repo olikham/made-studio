@@ -9,8 +9,8 @@ import { CAPTION_LOOKS, captionBrand, onAccent, type CaptionLook } from '@shared
 import { VERSION_ASPECTS, VERSION_INFO, aspectOf, versionSize, type VersionAspect } from '@shared/versions'
 import { HOOK_NAMES, hookLabel, type HookState } from '@shared/hooks'
 import { ActionEditor, preferredEditor, useActionEditor } from '../editors'
-import { api, attempt, cx, shortcutFor, timecode, useApp, useShortcuts } from '../lib'
-import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, STATUS_OPTIONS, StatusDot, Switch, Textarea } from '../ui'
+import { api, attempt, cx, shortcutFor, timecode, useApp, useBusiness, useShortcuts } from '../lib'
+import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, StatusDot, Switch, Textarea, statusOptions } from '../ui'
 import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
 import { AgentPanel } from './agent'
 import { LeftPanel } from './left'
@@ -62,6 +62,7 @@ async function exportCaptions(projectId: string) {
 
 /** Captions drawn on the video (W1): choose a look, then they are added as the top track. */
 function CaptionsDialog({ project, open, onClose }: { project: Project; open: boolean; onClose: () => void }) {
+  const business = useBusiness()
   const [look, setLook] = useState<CaptionLook>('clean')
   const [busy, setBusy] = useState(false)
   const brand = captionBrand(project.brand)
@@ -96,7 +97,7 @@ function CaptionsDialog({ project, open, onClose }: { project: Project; open: bo
           </button>
         ))}
       </div>
-      <p className="mt-3 text-2xs text-fg-3">Font {brand.font} · highlight {brand.accent}{project.brand.trim() ? '' : ' (house look; add a brand kit to the client to use theirs)'}</p>
+      <p className="mt-3 text-2xs text-fg-3">Font {brand.font} · highlight {brand.accent}{project.brand.trim() ? '' : business ? ' (house look; add a brand kit to the client to use theirs)' : ' (house look; add brand guidelines in Brief to use yours)'}</p>
     </Dialog>
   )
 }
@@ -280,6 +281,7 @@ function RenderDialog({ project, open, onClose }: { project: Project; open: bool
 }
 
 export function Workspace({ projectId }: { projectId: string }) {
+  const business = useBusiness()
   const sc = useShortcuts()
   const project = useApp((s) => s.projects.find((p) => p.id === projectId))
   const { busy, checking, validation, projectId: open } = useWork()
@@ -349,10 +351,10 @@ export function Workspace({ projectId }: { projectId: string }) {
       {/* The header sits on the sky like every other page; the work sits in four cards below it. */}
       <header className="flex h-12 shrink-0 items-center gap-2.5 pr-0.5 pl-0.5">
         <IconButton label="Back to projects" icon={ArrowLeft} onClick={() => useApp.getState().go('projects')} />
-        <h1 title={`${project.client ? `${project.client} · ` : ''}${project.width}×${project.height} · ${project.fps} fps · ${project.duration}s`} className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em]">{project.name}</h1>
+        <h1 title={`${business && project.client ? `${project.client} · ` : ''}${project.width}×${project.height} · ${project.fps} fps · ${project.duration}s`} className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em]">{project.name}</h1>
         <div className="relative flex shrink-0 items-center">
           <span className="pointer-events-none absolute left-2.5 z-10 flex"><StatusDot status={project.status} /></span>
-          <Select label="Project status" className="w-fit !h-6.5 !rounded-full !border-transparent !bg-transparent !pr-2 !pl-6 !text-xs !text-fg-3 !shadow-none !backdrop-blur-none hover:!bg-hover hover:!text-fg" value={project.status} options={STATUS_OPTIONS}
+          <Select label="Project status" className="w-fit !h-6.5 !rounded-full !border-transparent !bg-transparent !pr-2 !pl-6 !text-xs !text-fg-3 !shadow-none !backdrop-blur-none hover:!bg-hover hover:!text-fg" value={project.status} options={statusOptions(business)}
             onChange={async (status) => { await attempt(() => api('projects.update', { id: project.id, patch: { status } }), 'Status not changed'); await useApp.getState().loadProjects() }} />
         </div>
         <span className="flex-1" />

@@ -3,8 +3,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { BadgeCheck, CircleAlert, ClipboardPaste, CircleCheck, CircleDashed, CircleX, Clock, Film, Plus, ShieldCheck, Wand, Wrench } from 'lucide-react'
 import type { Project, QaState } from '@shared/types'
+import { issueText, plainPrompt } from '@shared/mode'
 import { qaBlockers } from '@shared/formats'
-import { ago, api, attempt, cx, timecode } from '../lib'
+import { ago, api, attempt, cx, timecode, useBusiness } from '../lib'
 import { Button, Dialog, IconButton, Input, Segmented, Spinner, Textarea } from '../ui'
 import { useRecords } from '../pages/business-ui'
 import { parseClientNotes, roundStatus } from '@shared/client-notes'
@@ -28,6 +29,7 @@ export function QaPanel({ project }: { project: Project }) {
   const checking = useWork((w) => w.checking)
   const validation = useWork((w) => w.validation)
   const busy = useWork((w) => w.busy)
+  const business = useBusiness()
   const [qa, setQa] = useState<QaState | null>(null)
   const [text, setText] = useState('')
   const [stamp, setStamp] = useState(true)
@@ -35,7 +37,7 @@ export function QaPanel({ project }: { project: Project }) {
   const [notes, setNotes] = useState('')
   // Revision rounds agreed in the accepted proposal this project came from, if any.
   const proposals = useRecords('proposals').items ?? []
-  const deal = proposals.find((p) => p.projectId === project.id && p.status === 'accepted')
+  const deal = business && proposals.find((p) => p.projectId === project.id && p.status === 'accepted')
   const included = deal ? deal.packages[deal.chosen >= 0 ? deal.chosen : deal.recommended]?.revisions ?? null : null
   const load = useCallback(async () => setQa((await attempt(() => api('qa.get', { projectId: project.id }), 'Could not read QA')) ?? null), [project.id])
   useEffect(() => { void load() }, [load, version, validation])
@@ -84,30 +86,30 @@ export function QaPanel({ project }: { project: Project }) {
           <Row ok warn={qa.scenesOpen > 0} label="Storyboard" detail={qa.scenesOpen ? `${qa.scenesOpen} scenes not approved` : 'All scenes approved, or no storyboard'} />
         </ul>
         <div className="mt-3 flex flex-col gap-1.5">
-          <Button icon={Wand} onClick={() => { role('qa'); useWork.setState({ range: null, draft: 'Review the current video as a demanding client and a senior motion designer would. Run hyperframes check and hyperframes snapshot --review, then study every review image against the quality bar in CLAUDE.md, the brief, studio/DIRECTION.md and the house style if one fits: pacing, hierarchy, readability, safe areas, clipping, contrast, spelling and audio sync. Record each problem in studio/QA.md with its timestamp, worst first, including weak moments that are not strictly errors. Do not edit composition files.' }) }}>Ask the editor for a QA review</Button>
+          <Button icon={Wand} onClick={() => { role('qa'); useWork.setState({ range: null, draft: plainPrompt('Review the current video as a demanding client and a senior motion designer would. Run hyperframes check and hyperframes snapshot --review, then study every review image against the quality bar in CLAUDE.md, the brief, studio/DIRECTION.md and the house style if one fits: pacing, hierarchy, readability, safe areas, clipping, contrast, spelling and audio sync. Record each problem in studio/QA.md with its timestamp, worst first, including weak moments that are not strictly errors. Do not edit composition files.', business) }) }}>Ask the editor for a QA review</Button>
         </div>
       </section>
 
       <section aria-label="Issues" className="flex min-h-0 flex-col">
         <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1">
           <h3 className="label flex-1 whitespace-nowrap">Issues · {open.length} open</h3>
-          {qa.rounds > 0 && (() => { const r = roundStatus(qa.rounds, included); return (
-            <span data-testid="revision-round" title={r.over ? 'This round is beyond what the proposal included.' : 'Client revision rounds so far'}
+          {qa.rounds > 0 && (() => { const r = roundStatus(qa.rounds, included, business); return (
+            <span data-testid="revision-round" title={r.over ? 'This round is beyond what the proposal included.' : business ? 'Client revision rounds so far' : 'Revision rounds so far'}
               className={cx('tnum shrink-0 truncate rounded-sm px-1.5 py-0.5 text-2xs', r.over ? 'bg-warn-soft text-warn' : 'bg-hover text-fg-2')}>{r.label}</span>
           ) })()}
-          <Button size="sm" icon={ClipboardPaste} onClick={() => setPasting(true)}>Paste client notes</Button>
+          <Button size="sm" icon={ClipboardPaste} onClick={() => setPasting(true)}>{business ? 'Paste client notes' : 'Paste feedback'}</Button>
           <Button size="sm" icon={Wrench} disabled={!open.length} onClick={() => {
             role('revision')
-            useWork.setState({ range: null, draft: `Fix these QA issues from studio/QA.md with the smallest correct change each, then tick them ("- [x]") in studio/QA.md and run hyperframes check:\n${open.map((i) => `- ${i.time !== null ? `${timecode(i.time)} ` : ''}${i.text}`).join('\n')}` })
+            useWork.setState({ range: null, draft: `Fix these QA issues from studio/QA.md with the smallest correct change each, then tick them ("- [x]") in studio/QA.md and run hyperframes check:\n${open.map((i) => `- ${i.time !== null ? `${timecode(i.time)} ` : ''}${issueText(i.text, business)}`).join('\n')}` })
           }}>Send open issues to editor</Button>
         </div>
         <ul className="min-h-0 flex-1 overflow-auto px-2">
           {!qa.issues.length && <li className="py-6 text-center text-xs text-fg-3">No issues recorded. Add one below, or ask the editor for a QA review.</li>}
           {qa.issues.map((i) => (
             <li key={i.id} data-issue={i.done ? 'done' : 'open'} className="flex items-start gap-2 border-b border-line py-1.5">
-              <input type="checkbox" aria-label={`Resolved: ${i.text}`} className="mt-0.5 accent-(--accent)" checked={i.done} onChange={(e) => void call(() => api('qa.issue', { projectId: project.id, id: i.id, done: e.target.checked }), 'Not updated')} />
+              <input type="checkbox" aria-label={`Resolved: ${issueText(i.text, business)}`} className="mt-0.5 accent-(--accent)" checked={i.done} onChange={(e) => void call(() => api('qa.issue', { projectId: project.id, id: i.id, done: e.target.checked }), 'Not updated')} />
               {i.time !== null && <button type="button" onClick={() => seek(i.time!)} className="tnum shrink-0 rounded-sm bg-accent-soft px-1 font-mono text-2xs text-accent">{timecode(i.time)}</button>}
-              <span className={cx('selectable min-w-0 flex-1 text-xs', i.done && 'text-fg-4 line-through')}>{i.text}</span>
+              <span className={cx('selectable min-w-0 flex-1 text-xs', i.done && 'text-fg-4 line-through')}>{issueText(i.text, business)}</span>
             </li>
           ))}
         </ul>
@@ -118,14 +120,14 @@ export function QaPanel({ project }: { project: Project }) {
         </form>
       </section>
 
-      <Dialog open={pasting} onClose={() => setPasting(false)} width={560} title="Paste client notes"
-        description="Paste their notes as they sent them. Each line becomes an issue, with its time when it has one (0:04, 0:04-0:07, at 12s). This counts as one revision round."
+      <Dialog open={pasting} onClose={() => setPasting(false)} width={560} title={business ? 'Paste client notes' : 'Paste feedback'}
+        description="Paste the notes as they were sent. Each line becomes an issue, with its time when it has one (0:04, 0:04-0:07, at 12s). This counts as one revision round."
         footer={<>
           <span className="mr-auto text-2xs text-fg-3">{notes.trim() ? `${parseClientNotes(notes).length} issues, ${parseClientNotes(notes).filter((n) => n.time !== null).length} with times` : ''}</span>
           <Button variant="ghost" onClick={() => setPasting(false)}>Cancel</Button>
-          <Button variant="primary" disabled={!notes.trim()} onClick={() => void call(() => api('qa.clientNotes', { projectId: project.id, text: notes }), 'Notes not added').then(() => { setPasting(false); setNotes(''); toast.success('Client notes added', { description: 'Send open issues to the editor when you are ready.' }) })}>Add as issues</Button>
+          <Button variant="primary" disabled={!notes.trim()} onClick={() => void call(() => api('qa.clientNotes', { projectId: project.id, text: notes }), 'Notes not added').then(() => { setPasting(false); setNotes(''); toast.success(business ? 'Client notes added' : 'Feedback added', { description: 'Send open issues to the editor when you are ready.' }) })}>Add as issues</Button>
         </>}>
-        <Textarea aria-label="Client notes" rows={9} value={notes} placeholder={'0:04 logo bigger\n0:12 cut the um\nLove the music!'} onChange={(e) => setNotes(e.target.value)} />
+        <Textarea aria-label={business ? 'Client notes' : 'Feedback'} rows={9} value={notes} placeholder={'0:04 logo bigger\n0:12 cut the um\nLove the music!'} onChange={(e) => setNotes(e.target.value)} />
       </Dialog>
 
       <section aria-label="Checklist and sign-off" className="flex min-h-0 flex-col overflow-auto p-2">
@@ -146,9 +148,9 @@ export function QaPanel({ project }: { project: Project }) {
             <>
               <Button variant="primary" icon={BadgeCheck} disabled={blockers.length > 0 || !!busy} onClick={async () => {
                 const next = await attempt(() => api('qa.signOff', { projectId: project.id }), 'Not signed off')
-                if (next) { setQa(next); toast.success('Internal QA passed', { description: 'Checkpoint saved and the project moved to client review.' }) }
+                if (next) { setQa(next); toast.success('Internal QA passed', { description: business ? 'Checkpoint saved and the project moved to client review.' : 'Checkpoint saved. The project is out for review.' }) }
               }}>Sign off internal QA</Button>
-              <p className="mt-1.5 text-2xs text-fg-3">{blockers.length ? `Still needed: ${blockers.join(' · ')}` : 'Saves a checkpoint and moves the project to client review.'}</p>
+              <p className="mt-1.5 text-2xs text-fg-3">{blockers.length ? `Still needed: ${blockers.join(' · ')}` : business ? 'Saves a checkpoint and moves the project to client review.' : 'Saves a checkpoint and marks the project as out for review.'}</p>
             </>
           )}
         </div>

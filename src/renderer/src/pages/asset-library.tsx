@@ -370,7 +370,7 @@ function Detail({ item, projectId, setProjectId, onClose, reload }: {
             options={CATEGORIES.filter((c) => fits(item.kind, c.id)).map((c) => ({ value: c.id, label: c.label }))} />
         </Field>
         <Field label="Tags" hint="Separate with commas. Search finds them.">
-          <Input key={`t-${item.id}`} defaultValue={item.tags.join(', ')} placeholder="logo, upbeat, client kit" aria-label="Tags"
+          <Input key={`t-${item.id}`} defaultValue={item.tags.join(', ')} placeholder="logo, upbeat, brand kit" aria-label="Tags"
             onBlur={(e) => { const tags = parseTags(e.target.value); if (tags.join() !== item.tags.join()) void update({ tags }) }} />
         </Field>
         <Field label="Licence and source">

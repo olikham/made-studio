@@ -3,7 +3,7 @@ import { FileText, Images, Layers, LoaderCircle, Paperclip, ScrollText, SlidersH
 import type { FootageLog } from '@shared/footage'
 import { FOOTAGE_FOCUS, FootageBadge, FootageDialog, footageFocus } from './footage'
 import type { Project, ProjectInput } from '@shared/types'
-import { api, attempt, bytes, cx, timecode, useApp } from '../lib'
+import { api, attempt, bytes, cx, timecode, useApp, useBusiness } from '../lib'
 import { Button, ContextMenu, Empty, Field, IconButton, Input, Segmented, Select, Textarea } from '../ui'
 import { assetMenu, KIND_ICON, useAssets } from '../pages/assets'
 import { droppedPaths, importFootage, importPaths } from '../pages/actions'
@@ -147,6 +147,7 @@ const BRIEF: { key: keyof ProjectInput; label: string; rows?: number; type?: str
 ]
 
 function Brief({ project }: { project: Project }) {
+  const business = useBusiness()
   const [saved, setSaved] = useState(false)
   useEffect(() => { if (!saved) return; const t = setTimeout(() => setSaved(false), 1600); return () => clearTimeout(t) }, [saved])
   const save = async (key: keyof ProjectInput, type: string | undefined, value: string) => {
@@ -165,8 +166,8 @@ function Brief({ project }: { project: Project }) {
         <Select label="Style" value={styles.some((s) => s.id === project.styleId) ? project.styleId : ''} onChange={(v) => void save('styleId', undefined, v)}
           options={[{ value: '', label: 'No saved style' }, ...styles.map((s) => ({ value: s.id, label: s.name }))]} />
       </Field>
-      {BRIEF.map((f) => (
-        <Field key={f.key} label={f.label}>
+      {BRIEF.filter((f) => business || (f.key !== 'client' && f.key !== 'price')).map((f) => (
+        <Field key={f.key} label={f.key === 'brief' && !business ? 'Brief and script' : f.label}>
           {f.rows ? <Textarea rows={f.rows} defaultValue={String(project[f.key])} onBlur={(e) => void save(f.key, f.type, e.target.value)} />
             : <Input type={f.type ?? 'text'} step="any" defaultValue={String(project[f.key] || '')} onBlur={(e) => void save(f.key, f.type, e.target.value)} />}
         </Field>

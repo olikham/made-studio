@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { pageFor } from '@shared/mode'
 import { comboOf, resolveShortcuts, SHORTCUTS, type ShortcutId } from '@shared/shortcuts'
 import { toast } from 'sonner'
 import type { AgentInfo, Bridge, Editor, Project, RenderJob, Settings, StudioEvent } from '@shared/types'
@@ -89,7 +90,7 @@ export const useApp = create<AppState>((set, get) => ({
   selected: null,
   go(page, projectId) {
     if (projectId) localStorage.setItem('last-project', projectId)
-    set({ page, palette: false, ...(projectId ? { projectId } : {}) })
+    set({ page: pageFor(page, get().settings?.businessTools ?? false), palette: false, ...(projectId ? { projectId } : {}) })
   },
   select(ref) { set({ selected: ref }) },
   async loadProjects() { await attempt(async () => set({ projects: await api('projects.list') }), 'Could not load projects') },
@@ -98,13 +99,18 @@ export const useApp = create<AppState>((set, get) => ({
   async loadEditors() { await attempt(async () => set({ editors: await api('editors.list') }), 'Could not check the editors') },
   async saveSettings(patch) {
     const settings = await attempt(() => api('settings.set', patch), 'Setting not saved')
-    if (settings) set({ settings })
+    if (!settings) return
+    // Turned off: nothing about business may stay chosen or open.
+    set(settings.businessTools ? { settings } : { settings, page: pageFor(get().page, false), businessDialog: null, clientChoice: null, proposalChoice: null })
   },
   upsertRender(job) {
     const rest = get().renders.filter((r) => r.id !== job.id)
     set({ renders: [job, ...rest].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) })
   }
 }))
+
+/** Whether the business side is switched on. */
+export const useBusiness = () => useApp((s) => s.settings?.businessTools ?? false)
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
 

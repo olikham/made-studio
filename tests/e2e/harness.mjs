@@ -9,7 +9,8 @@ export const work = join(root, '.e2e')
 export const shots = join(work, 'shots')
 const electron = createRequire(import.meta.url)('electron')
 
-export async function launch(name = 'main', env = {}) {
+/** Most checks cover the whole app, so a new install starts with business on; `asNew` leaves it as a first-time user sees it. */
+export async function launch(name = 'main', env = {}, { asNew = false } = {}) {
   mkdirSync(shots, { recursive: true })
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE'))
   const app = await _electron.launch({
@@ -25,7 +26,14 @@ export async function launch(name = 'main', env = {}) {
   const errors = []
   page.on('console', (m) => m.type() === 'error' && errors.push(/Failed to load resource/.test(m.text()) ? `${m.text()} ${m.location().url}` : m.text()))
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.getByRole('navigation', { name: 'Main' }).waitFor({ timeout: 30_000 })
+  // Found by selector, since an open dialog hides the rest of the page from roles.
+  const ready = () => page.locator('nav[aria-label="Main"]').waitFor({ timeout: 30_000 })
+  await ready()
+  if (!asNew && await page.evaluate(async () => {
+    if ((await window.studio.invoke('settings.get')).nameAsked) return false
+    await window.studio.invoke('settings.set', { nameAsked: true, businessTools: true })
+    return true
+  })) { await page.reload(); await ready() }
   return {
     app, page, errors,
     call: (channel, input) => page.evaluate(([c, i]) => window.studio.invoke(c, i), [channel, input]),

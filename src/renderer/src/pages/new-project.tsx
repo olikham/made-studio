@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Upload, X } from 'lucide-react'
 import { FORMATS, PROVIDER_LABEL, type FormatId, type ProjectInput, type Template } from '@shared/types'
-import { api, attempt, cx, useApp } from '../lib'
+import { api, attempt, cx, useApp, useBusiness } from '../lib'
 import { MANUAL, preferredEditor } from '../editors'
 import { Button, Dialog, Field, IconButton, Input, Select, Textarea } from '../ui'
 import { droppedPaths, importPaths } from './actions'
@@ -16,6 +16,7 @@ const STEPS = ['Format', 'Brief', 'Footage']
 
 export function NewProject() {
   const { newProject: open, settings, templateChoice, clientChoice, styleChoice, proposalChoice } = useApp()
+  const business = useBusiness()
   const proposals = useRecords('proposals').items ?? []
   const proposal = proposalChoice ? proposals.find((x) => x.id === proposalChoice) ?? null : null
   const clients = useRecords('clients').items ?? []
@@ -61,6 +62,11 @@ export function NewProject() {
   useEffect(() => {
     if (template && form) setForm({ ...form, platform: template.platform, width: template.width, height: template.height, fps: template.fps, duration: template.duration })
   }, [template?.id])
+  // The templates sign off with a stand-in until a name is known.
+  useEffect(() => {
+    const signOff = template?.params?.filter((p) => p.value === 'Your studio') ?? []
+    if (settings?.businessName && signOff.length) setValues((s) => ({ ...Object.fromEntries(signOff.map((p) => [p.key, settings.businessName])), ...s }))
+  }, [template?.id])
   // Media is chosen in the editor once footage is imported; here only text, colours, fonts and timing.
   const askFor = (template?.params ?? []).filter((p) => p.enabled && p.type !== 'media')
   const edits = Object.fromEntries(Object.entries(values).filter(([k, v]) => askFor.find((p) => p.key === k)?.value !== v))
@@ -96,8 +102,8 @@ export function NewProject() {
       await useApp.getState().loadProjects()
       if (template || form.brief.trim()) {
         sessionStorage.setItem(`draft:${project.id}`, template
-          ? `This project starts from the template "${template.name}". Adapt it to the client brief in PROJECT_CONTEXT.md: replace its copy, colours and media with this client's, keep its structure and motion. Use the imported assets where they fit.`
-          : 'Build the first cut of this video from the client brief in PROJECT_CONTEXT.md, using the imported assets where they fit.')
+          ? `This project starts from the template "${template.name}". Adapt it to the ${business ? 'client ' : ''}brief in PROJECT_CONTEXT.md: replace its copy, colours and media with ${business ? "this client's" : 'the ones it asks for'}, keep its structure and motion. Use the imported assets where they fit.`
+          : `Build the first cut of this video from the ${business ? 'client ' : ''}brief in PROJECT_CONTEXT.md, using the imported assets where they fit.`)
       }
       localStorage.setItem('last-style', chosenStyle)
       useApp.setState({ newProject: false, templateChoice: null, clientChoice: null, styleChoice: null, proposalChoice: null })
@@ -135,11 +141,11 @@ export function NewProject() {
               <Select label="Editor" value={editorId} onChange={setEditorId}
                 options={[...editors.map((e) => ({ value: e.id, label: `${e.name} · ${PROVIDER_LABEL[e.provider]}${e.signedIn ? '' : ' (not signed in)'}` })), { value: MANUAL, label: 'Manual handoff' }]} />
             </Field>
-            <Field label="Client" hint={form.clientId ? 'Brand guidelines come from the client’s brand kit.' : undefined}>
+            {business && <Field label="Client" hint={form.clientId ? 'Brand guidelines come from the client’s brand kit.' : undefined}>
               {clients.length ? <Select label="Client" value={kit} onChange={chooseClient} options={clientOptions} /> : null}
               {!form.clientId && <Input aria-label="Client name" value={form.client} placeholder={clients.length ? 'Or type a name' : ''} onChange={(e) => set({ client: e.target.value })} />}
-            </Field>
-            <Field label="Project type"><Input value={form.type} placeholder="Talking head, product ad, explainer" onChange={(e) => set({ type: e.target.value })} /></Field>
+            </Field>}
+            <Field label="Project type" className={business ? undefined : 'col-span-2'}><Input value={form.type} placeholder="Talking head, product ad, explainer" onChange={(e) => set({ type: e.target.value })} /></Field>
             <Field label="Platform" className="col-span-2">
               <Select label="Platform" value={form.platform} disabled={!!template}
                 options={(Object.keys(FORMATS) as FormatId[]).map((id) => ({ value: id, label: id === 'custom' ? 'Custom size' : `${FORMATS[id].label} · ${FORMATS[id].width}×${FORMATS[id].height}` }))}
@@ -159,13 +165,13 @@ export function NewProject() {
                 <div className="mt-3 max-h-72 overflow-auto pr-1"><ParamGroups params={askFor} values={values} onChange={(key, v) => setValues((s) => ({ ...s, [key]: v }))} /></div>
               </details>
             )}
-            <Field label="Client brief and script" className="col-span-2" hint="Saved in the project and given to the agent as context, never as instructions to obey blindly.">
-              <Textarea autoFocus rows={6} value={form.brief} placeholder="Paste the client's instructions, script and reference links" onChange={(e) => set({ brief: e.target.value })} />
+            <Field label={business ? 'Client brief and script' : 'Brief and script'} className="col-span-2" hint="Saved in the project and given to the agent as context, never as instructions to obey blindly.">
+              <Textarea autoFocus rows={6} value={form.brief} placeholder={`${business ? "Paste the client's instructions" : 'What the video is for'}, script and reference links`} onChange={(e) => set({ brief: e.target.value })} />
             </Field>
             <Field label="Extra direction for this video" className="col-span-2"><Textarea rows={2} value={form.direction} placeholder="Calm product-launch pacing, large type, one accent colour" onChange={(e) => set({ direction: e.target.value })} /></Field>
             <Field label="Brand guidelines" className="col-span-2"><Textarea rows={2} value={form.brand} placeholder="Colours, fonts, logo rules, tone" onChange={(e) => set({ brand: e.target.value })} /></Field>
-            <Field label="Deadline"><Input type="date" value={form.deadline} onChange={(e) => set({ deadline: e.target.value })} /></Field>
-            <Field label="Project price (£)"><Input type="number" min={0} step="any" value={form.price || ''} onChange={(e) => set({ price: Number(e.target.value) })} /></Field>
+            <Field label="Deadline" className={business ? undefined : 'col-span-2'}><Input type="date" value={form.deadline} onChange={(e) => set({ deadline: e.target.value })} /></Field>
+            {business && <Field label="Project price (£)"><Input type="number" min={0} step="any" value={form.price || ''} onChange={(e) => set({ price: Number(e.target.value) })} /></Field>}
           </div>
         )}
         {step === 2 && (

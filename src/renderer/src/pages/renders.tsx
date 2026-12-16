@@ -5,7 +5,7 @@ import NumberFlow from '@number-flow/react'
 import { toast } from 'sonner'
 import { CircleCheck, CircleAlert, CircleX, FileText, Film, FolderOpen, Columns2, Ellipsis, ImageIcon, MessageSquareText, PackageCheck, Play, RotateCcw, Square } from 'lucide-react'
 import { FORMATS, type RenderJob } from '@shared/types'
-import { ago, api, attempt, bytes, cx, duration, useApp } from '../lib'
+import { ago, api, attempt, bytes, cx, duration, useApp, useBusiness } from '../lib'
 import { HOOK_NAMES, hookLabel } from '@shared/hooks'
 import { Button, Dialog, Empty, Menu, Page, Progress, Spinner, Switch } from '../ui'
 import { CompareDialog } from './compare'
@@ -35,9 +35,10 @@ export function CoverDialog({ job, open, onClose }: { job: RenderJob; open: bool
     setFrames(null); setChosen(null); setTyped('')
     void attempt(() => api('covers.candidates', { id: job.id }), 'Could not read frames from the render').then((list) => setFrames(list ?? []))
   }, [open, job.id])
+  const business = useBusiness()
   const time = typed.trim() ? Number(typed) : chosen
   return (
-    <Dialog open={open} onClose={onClose} title="Choose a cover" width={860} description="Saved beside the render as a full-size PNG and a 1280-pixel JPEG. It goes in the delivery folder and becomes the portfolio thumbnail."
+    <Dialog open={open} onClose={onClose} title="Choose a cover" width={860} description={`Saved beside the render as a full-size PNG and a 1280-pixel JPEG. It goes in the delivery folder${business ? ' and becomes the portfolio thumbnail' : ''}.`}
       footer={<>
         <label className="mr-auto flex items-center gap-2 text-xs text-fg-3">Or a moment
           <input aria-label="Cover moment in seconds" inputMode="decimal" value={typed} onChange={(e) => setTyped(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="seconds" className="tnum h-7 w-20 rounded-sm border border-line bg-field px-2 text-fg" />
@@ -68,11 +69,12 @@ export function CoverDialog({ job, open, onClose }: { job: RenderJob; open: bool
 
 /** Makes the offline review page for a render and shows the folder. */
 function ReviewDialog({ job, open, onClose }: { job: RenderJob; open: boolean; onClose: () => void }) {
+  const business = useBusiness()
   const [zip, setZip] = useState(true)
   const [busy, setBusy] = useState(false)
   return (
     <Dialog open={open} onClose={onClose} title="Make a review page"
-      description="A folder with this video and a page the client opens in any browser. They pause, write notes at moments and copy them back to you. Nothing is uploaded or sent: you send the folder or zip yourself."
+      description={`A folder with this video and a page ${business ? 'the client opens' : 'that opens'} in any browser. ${business ? 'They' : 'Whoever watches can'} pause, write notes at moments and copy them back to you. Nothing is uploaded or sent: you send the folder or zip yourself.`}
       footer={<>
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         <Button variant="primary" busy={busy} onClick={async () => {
@@ -81,7 +83,7 @@ function ReviewDialog({ job, open, onClose }: { job: RenderJob; open: boolean; o
           setBusy(false)
           if (!made) return
           onClose()
-          toast.success('Review page ready', { description: 'When the notes come back, paste them into QA → Client notes.', action: { label: 'Show', onClick: () => void api('shell.reveal', { path: made.zip ?? made.page }) } })
+          toast.success('Review page ready', { description: `When the notes come back, paste them into QA${business ? ' → Client notes' : ''}.`, action: { label: 'Show', onClick: () => void api('shell.reveal', { path: made.zip ?? made.page }) } })
         }}>Make review page</Button>
       </>}>
       <Switch checked={zip} onChange={setZip} label="Also make a .zip" hint="One file to attach or upload yourself. The folder stays too." />
@@ -91,6 +93,7 @@ function ReviewDialog({ job, open, onClose }: { job: RenderJob; open: boolean; o
 }
 
 export function RenderRow({ job }: { job: RenderJob }) {
+  const business = useBusiness()
   const [cover, setCover] = useState(false)
   const [review, setReview] = useState(false)
   const [compare, setCompare] = useState<RenderJob | null>(null)
@@ -140,7 +143,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
               ]} />
             <Button size="sm" icon={PackageCheck} onClick={() => {
               setSeen([]); setBalance(null); setInvoice(true); setDeliver(true)
-              void api('invoices.balance', { projectId: job.projectId }).then(setBalance, () => setBalance(null))
+              if (business) void api('invoices.balance', { projectId: job.projectId }).then(setBalance, () => setBalance(null))
             }}>Deliver</Button>
           </>}
           <Button size="sm" variant="ghost" icon={FolderOpen} aria-label="Open output folder" onClick={() => void attempt(() => api('shell.openPath', { path: job.output.replace(/[\\/][^\\/]+$/, '') }), 'Folder unavailable')}>Folder</Button>
@@ -176,7 +179,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
         {job.url && <video src={job.url} controls autoPlay className="max-h-[70vh] w-full rounded-md bg-stage" />}
         <p className="mt-2 text-xs text-fg-3">{job.settings.format === 'mov' ? 'MOV (ProRes) may not play here. Open the folder to play it in a desktop player.' : ''}</p>
       </Dialog>
-      <Dialog open={deliver} onClose={() => setDeliver(false)} title="Deliver this render" description="Makes a new versioned folder under your export directory: the video, captions from the logged speech, the cover if you chose one, and a README for the client. Nothing is sent to anyone."
+      <Dialog open={deliver} onClose={() => setDeliver(false)} title="Deliver this render" description={`Makes a new versioned folder under your export directory: the video, captions from the logged speech, the cover if you chose one, and a README${business ? ' for the client' : ''}. Nothing is sent to anyone.`}
         footer={<>
           <Button variant="ghost" onClick={() => setDeliver(false)}>Cancel</Button>
           <Button variant="primary" disabled={seen.length < VISUAL_CHECKS.length || worst === 'fail'} onClick={async () => {
@@ -184,7 +187,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
             if (!folder) return
             setDeliver(false)
             toast.success('Delivery folder created', { description: folder, action: { label: 'Open', onClick: () => void api('shell.openPath', { path: folder }) } })
-            if (balance && invoice) {
+            if (business && balance && invoice) {
               const made = await attempt(() => api('invoices.draftBalance', { projectId: job.projectId }), 'The balance invoice was not written')
               if (made) toast.success(`Draft invoice ${made.number} for ${gbp(made.amount)}`, { description: 'Check it in Finances, then send it yourself.', action: { label: 'Open', onClick: () => { useApp.setState({ focus: made.id }); useApp.getState().go('finances') } } })
             }
@@ -197,7 +200,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
           ))}
         </fieldset>
         <div className="mt-4 space-y-3 border-t border-line pt-3">
-          <Switch checked={source} onChange={setSource} label="Include project source files" hint="Only if the client requires them. Agent files and notes are left out." />
+          <Switch checked={source} onChange={setSource} label="Include project source files" hint={`${business ? 'Only if the client requires them. ' : ''}Agent files and notes are left out.`} />
           {versions.length > 0 && <div data-testid="deliver-versions"><Switch checked={withVersions && readyVersions.length > 0} onChange={setWithVersions}
             label={readyVersions.length ? `Include ${readyVersions.length === 1 ? 'the version' : `${readyVersions.length} versions`}, one folder per size` : 'No version has a finished render yet'}
             hint={versions.map((v) => `${v.width}×${v.height}${readyVersions.includes(v) ? '' : ' (not rendered)'}`).join(' · ')} /></div>}
@@ -206,7 +209,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
           <Switch checked={zip} onChange={setZip} label="Also make a .zip" hint="One file beside the folder, ready to attach or upload yourself." />
           {!job.cover && <p className="text-2xs text-fg-3">No cover chosen yet. Close this and choose Cover to include one.</p>}
         </div>
-        {balance && <div className="mt-3 border-t border-line pt-3" data-testid="balance-invoice"><Switch checked={invoice} onChange={setInvoice} label={`Create a draft balance invoice of ${gbp(balance.amount)}`} hint="What is left of the project price after invoices already raised. Due in 14 days, saved as a draft in Finances. Nothing is sent." /></div>}
+        {business && balance && <div className="mt-3 border-t border-line pt-3" data-testid="balance-invoice"><Switch checked={invoice} onChange={setInvoice} label={`Create a draft balance invoice of ${gbp(balance.amount)}`} hint="What is left of the project price after invoices already raised. Due in 14 days, saved as a draft in Finances. Nothing is sent." /></div>}
         {worst === 'fail' && <p className="mt-3 text-xs text-bad">An automated check failed. Fix it and render again.</p>}
       </Dialog>
     </article>

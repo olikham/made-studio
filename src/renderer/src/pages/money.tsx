@@ -272,4 +272,4 @@ export function BusinessDialogs() {
   return <Body key={`${dialog.kind}-${JSON.stringify(dialog.preset ?? {})}`} preset={dialog.preset} onClose={() => useApp.setState({ businessDialog: null })} />
 }
 
-export const openDialog = (kind: BusinessDialog, preset?: Record<string, unknown>) => useApp.setState({ businessDialog: { kind, preset } })
+export const openDialog = (kind: BusinessDialog, preset?: Record<string, unknown>) => { if (useApp.getState().settings?.businessTools) useApp.setState({ businessDialog: { kind, preset } }) }

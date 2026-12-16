@@ -5,8 +5,9 @@ import {
   Paperclip, Pencil, Eye, RotateCcw, Search, ShieldAlert, Square, Terminal, Undo2, Wrench, X, FastForward, BookOpen, ChevronDown
 } from 'lucide-react'
 import { EDIT_ROLES, ROLES, type AgentEvent, type AgentId, type AgentRequest, type AgentSession, type Editor, type Project, type PromptPreset, type RoleId, type StudioProgress } from '@shared/types'
+import { issueText, plainPrompt } from '@shared/mode'
 import { pathSteps, quickEdits, type PathStep } from '@shared/quick-edits'
-import { ago, api, attempt, cx, duration, roughAssembly, timecode, useApp } from '../lib'
+import { ago, api, attempt, cx, duration, roughAssembly, timecode, useApp, useBusiness } from '../lib'
 import { NEAR_LIMIT, peakUse, roomiestEditor, usageSummary } from '@shared/limits'
 import { Button, Dialog, IconButton, Menu, Select, Textarea, Tip } from '../ui'
 import { EditorPicker, MANUAL, preferredEditor, SignInDialog } from '../editors'
@@ -176,12 +177,13 @@ const Session = memo(function Session({ session, latest, dir, onResend, onFix, o
 })
 
 function Presets({ draft }: { draft: string }) {
+  const business = useBusiness()
   const [presets, setPresets] = useState<PromptPreset[]>([])
   const load = () => void api('presets.list').then(setPresets)
   useEffect(load, [])
   return <Menu align="start" trigger={<button type="button" aria-label="Prompt presets" title="Prompt presets" className="inline-flex size-6.5 items-center justify-center rounded-sm text-fg-3 hover:bg-hover hover:text-fg"><Bookmark size={15} strokeWidth={1.75} /></button>}
     items={[
-      ...[WHOLE, ...STARTERS].map((s) => ({ label: s.label, onSelect: () => { localStorage.setItem('role', s.role); window.dispatchEvent(new CustomEvent('studio:role', { detail: s.role })); useWork.setState({ draft: s.text }) } })),
+      ...[WHOLE, ...STARTERS].map((s) => ({ label: s.label, onSelect: () => { localStorage.setItem('role', s.role); window.dispatchEvent(new CustomEvent('studio:role', { detail: s.role })); useWork.setState({ draft: plainPrompt(s.text, business) }) } })),
       ...(presets.length ? ['separator' as const] : []),
       ...presets.map((p) => ({ label: p.title, onSelect: () => useWork.setState({ draft: p.text }) })),
       'separator',
@@ -197,6 +199,7 @@ const STEP_STARTER: Record<Exclude<PathStep['id'], 'fix'>, Starter> = {
 
 /** Where this video is on the road from brief to delivery, and the next step one click away. */
 function Path({ project, built, onFix }: { project: Project; built: boolean; onFix: () => void }) {
+  const business = useBusiness()
   const sessions = useWork((s) => s.sessions)
   const version = useWork((s) => s.version)
   const logging = useWork((s) => s.footage?.running ?? false)
@@ -211,7 +214,7 @@ function Path({ project, built, onFix }: { project: Project; built: boolean; onF
   const load = (step: PathStep) => {
     if (step.id === 'fix') return onFix()
     const starter = STEP_STARTER[step.id]
-    compose(starter.text, { role: starter.role, range: null })
+    compose(plainPrompt(starter.text, business), { role: starter.role, range: null })
   }
   const busy = !!useWork.getState().busy
   return (
@@ -230,7 +233,7 @@ function Path({ project, built, onFix }: { project: Project; built: boolean; onF
       </ol>
       <span className="min-w-0 flex-1 truncate text-2xs text-fg-3" role="status">
         {logging ? <span className="inline-flex items-center gap-1"><LoaderCircle size={11} className="spin" />Logging the footage</span>
-          : next ? <>Next: <span className="text-fg-2">{next.id === 'fix' ? `fix ${progress.openIssues} review ${progress.openIssues === 1 ? 'note' : 'notes'}` : STEP_STARTER[next.id].label.toLowerCase()}</span></> : 'Ready for client review'}
+          : next ? <>Next: <span className="text-fg-2">{next.id === 'fix' ? `fix ${progress.openIssues} review ${progress.openIssues === 1 ? 'note' : 'notes'}` : STEP_STARTER[next.id].label.toLowerCase()}</span></> : business ? 'Ready for client review' : 'Ready for review'}
       </span>
       {speech && !built && !logging && (
         <Tip label="Cuts the talking footage to its words without AI: pauses, fillers and retakes out, music under. Then the editor builds on it.">
@@ -251,9 +254,10 @@ function Path({ project, built, onFix }: { project: Project; built: boolean; onF
 
 /** One-click instructions a professional editor gives most often; they fill the composer, never send. */
 function QuickEdits({ built, moment }: { built: boolean; moment: boolean }) {
+  const business = useBusiness()
   const footage = useWork((s) => s.footage)
   const music = useWork((s) => !!s.beats)
-  const edits = quickEdits({ moment, built, music, speech: !!footage?.logs.some((l) => l.speech), footage: !!footage?.logs.some((l) => l.kind === 'video') })
+  const edits = quickEdits({ business, moment, built, music, speech: !!footage?.logs.some((l) => l.speech), footage: !!footage?.logs.some((l) => l.kind === 'video') })
   if (!edits.length) return null
   return (
     <div className="no-scrollbar -mx-0.5 mb-1.5 flex gap-1 overflow-x-auto px-0.5 [mask-image:linear-gradient(to_right,transparent,black_6px,black_calc(100%-28px),transparent)]" data-testid="quick-edits" aria-label={moment ? 'Quick edits for this moment' : 'Quick edits'}>
@@ -270,6 +274,7 @@ function QuickEdits({ built, moment }: { built: boolean; moment: boolean }) {
 }
 
 export function AgentPanel({ project }: { project: Project }) {
+  const business = useBusiness()
   const { sessions, busy, draft, attachments, folders, time, range, projectId } = useWork()
   const [dropping, setDropping] = useState(false)
   const { settings, agents } = useApp()
@@ -381,7 +386,7 @@ export function AgentPanel({ project }: { project: Project }) {
     const open = qa?.issues.filter((i) => !i.done) ?? []
     if (!qa) return
     if (!open.length) return void toast.success('Nothing open in the review', { description: 'studio/QA.md has no unticked problems.' })
-    void submit(request(`Fix these problems from the quality review, worst first, with the smallest change that fully solves each. Tick each one ("- [x]") in studio/QA.md as you fix it.\n${open.map((i) => `- ${i.time !== null ? `${timecode(i.time)} ` : ''}${i.text}`).join('\n')}`,
+    void submit(request(`Fix these problems from the quality review, worst first, with the smallest change that fully solves each. Tick each one ("- [x]") in studio/QA.md as you fix it.\n${open.map((i) => `- ${i.time !== null ? `${timecode(i.time)} ` : ''}${issueText(i.text, business)}`).join('\n')}`,
       { role: 'revision', time: null, range: null, attachments: [], resume: true }), false)
   }
 
@@ -490,7 +495,7 @@ export function AgentPanel({ project }: { project: Project }) {
         <ul className="list-disc space-y-1.5 pl-4 text-fg-2">
           <li>The {consent?.agent === 'claude' ? 'Claude Code' : 'Codex'} agent can read files in the project folder, including the brief, compositions, attached frames and imported media it opens.</li>
           <li>It runs under your own {consent?.agent === 'claude' ? 'Claude plan' : 'ChatGPT plan'} and its data settings.</li>
-          <li>Do not continue if a client agreement forbids AI processing of this material.</li>
+          <li>Do not continue if an agreement forbids AI processing of this material.</li>
           <li>You can withdraw this in Settings.</li>
         </ul>
       </Dialog>

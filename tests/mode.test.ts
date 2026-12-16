@@ -170,3 +170,21 @@ describe('business data while it is off', () => {
     expect(business.list('clients').map((c) => c.name)).toEqual(['Acme'])
   })
 })
+
+describe('words the editor offers', async () => {
+  const { quickEdits } = await import('../src/shared/quick-edits')
+  const { roundStatus } = await import('../src/shared/client-notes')
+  const everything = { built: true, music: true, speech: true, footage: true }
+  it('never mention a client with business off', () => {
+    for (const moment of [true, false]) for (const q of quickEdits({ ...everything, moment, business: false })) expect(`${q.label} ${q.hint} ${q.text}`).not.toMatch(/client/i)
+    expect(M.plainPrompt('Review the current video as a demanding client and a senior motion designer would.', false)).toBe('Review the current video as a demanding viewer and a senior motion designer would.')
+  })
+  it('are as they were with business on', () => {
+    expect(quickEdits({ ...everything, moment: false, business: true }).find((q) => q.id === 'finish')!.hint).toBe('Everything a client would notice')
+    expect(M.plainPrompt('a demanding client', true)).toBe('a demanding client')
+  })
+  it('call a round of notes a round, not a client round', () => {
+    expect(roundStatus(1, null, false).label).toBe('Round 1')
+    expect(roundStatus(1, null, true).label).toBe('Client round 1')
+  })
+})
