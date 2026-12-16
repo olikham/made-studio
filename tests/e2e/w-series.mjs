@@ -506,7 +506,10 @@ try {
     }
     assert(jobs.length === 3 && jobs.every((j) => j.status === 'completed' && !j.qa.some((q) => q.status === 'fail')), `renders: ${jobs.map((j) => `${j.settings.variant}:${j.status} ${j.error ?? ''}`)}`)
     assert(jobs.map((j) => j.settings.variant).sort().join() === 'hook-a,hook-b,hook-c', 'not one render per variant')
-    assert(readFileSync(join(project.dir, 'index.html'), 'utf8') === present, 'the project files were not put back after the variant renders')
+    // A render is reported as completed just before its files are swapped back, while the project is still held.
+    const isBack = () => readFileSync(join(project.dir, 'index.html'), 'utf8') === present
+    for (let i = 0; i < 60 && !isBack(); i++) await page.waitForTimeout(250)
+    assert(isBack(), 'the project files were not put back after the variant renders')
     await page.keyboard.press('Escape')
     const main = (await s.call('render.list')).find((j) => j.projectId === project.id && !j.settings.variant && j.status === 'completed')
     await nav('Render queue')

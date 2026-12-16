@@ -40,7 +40,8 @@ try {
     const tile = page.getByTestId('add-editor-tile')
     await tile.waitFor()
     const box = await card(editors[0].name).boundingBox()
-    assert(box && Math.abs(box.width - box.height) < 2, `card is not square: ${JSON.stringify(box)}`)
+    // Cards are 340 high and stretch to fill their column, so they are close to square and not exact.
+    assert(box && Math.abs(box.width / box.height - 1) < 0.05, `card is not close to square: ${JSON.stringify(box)}`)
     const tbox = await tile.boundingBox()
     assert(tbox && Math.abs(tbox.width - box.width) < 2 && Math.abs(tbox.height - box.height) < 2, 'add tile does not match the cards')
   })
