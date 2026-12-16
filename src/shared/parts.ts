@@ -110,10 +110,7 @@ export function scoreOf(data: unknown): DiffScore | null {
 
 /** Names for the animations most edits are made of. Only names: nothing exists until the user teaches it. */
 const COMMON: [string, string][] = [
-  ['AI prompting', 'Interface'], ['Chat conversation', 'Interface'], ['App screen reveal', 'Interface'], ['Cursor and clicks', 'Interface'], ['Notification pop-up', 'Interface'],
-  ['Text reveal', 'Text'], ['Word-by-word text', 'Text'], ['Number counting up', 'Text'],
-  ['Device mockup', 'Motion graphics'], ['Chart build', 'Motion graphics'], ['Icon animation', 'Motion graphics'],
-  ['Logo reveal', 'Logo and endings'], ['End card', 'Logo and endings'], ['Moving background', 'Backgrounds'], ['Scene transition', 'Transitions']
+  ['AI prompting', 'Interface'], ['Chat message', 'Interface'], ['Button click', 'Interface'], ['Text reveal', 'Text'], ['Chart build', 'Motion graphics'], ['Logo reveal', 'Logo and endings'], ['End card', 'Logo and endings'], ['Scene transition', 'Transitions']
 ]
 export interface AnimationChoice { name: string; category: string; chosen: boolean; /** What to change on the piece. */ patch: Partial<Piece> }
 
@@ -131,6 +128,12 @@ export function animationChoices(piece: Piece, pieces: Piece[], parts: Pick<Part
     { title: 'Your parts', choices: byName(saved) }, { title: 'In this video', choices: byName(here) },
     { title: 'Common animations', choices: COMMON.filter(([name]) => !used.has(key(name))).map(([name, category]) => named(name, categories.includes(category) ? category : UNCATEGORISED)) }
   ].filter((g) => g.choices.length)
+}
+
+/** What a typed name means: the animation already called that, or a new one in the category the piece has. */
+export function nameFor(typed: string, piece: Piece, pieces: Piece[], parts: Pick<Part, 'id' | 'name' | 'category'>[], categories: string[]): Partial<Piece> {
+  const name = typed.trim(), same = animationChoices(piece, pieces, parts, categories).flatMap((g) => g.choices).find((c) => c.name.trim().toLowerCase() === name.toLowerCase())
+  return same?.patch ?? { newPart: { name, category: piece.newPart?.category ?? parts.find((p) => p.id === piece.partId)?.category ?? UNCATEGORISED } }
 }
 
 const tidy = (n: number) => Math.round(n * 1000) / 1000

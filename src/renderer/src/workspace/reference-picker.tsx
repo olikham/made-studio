@@ -51,16 +51,28 @@ export function Rows({ children, label }: { children: ReactNode; label: string }
 }
 export const rowStyle = (shape: number, height: number) => ({ flexGrow: shape, flexBasis: shape * height, maxWidth: shape * height * 1.35 })
 
-/** `unusable` is the reason a file cannot be chosen here; it is shown in place of the choice. */
-export function Tile({ item, on, unusable, onToggle, onView }: { item: PickerItem; on: boolean; unusable?: string; onToggle: () => void; onView: () => void }) {
+/** The large view every picker opens in. `onEscape` also runs when the space around it is pressed. */
+export function PickerFrame({ open, testId, onEscape, children }: { open: boolean; testId: string; onEscape: () => void; children: ReactNode }) {
+  return (
+    <BaseDialog.Root open={open} onOpenChange={(o) => { if (!o) onEscape() }}>
+      <BaseDialog.Portal>
+        <BaseDialog.Backdrop className="scrim fixed inset-0 z-40 bg-[oklch(0_0_0/65%)]" />
+        <BaseDialog.Popup data-testid={testId} className="modal fixed inset-x-8 top-11 bottom-6 z-50 rounded-lg bg-panel shadow-(--shadow) outline-none">{children}</BaseDialog.Popup>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
+  )
+}
+
+/** `unusable` is the reason a file cannot be chosen here; it is shown in place of the choice. `media` and `caption` replace the picture and the name. */
+export function Tile({ item, on, unusable, height = 280, media, caption, onToggle, onView }: { item: PickerItem; on: boolean; unusable?: string; height?: number; media?: (playing: boolean) => ReactNode; caption?: ReactNode; onToggle: () => void; onView: () => void }) {
   const [hover, setHover] = useState(false)
   const [shape, setShape] = useShape(item)
   return (
-    <li style={rowStyle(shape, 280)} data-reference={item.name} className="min-w-0">
+    <li style={rowStyle(shape, height)} data-reference={item.name} className="min-w-0">
       <div className="group relative" style={{ aspectRatio: shape }} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
         <button type="button" aria-pressed={on} aria-label={unusable ? `${item.name}, ${unusable.toLowerCase()}` : item.name} disabled={!!unusable} onClick={onToggle}
           className={cx('absolute inset-0 overflow-hidden rounded-lg bg-stage outline-offset-2 transition-[outline-color] duration-100 focus-visible:outline-2 focus-visible:outline-accent', on && 'outline-2 outline-accent', unusable && 'opacity-50')}>
-          <Picture item={item} playing={hover} onShape={setShape} />
+          {media ? media(hover) : <Picture item={item} playing={hover} onShape={setShape} />}
           {!unusable && <span aria-hidden className={cx('absolute top-2 left-2 flex size-6 items-center justify-center rounded-full transition-opacity duration-100',
             on ? 'bg-accent text-on-accent' : 'border border-[oklch(1_0_0/70%)] bg-[oklch(0_0_0/45%)] opacity-0 group-hover:opacity-100')}>{on && <Check size={14} strokeWidth={2.5} />}</span>}
           {!!item.duration && <span className="tnum absolute bottom-2 left-2 rounded-sm bg-[oklch(0_0_0/65%)] px-1.5 py-0.5 text-2xs text-[oklch(0.95_0_0)]">{timecode(item.duration, false)}</span>}
@@ -68,7 +80,7 @@ export function Tile({ item, on, unusable, onToggle, onView }: { item: PickerIte
         {!unusable && <button type="button" aria-label={`View ${item.name} full size`} title="View full size" onClick={onView}
           className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-[oklch(0_0_0/65%)] text-[oklch(0.95_0_0)] opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"><Maximize2 size={13} /></button>}
       </div>
-      <p title={item.name} className={cx('mt-1.5 truncate text-xs', on ? 'text-fg' : 'text-fg-3')}>{item.name.replace(/\.[^.]+$/, '')}{unusable && <span className="text-warn"> · {unusable}</span>}</p>
+      {caption ?? <p title={item.name} className={cx('mt-1.5 truncate text-xs', on ? 'text-fg' : 'text-fg-3')}>{item.name.replace(/\.[^.]+$/, '')}{unusable && <span className="text-warn"> · {unusable}</span>}</p>}
     </li>
   )
 }
@@ -232,13 +244,8 @@ export function ReferencePicker({ open, onClose, ...rest }: PickerProps & { open
   const close = () => { setViewing(null); onClose() }
   return (
     // Escape steps back from a full-size view first, then closes.
-    <BaseDialog.Root open={open} onOpenChange={(o) => { if (!o) (viewing ? setViewing(null) : close()) }}>
-      <BaseDialog.Portal>
-        <BaseDialog.Backdrop className="scrim fixed inset-0 z-40 bg-[oklch(0_0_0/65%)]" />
-        <BaseDialog.Popup data-testid="reference-picker" className="modal fixed inset-x-8 top-11 bottom-6 z-50 rounded-lg bg-panel shadow-(--shadow) outline-none">
-          <Contents {...rest} onClose={close} viewing={viewing} setViewing={setViewing} />
-        </BaseDialog.Popup>
-      </BaseDialog.Portal>
-    </BaseDialog.Root>
+    <PickerFrame open={open} testId="reference-picker" onEscape={() => (viewing ? setViewing(null) : close())}>
+      <Contents {...rest} onClose={close} viewing={viewing} setViewing={setViewing} />
+    </PickerFrame>
   )
 }

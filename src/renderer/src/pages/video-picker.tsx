@@ -4,7 +4,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Clapperboard, Search, Upload, X } from 'lucide-react'
 import { matches, videoChoices } from '@shared/reference-picker'
 import { Button, Empty, IconButton, Input } from '../ui'
-import { Rows, Tile, Viewer } from '../workspace/reference-picker'
+import { PickerFrame, Rows, Tile, Viewer } from '../workspace/reference-picker'
 import { useLibrary } from './asset-library'
 import { count } from './parts-ui'
 
@@ -57,13 +57,8 @@ export function VideoPicker({ open, ...rest }: Props & { open: boolean }) {
   const close = () => { setViewing(null); rest.onClose() }
   return (
     // Escape steps back from a full-size view first, then closes.
-    <BaseDialog.Root open={open} onOpenChange={(o) => { if (!o) (viewing ? setViewing(null) : close()) }}>
-      <BaseDialog.Portal>
-        <BaseDialog.Backdrop className="scrim fixed inset-0 z-40 bg-[oklch(0_0_0/65%)]" />
-        <BaseDialog.Popup data-testid="video-picker" className="modal fixed inset-x-8 top-11 bottom-6 z-50 rounded-lg bg-panel shadow-(--shadow) outline-none">
-          <Contents {...rest} onClose={close} viewing={viewing} setViewing={setViewing} />
-        </BaseDialog.Popup>
-      </BaseDialog.Portal>
-    </BaseDialog.Root>
+    <PickerFrame open={open} testId="video-picker" onEscape={() => (viewing ? setViewing(null) : close())}>
+      <Contents {...rest} onClose={close} viewing={viewing} setViewing={setViewing} />
+    </PickerFrame>
   )
 }

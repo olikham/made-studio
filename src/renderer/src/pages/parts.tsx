@@ -108,12 +108,12 @@ function UploadRow({ upload, onReview }: { upload: UploadView; onReview: () => v
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium" title={upload.name}>{upload.name}</span>
         <span className={cx('block text-xs text-fg-3', upload.status !== 'failed' && 'truncate')}>
-          {upload.status === 'reading' ? 'Claude is finding the separate animations' : upload.status === 'failed' ? upload.error || 'It could not be read.' : open ? `${count(open, 'piece')} to look at` : 'Nothing left to look at'}
+          {upload.status === 'reading' ? 'Claude is finding the separate animations' : upload.status === 'failed' ? upload.error || 'It could not be read.' : open ? count(open, 'animation') : 'Nothing left to choose'}
         </span>
       </span>
-      {upload.status === 'review' && <Button variant="primary" size="sm" onClick={onReview}>Review</Button>}
+      {upload.status === 'review' && <Button variant="primary" size="sm" onClick={onReview}>Choose</Button>}
       {upload.status === 'failed' && <Button size="sm" icon={RotateCcw} onClick={() => void attempt(() => api('parts.uploadRetry', { id: upload.id }))}>Try again</Button>}
-      {upload.status === 'failed' && upload.source && <Button size="sm" onClick={onReview}>Choose pieces myself</Button>}
+      {upload.status === 'failed' && upload.source && <Button size="sm" onClick={onReview}>Choose them myself</Button>}
       <IconButton label={`Remove ${upload.name}`} icon={Trash2} onClick={() => void attempt(() => api('parts.uploadRemove', { id: upload.id }), 'Not removed')} />
     </li>
   )
@@ -143,7 +143,6 @@ export function Parts({ query }: { query: string }) {
   const { parts, uploads, categories } = library
   const part = view?.kind === 'part' && parts.find((p) => p.id === view.id), upload = view?.kind === 'review' && uploads.find((u) => u.id === view.id)
   if (part) return <PartDetail key={part.id} part={part} library={library} onBack={back} />
-  if (upload && upload.source) return <PartReview key={upload.id} upload={upload} parts={parts} categories={categories} onBack={back} />
 
   const tabs = [...categories, ...(parts.some((p) => p.category === UNCATEGORISED) ? [UNCATEGORISED] : [])]
   const addButton = <Button variant="primary" icon={Plus} busy={adding} onClick={() => setChoosing(true)}>Add references</Button>
@@ -181,9 +180,10 @@ export function Parts({ query }: { query: string }) {
           )}
           {shown.length ? <ul aria-label="Parts" className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">{shown.map((p) => <Tile key={p.id} part={p} onOpen={() => setView({ kind: 'part', id: p.id })} />)}</ul>
             : parts.length ? <p className="py-10 text-center text-xs text-fg-3">{query.trim() ? `No parts match “${query.trim()}”.` : `No parts in ${category} yet.`}</p>
-              : <p className="py-10 text-center text-xs text-fg-3">Your parts appear here once you keep some pieces.</p>}
+              : <p className="py-10 text-center text-xs text-fg-3">Your parts appear here once you keep some animations.</p>}
         </div>
       )}
+      {upload && upload.source && <PartReview key={upload.id} upload={upload} parts={parts} categories={categories} onClose={back} />}
       <VideoPicker open={choosing} onClose={() => setChoosing(false)} onAdd={add} onComputer={() => void add().then((added) => { if (added) setChoosing(false) })} />
       <NameDialog open={naming !== null} title={naming === 'rename' ? 'Rename category' : 'Add a category'} action={naming === 'rename' ? 'Rename' : 'Add'} start={{ name: naming === 'rename' ? category : '' }} onClose={() => setNaming(null)}
         onSave={async (name) => { const next = await attempt(() => api('parts.categories', { from: naming === 'rename' ? category : null, to: name }), 'Not saved'); if (next) setCategory(name); return !!next }} />

@@ -24,6 +24,11 @@ describe('splitting a reference', () => {
 
   it('an unknown part becomes a new one', () => expect(readPieces(answer({ pieces: [{ start: 1, end: 3, what: 'Typing', part: 'gone' }] }), o)[0]).toMatchObject({ partId: null, newPart: { name: 'Typing' } }))
 
+  it('pieces with one name are one animation, whatever category Claude gave each', () => {
+    const got = readPieces(answer({ pieces: [{ start: 1, end: 2, what: 'A', newPart: { name: 'Button click', category: 'Text' } }, { start: 3, end: 4, what: 'B', newPart: { name: 'button click', category: 'Other' } }] }), o)
+    expect(got.map((p) => p.newPart)).toEqual([{ name: 'Button click', category: 'Text' }, { name: 'Button click', category: 'Text' }])
+  })
+
   it('an edge beside a cut lands on the cut, so no frame of the next shot slips in', () => {
     const [p] = readPieces(answer({ pieces: [{ start: 1.1, end: 3.9, what: 'Typing', part: ID }] }), { ...o, cuts: [1, 4, 8] })
     expect(p).toMatchObject({ start: 1, end: 4 })

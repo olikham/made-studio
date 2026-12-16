@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { animationChoices, clampPiece, level, nextJob, partSchema, rangesFrom, shapes, uploadSchema, type ExampleStatus, type Move, type Part, type PartExample, type Piece } from '../src/shared/parts'
+import { animationChoices, clampPiece, level, nameFor, nextJob, partSchema, rangesFrom, shapes, uploadSchema, type ExampleStatus, type Move, type Part, type PartExample, type Piece } from '../src/shared/parts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const piece = (patch: Partial<Piece> = {}): Piece => ({ id: ID, start: 0, end: 2, what: 'Typing', partId: null, newPart: null, state: 'open', ...patch })
@@ -39,6 +39,14 @@ describe('parts', () => {
     it('ticks a saved part, and leaves out a group with nothing in it', () => {
       const here = piece({ partId: 'p1' })
       expect(animationChoices(here, [here], [part({ id: 'p1' })], CATS).map((g) => [g.title, g.choices.filter((c) => c.chosen).length])).toEqual([['Your parts', 1], ['Common animations', 0]])
+    })
+
+    it('a typed name joins the animation that already has it, and otherwise keeps the category', () => {
+      const here = piece({ id: 'a', newPart: { name: 'Typing', category: 'Text' } }), other = piece({ id: 'b', newPart: { name: 'Bar grow', category: 'Interface' } }), saved = [part({ id: 'p1', name: 'Search bar', category: 'Interface' })]
+      expect(nameFor(' search BAR ', here, [here, other], saved, CATS)).toEqual({ partId: 'p1' })
+      expect(nameFor('bar grow', here, [here, other], saved, CATS)).toEqual({ newPart: { name: 'Bar grow', category: 'Interface' } })
+      expect(nameFor('Swoosh', here, [here, other], saved, CATS)).toEqual({ newPart: { name: 'Swoosh', category: 'Text' } })
+      expect(nameFor('Swoosh', piece({ partId: 'p1' }), [], saved, CATS)).toEqual({ newPart: { name: 'Swoosh', category: 'Interface' } })
     })
 
     it('puts a common animation under Uncategorised when its category was deleted', () => {

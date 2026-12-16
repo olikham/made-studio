@@ -29,7 +29,7 @@ export function splitPrompt(o: SplitInput): string {
     o.parts.length
       ? `The library already has these parts:\n${o.parts.map((p) => `- ${p.id}: ${oneLine(p.name)} (${oneLine(p.category)})`).join('\n')}\nGive a piece one of those ids when it is the same kind of animation, even when it looks different. Only suggest a new part when none of these fit.`
       : 'The library has no parts yet, so suggest a new part for each kind of animation. Pieces of the same kind share one name.',
-    `A part is a kind of animation, so name it generally and in plain words, such as "AI prompting" or "Logo ending", never after the product shown. Categories: ${o.categories.join(', ')}.`,
+    `A part is a kind of animation, so name it generally, in one to three plain words, such as "AI prompting" or "Logo ending", never after the product shown. Categories: ${o.categories.join(', ')}.`,
     'Answer with only this JSON. Times are in seconds, to two decimals:\n{"pieces":[{"start":0.00,"end":0.00,"what":"what happens, in under 12 plain words","part":"an id from the list, or null","newPart":{"name":"","category":""}}]}'
   ].join('\n\n')
 }
@@ -45,6 +45,9 @@ export function readPieces(text: string, o: { duration: number; fps: number; par
     const kept = clampPiece({ id: crypto.randomUUID(), start: snap(start), end: snap(end), what, partId, newPart: partId ? null : { name: (oneLine(wanted.name) || what).slice(0, 80), category }, state: 'open' }, o.duration, o.fps)
     return kept ? [kept] : []
   }).sort((a, b) => a.start - b.start || a.end - b.end).slice(0, 60)
+  // One name is one animation, so its first spelling and category are used for all of them.
+  const named = new Map<string, NonNullable<Piece['newPart']>>()
+  for (const p of pieces) if (p.newPart) { const key = p.newPart.name.toLowerCase(); p.newPart = named.get(key) ?? p.newPart; named.set(key, p.newPart) }
   if (!pieces.length) throw new Error('Claude could not find any animations in this reference. Try again, or add a piece yourself.')
   return pieces
 }

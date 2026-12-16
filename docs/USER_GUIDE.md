@@ -111,10 +111,10 @@ Parts are in **Library**. Putting them in a video comes in a later update.
    library uses. Point at one to play it. **From computer** picks any other file, and you can drop videos on the
    page too (MP4, MOV, WebM or M4V, up to 10 minutes each).
    Claude splits each one into separate animations.
-2. Press **Review**. Each piece plays on a loop. Choose **Keep** or **Skip**, and drag the ends to trim it.
-   Under **What animation is this?** Claude has put its own guess. Change it to one of your parts, a name you
-   used in the same video, a common animation, or type your own. Pieces with the same name teach the same part.
-   Press **Keep 4 pieces** when you are done. Nothing is learnt before that.
+2. Press **Choose**. Point at a clip to play it and click the ones you want. The name underneath is Claude's
+   guess: press it to pick another or type your own. Clips with the same name teach the same part.
+   Then press **Keep 4 animations**. Nothing is learnt before that, and the ones you leave out stay listed
+   until you remove the reference.
 3. Claude rebuilds each piece, compares it with the original and corrects it, then learns from all of them
    together. This goes on in the background, one at a time, and takes roughly 20 minutes a piece. You can
    pause it, and it carries on after a restart or once your Claude limit resets.
@@ -126,8 +126,9 @@ Parts are in **Library**. Putting them in a video comes in a later update.
 - **Weaker example** means the rebuild still differs from the original in a way you would notice. It is
   learnt from, but does not count towards the five. The reason is shown; press **Try again** if you like.
 - **Add more at any time.** The approved version stays in use until you approve new samples.
-- **Keys while reviewing:** K keep, S skip, J join with the next piece, Space play or pause, up and down to
-  change piece, left and right to move the end by a frame (with Shift, the start).
+- **Trimming:** open a clip at full size (the arrows in its corner) and drag its ends. The arrow keys move an end
+  by a frame when it is selected, and otherwise change clip. You can also join a clip to the next one.
+- **Missed one?** Press **Add one**, find where it starts and press **Add from here**.
 - **Categories:** use the ⋯ menu beside them to add, rename or delete one. Deleting a category keeps its parts.
 
 Splitting, rebuilding and learning use your Claude plan. Your references stay on this computer, apart from
