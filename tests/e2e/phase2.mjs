@@ -221,6 +221,7 @@ try {
     await page.getByRole('button', { name: 'Save template' }).click()
     await page.waitForFunction(() => document.body.innerText.includes('Saved “Vertical teaser”'), null, { timeout: 180_000 })
     await nav('Library')
+    await page.getByRole('radio', { name: 'Templates' }).click()
     await page.locator('[data-template="Vertical teaser"]').waitFor()
     await s.shot('p2-07-templates')
     await page.locator('[data-template="Vertical teaser"]').getByRole('button', { name: 'New video from this' }).click()

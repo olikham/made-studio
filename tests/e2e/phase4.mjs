@@ -75,6 +75,7 @@ try {
     template = await call('templates.save', { projectId: project.id, name: 'Ident', description: 'Six-second studio ident', tags: ['ident'], includeMedia: false })
     assert(template.params.length >= 8, `only ${template.params.length} parameters`)
     await nav('Library')
+    await page.getByRole('radio', { name: 'Templates' }).click()
     await page.locator(`[data-template="Ident"]`).waitFor()
     await page.getByRole('button', { name: 'Ident actions' }).click()
     await page.getByRole('menuitem', { name: 'Edit details' }).click()
