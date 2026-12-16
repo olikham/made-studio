@@ -287,7 +287,7 @@ const PAGE_LINES: Record<string, string> = {
   Projects: 'Every video you are making, from brief to delivery.',
   Styles: 'Show Claude videos you love. It learns the style and keeps it.',
   Assets: 'Fonts, reference videos, images, music and sound effects for every project.',
-  Library: 'Templates and saved pieces to start from.',
+  Library: 'Animations Claude has learnt, templates and saved pieces.',
   Editors: 'The Claude and ChatGPT accounts that do the editing.',
   'Render queue': 'Videos being made into files, and the ones already done.',
   Clients: 'The people and brands you make videos for.',

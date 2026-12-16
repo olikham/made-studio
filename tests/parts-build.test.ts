@@ -25,7 +25,8 @@ const folder = () => {
   for (const f of ['study/sheet-1.jpg', 'study/details.md', 'study/frames/0001.jpg', 'clip.mp4']) writeFileSync(join(dir, f), 'x')
   return dir
 }
-const reply = (faults: string[]) => JSON.stringify({ moves: [{ name: 'settle', value: 0.6, unit: 's' }], fontNote: '', faults })
+/** A fault starting with ~ is one nobody would notice. */
+const reply = (all: string[]) => JSON.stringify({ moves: [{ name: 'settle', value: 0.6, unit: 's' }], fontNote: '', faults: all.filter((f) => f[0] !== '~'), small: all.filter((f) => f[0] === '~') })
 
 /** Runs a rebuild where each render scores the next number and Claude then declares the next faults. */
 async function rebuild(o: { scores?: number[]; faults?: string[][]; checks?: string[][]; askThrows?: Error }) {
@@ -64,10 +65,20 @@ describe('rebuilding an example', () => {
     expect(await rebuild({ scores: [0.5], faults: [[]] })).toMatchObject({ status: 'weak', reason: expect.stringMatching(/1\.3s/), renders: 1 })
   })
 
+  it('small things put right are measured again when it had not passed, and never hold back one that has', async () => {
+    expect(await rebuild({ scores: [0.91, 0.93], faults: [['~Box 3 pixels low'], []] })).toMatchObject({ status: 'good', score: 0.93, renders: 2 })
+    expect(await rebuild({ scores: [0.95], faults: [['~Other font']] })).toMatchObject({ status: 'good', renders: 1 })
+  })
+
   it('after three corrections keeps the best round as weaker, with its faults as the reason', async () => {
     const r = await rebuild({ scores: [0.80, 0.90, 0.88, 0.85], faults: [['a'], ['Blur missing'], ['c'], ['d']] })
     expect(r).toMatchObject({ status: 'weak', score: 0.90, reason: 'Blur missing.', corrections: 3, renders: 4, html: 'round 2', video: 'video 2' })
     expect(r.modes.at(-1)).toBe('look')
+  })
+
+  it('of rounds that measure the same, keeps the latest, which has the most put right', async () => {
+    const r = await rebuild({ scores: [0.940, 0.940, 0.915, 0.938], faults: [['a'], ['b'], ['c'], ['Softer blur']] })
+    expect(r).toMatchObject({ status: 'weak', score: 0.938, reason: 'Softer blur.', html: 'round 4', video: 'video 4' })
   })
 
   it('a failed check goes back to Claude without rendering', async () => {

@@ -1,4 +1,4 @@
-/** Library: project templates, saved components and the official HyperFrames registry. */
+/** Library: parts learnt from references, project templates, saved components and the official HyperFrames registry. */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Blocks, Component, Ellipsis, LayoutTemplate, Pencil, Plus, Search, Trash2, Video } from 'lucide-react'
@@ -6,8 +6,9 @@ import type { LibraryComponent, Project, RegistryItem, Template, TemplateParam }
 import { api, attempt, bytes, cx, draftFor, useApp } from '../lib'
 import { Button, Dialog, Empty, Field, Input, Menu, Page, Segmented, Select, Textarea } from '../ui'
 import { parseTags, SaveComponentDialog, SaveTemplateDialog } from './library-dialogs'
+import { Parts } from './parts'
 
-type Tab = 'templates' | 'components' | 'registry'
+type Tab = 'parts' | 'templates' | 'components' | 'registry'
 const size = (w: number | null, h: number | null) => (w && h ? `${w}×${h}` : null)
 const secs = (d: number | null) => (d ? `${Math.round(d * 10) / 10}s` : null)
 const Tags = ({ tags }: { tags: string[] }) => tags.length ? <span className="flex flex-wrap gap-1">{tags.map((t) => <span key={t} className="rounded-sm bg-hover px-1.5 text-2xs text-fg-3">{t}</span>)}</span> : null
@@ -243,15 +244,15 @@ function Registry({ query }: { query: string }) {
 }
 
 export function Templates() {
-  const [tab, setTab] = useState<Tab>((localStorage.getItem('library-tab') as Tab) || 'templates')
+  const [tab, setTab] = useState<Tab>((localStorage.getItem('library-tab') as Tab) || 'parts')
   const [query, setQuery] = useState('')
   return (
     <Page title="Library" actions={<>
       <Input aria-label="Search the library" placeholder="Search" className="w-56" value={query} onChange={(e) => setQuery(e.target.value)} />
       <Segmented label="Library section" value={tab} onChange={(t) => { setTab(t); localStorage.setItem('library-tab', t) }}
-        options={[{ value: 'templates', label: 'Templates' }, { value: 'components', label: 'Components' }, { value: 'registry', label: 'HyperFrames registry' }]} />
+        options={[{ value: 'parts', label: 'Parts' }, { value: 'templates', label: 'Templates' }, { value: 'components', label: 'Components' }, { value: 'registry', label: 'HyperFrames registry' }]} />
     </>}>
-      {tab === 'templates' ? <TemplateGrid query={query} /> : tab === 'components' ? <Components query={query} /> : <Registry query={query} />}
+      {tab === 'parts' ? <Parts query={query} /> : tab === 'templates' ? <TemplateGrid query={query} /> : tab === 'components' ? <Components query={query} /> : <Registry query={query} />}
     </Page>
   )
 }

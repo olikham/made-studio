@@ -102,6 +102,34 @@ The guide is plain text on your computer (⋯ › **Show the guide file**), so i
 Projects that use the style get the latest guide on their next edit. Claude sees frames and measurements,
 but it cannot hear music, so it asks you about it. Training uses your Claude plan, only when you press Train.
 
+## Parts
+A part is one kind of animation, such as a request being typed into an AI prompt. Claude learns it from
+several examples that you choose, and then makes new ones. It never hands back a copy of your reference.
+Parts are in **Library**. Putting them in a video comes in a later update.
+
+1. Press **Add references**, or drop videos on the page (MP4, MOV, WebM or M4V, up to 10 minutes each).
+   Claude splits each one into separate animations.
+2. Press **Review**. Each piece plays on a loop. Choose **Keep** or **Skip**, drag the ends to trim it, and
+   pick which part it teaches: one you have, or a new one. Press **Keep 4 pieces** when you are done.
+   Nothing is learnt before that.
+3. Claude rebuilds each piece, compares it with the original and corrects it, then learns from all of them
+   together. This goes on in the background, one at a time, and takes roughly 20 minutes a piece. You can
+   pause it, and it carries on after a restart or once your Claude limit resets.
+4. Open the part when it says **Samples ready**. **Approve** the two samples, or press **Send back** and say
+   what should change. Your note becomes a rule for that part.
+
+- **How many examples?** With one, everything it makes stays close to that one. From two it starts to vary.
+  Five or more is well trained.
+- **Weaker example** means the rebuild still differs from the original in a way you would notice. It is
+  learnt from, but does not count towards the five. The reason is shown; press **Try again** if you like.
+- **Add more at any time.** The approved version stays in use until you approve new samples.
+- **Keys while reviewing:** K keep, S skip, J join with the next piece, Space play or pause, up and down to
+  change piece, left and right to move the end by a frame (with Shift, the start).
+- **Categories:** use the ⋯ menu beside them to add, rename or delete one. Deleting a category keeps its parts.
+
+Splitting, rebuilding and learning use your Claude plan. Your references stay on this computer, apart from
+the frames Claude looks at. Their words, logos and photos are never used in what a part makes.
+
 ## Undo, history and handoff
 - **Undo revision** returns the files to how they were before the last agent run.
 - `Ctrl+Z` and `Ctrl+Shift+Z` (or `Ctrl+Y`) in the editor step back and forward through the

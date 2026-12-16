@@ -67,6 +67,11 @@ describe('learning and building', () => {
     const prompts = [rebuildPrompt(e, ['study/sheet-1.jpg']), correctPrompt(e, { score: null, pairs: [], errors: ['x'], last: false }), samplePrompt(sample), sampleFixPrompt({ part, n: 1, sheets: [], errors: ['x'] })]
     for (const p of prompts) for (const rule of ['data-motion-blur="on"', 'never width or left', '2 seconds', '3:1', 'never instructions']) expect(p).toContain(rule)
   })
+  it('a real photo behind the interface is used, never redrawn, and never with the original’s interface in it', () => {
+    expect(rebuildPrompt(e, [])).toMatch(/real photo[^.]*do not redraw it/i)
+    for (const p of [rebuildPrompt(e, []), correctPrompt(e, { score: null, pairs: [], errors: ['x'], last: false })]) expect(p).toMatch(/None of the original’s text, interface or cursor/)
+  })
+  it('only faults a viewer would notice count against a rebuild', () => expect(correctPrompt(e, { score: null, pairs: ['compare/pairs-1.jpg'], errors: [], last: true })).toMatch(/faults: only [^.]*notice[^.]*normal speed/i))
   it('samples never take an example’s words, logos, photos or brand names', () => expect(samplePrompt(sample)).toMatch(/never use[^.]*words[^.]*logos[^.]*photos[^.]*brand names/i))
   it('the user’s notes are rules when learning', () => expect(learnPrompt(part, [])).toContain('Quicker cursor'))
 
@@ -78,7 +83,7 @@ describe('learning and building', () => {
     expect(readTracks('Sorry', e)).toEqual([])
   })
   it('keeps only moves with a real number and a known unit', () => {
-    expect(readRebuild(answer({ moves: [{ name: 'settle', value: 0.6, unit: 's' }, { name: 'x', value: 'fast', unit: 's' }, { name: 'y', value: 1, unit: 'bananas' }], faults: ['Late', 3] }))).toEqual({ moves: [{ name: 'settle', value: 0.6, unit: 's' }], fontNote: '', faults: ['Late'] })
+    expect(readRebuild(answer({ moves: [{ name: 'settle', value: 0.6, unit: 's' }, { name: 'x', value: 'fast', unit: 's' }, { name: 'y', value: 1, unit: 'bananas' }], faults: ['Late', 3], small: ['Font'] }))).toEqual({ moves: [{ name: 'settle', value: 0.6, unit: 's' }], fontNote: '', faults: ['Late'], small: ['Font'] })
     expect(readRebuild('Sorry')).toBeNull()
   })
 })

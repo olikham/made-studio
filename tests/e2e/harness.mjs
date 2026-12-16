@@ -23,7 +23,7 @@ export async function launch(name = 'main', env = {}) {
   // Keep frames coming even if the window is minimised while the test runs.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.setBackgroundThrottling(false)))
   const errors = []
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('console', (m) => m.type() === 'error' && errors.push(/Failed to load resource/.test(m.text()) ? `${m.text()} ${m.location().url}` : m.text()))
   page.on('pageerror', (e) => errors.push(e.message))
   await page.getByRole('navigation', { name: 'Main' }).waitFor({ timeout: 30_000 })
   return {

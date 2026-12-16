@@ -5,7 +5,7 @@
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { closest, type Signature } from '@shared/likeness'
-import type { Box, Learnt, Move, Part, PartExample, PartVersion } from '@shared/parts'
+import type { Box, DiffScore, Learnt, Move, Part, PartExample, PartVersion } from '@shared/parts'
 import {
   correctPrompt, labelled, learnPrompt, learntFile, readLearnt, readRebuild, readSample, readTracks, rebuildPrompt, sampleFixPrompt, samplePrompt, starterScene, tracksPrompt,
   type CorrectInput, type SampleInput
@@ -14,7 +14,8 @@ import type { RunMode } from '../agents/claude-run'
 import { gsapFile } from '../env'
 
 export const CORRECTIONS = 3, FIXES = 2, REMAKES = 2
-export interface DiffScore { pass: boolean; mean: number; /** Seconds where the two differ most. */ worst: number[]; /** Stretches where something is missing, such as "1.2–1.5s". */ missing: string[] }
+/** Scores this close are the same; the later round then has more put right. */
+const SAME = 0.005
 /** Everything that takes a browser, a video tool or Claude, so the loop itself can be tested. */
 export interface BuildTools {
   ask(prompt: string, o: { cwd: string; mode: RunMode }): Promise<string>
@@ -57,13 +58,13 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
   const first = readRebuild(await t.ask(rebuildPrompt(e, sheets), { cwd: folder, mode: 'build' }))
   let moves = first?.moves ?? [], fontNote = first?.fontNote ?? ''
 
-  let best: { round: number; score: DiffScore; faults: string[] } | null = null, good = false, stuck: string[] = []
+  let best: { round: number; score: DiffScore; faults: string[] } | null = null, good = false, stuck: string[] = [], top = 0
   for (let round = 1; round <= CORRECTIONS + 1; round++) {
     const last = round > CORRECTIONS
     const look = async (input: Omit<CorrectInput, 'last'>) => {
       const told = readRebuild(await t.ask(correctPrompt(e, { ...input, last }), { cwd: folder, mode: last ? 'look' : 'build' }))
       if (told?.moves.length) { moves = told.moves; fontNote = told.fontNote }
-      return told?.faults ?? ['Claude did not say what it saw in the last comparison']
+      return { faults: told?.faults ?? ['Claude did not say what it saw in the last comparison'], small: told?.small ?? [] }
     }
     const html = join(compare, `round-${round}.html`), video = join(compare, `round-${round}.mp4`)
     on(round, 'Checking it')
@@ -78,11 +79,12 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
     on(round, 'Comparing it with the original')
     const score = await t.diff(clip, video, join(compare, 'diff'))
     const pairs = (await t.pairs(clip, video, score.worst, compare)).map((f) => f.startsWith('compare/') ? f : `compare/${f}`)
-    const faults = await look({ score, pairs, errors: [] })
+    const { faults, small } = await look({ score, pairs, errors: [] })
     good = score.pass && !faults.length
-    if (good || !best || score.mean > best.score.mean) best = { round, score, faults }
-    // With no faults found nothing was changed, so another render would show the same thing.
-    if (!faults.length) break
+    top = Math.max(top, score.mean)
+    if (good || !best || score.mean >= top - SAME) best = { round, score, faults }
+    // With nothing left to put right nothing was changed, so another render would show the same thing.
+    if (good || (!faults.length && !small.length)) break
   }
   if (!best) throw new Error(`Claude could not rebuild this example. ${stuck[0] ?? ''}`.trim().slice(0, 1000))
   copyFileSync(join(compare, `round-${best.round}.html`), join(dir, 'index.html'))

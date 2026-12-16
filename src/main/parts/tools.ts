@@ -2,12 +2,13 @@
 import type { ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { scoreOf } from '@shared/parts'
 import type { Ask } from '../agents/claude-run'
 import { log } from '../env'
 import { hf, parseCheck } from '../hyperframes'
 import { probe } from '../media'
 import { extractJson, findExecutable, run } from '../proc'
-import type { BuildTools, DiffScore } from './build'
+import type { BuildTools } from './build'
 import { numberedSheets, signatureOfVideo, trackMore } from './measure'
 
 /** Only what stops a scene playing. The rest is design, which a rebuild takes from its original. */
@@ -41,16 +42,10 @@ export function realTools(ask: Ask, onSpawn: (child: ChildProcess) => void): Bui
       if (!existsSync(out)) throw new Error(`The scene could not be rendered. ${tail(result.stderr || result.stdout)}`)
     },
 
-    async diff(original, mine, out): Promise<DiffScore> {
-      const result = await cli(['diff', original, mine, '--json', '--out', out], 600_000)
-      const data = extractJson<any>(result.stdout)
-      if (typeof data?.ssim?.mean !== 'number') { log('error', 'parts diff', result.stderr.slice(-600)); throw new Error(`The rebuild could not be compared with the original. ${tail(result.stderr)}`) }
-      const spans = Array.isArray(data.missing_content?.spans) ? data.missing_content.spans : []
-      const span = (s: any) => { const [a, b] = Array.isArray(s) ? s : [s?.start ?? s?.from, s?.end ?? s?.to]; return typeof a === 'number' && typeof b === 'number' ? [`${a.toFixed(1)}–${b.toFixed(1)}s`] : [] }
-      return {
-        pass: data.pass === true, mean: Math.round(data.ssim.mean * 1000) / 1000,
-        worst: (Array.isArray(data.worst) ? data.worst : []).map((w: any) => w?.t).filter((t: unknown) => typeof t === 'number').slice(0, 4), missing: spans.flatMap(span).slice(0, 6)
-      }
+    async diff(original, mine, out) {
+      const result = await cli(['diff', original, mine, '--json', '--out', out], 600_000), score = scoreOf(extractJson(result.stdout))
+      if (!score) { log('error', 'parts diff', result.stderr.slice(-600)); throw new Error(`The rebuild could not be compared with the original. ${tail(result.stderr)}`) }
+      return score
     },
 
     async pairs(original, mine, worst, out) {

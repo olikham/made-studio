@@ -91,13 +91,15 @@ export function readTracks(text: string, e: Pick<PartExample, 'width' | 'height'
 const MOVES_SHAPE = `"moves":[{"name":"camera settle","value":0.6,"unit":"s"}],"fontNote":"","faults":[]`
 const MOVES_HELP = 'moves: the real numbers behind this animation, read from the measurements: how long each arrival, hold, settle and exit lasts, typing speed, how far the camera zooms, how many frames the fastest move takes, how wide the text runs, the gap between one thing and the next. 8 to 25 of them, each with a plain name. Units: s, frames, x, px, %, chars/s, deg. fontNote: the closest font you used when the real one is not available, such as "Inter in place of a rounder sans", or empty.'
 
+const PHOTOS = `Draw the interface yourself: type, boxes, icons, cursors, plain gradients, shadows. When a real photo, footage or painted texture is behind it, do not redraw it with gradients: that is the first thing anyone notices. Use the real one, from rebuild/assets/original/<frame>.jpg. Build one clean background layer with CSS: crop the parts nothing covers, from whichever frames show them, fill what is hidden under the interface from another frame or a softly blurred neighbour, and fade the joins with masks. Photos and logos inside the interface are cropped the same way. None of the original’s text, interface or cursor may be left showing in a cropped picture.`
+
 export function rebuildPrompt(e: PartExample, sheets: string[]): string {
   return [
     `You are a senior motion designer. Rebuild this animation as code, so closely that the two can be played side by side and not told apart: ${oneLine(e.what)}; ${size(e)}. This teaches a library how the animation is really made, so timing, easing, blur and layering matter more than anything.`,
     SOURCE_RULE,
     `## The original\nSheets with numbered frames: ${sheets.join(', ')}\nEvery frame: study/frames/0001.jpg and on\nMeasurements: study/details.md. It has every camera step and where each followed thing was in every frame. Read it all.`,
     `Work in this order. Open the sheets and the details. Open consecutive frames around every fast moment, start and end, and read off what moves, how far, and in how many frames. Then write rebuild/index.html, which is set up at the right size, length and frame rate. Use the measured positions: work out the easing that passes through them, or write the positions straight in as keyframes when no easing fits. Then compare your own snapshots with the same frames of the original and fix what differs, before you finish.`,
-    `Draw everything: type, boxes, icons, cursors, gradients, shadows. Only a photo, a logo or a texture that cannot be drawn may be taken from the original, cropped from rebuild/assets/original/<frame>.jpg with CSS. Never show a whole original frame.`,
+    PHOTOS,
     BUILD_RULES, 'Where the original breaks one of these rules, such as faint text or a short ending, follow the original.',
     MOVES_HELP, `${JSON_ONLY}\n{${MOVES_SHAPE}}\nfaults: what you know still differs from the original, in plain words. Empty when nothing does.`
   ].join('\n\n')
@@ -115,18 +117,18 @@ export function correctPrompt(e: PartExample, o: CorrectInput): string {
     o.errors.length ? `It could not be rendered. Faults:\n${o.errors.map((x) => `- ${oneLine(x)}`).join('\n')}` : '',
     o.pairs.length ? `Open every one of these pictures: ${o.pairs.join(', ')}. In each, the original is above and yours is below, at the same moments. Every frame of yours is also in compare/frames, with the same numbers as study/frames, so open matching frames wherever something moves fast.` : '',
     o.score ? `The measurement ${o.score.pass ? 'passed' : 'has NOT passed, so there is at least one fault to find'}. It differs most at ${o.score.worst.map(at).join(', ') || 'no one moment'}.${o.score.missing.length ? ` Something in the original is missing from yours at ${o.score.missing.join(', ')}.` : ''}` : '',
-    'Be a hard judge. Look for: wrong timing, a move that is too slow or too even, missing blur, a layer that does not move on its own, wrong sizes, weights or spacing of type, missing shadows or texture, anything that pops. Ignore differences nobody would see when it plays.',
+    'Be a hard judge. Look for: wrong timing, a move that is too slow or too even, missing blur, a layer that does not move on its own, wrong sizes, weights or spacing of type, missing shadows or texture, anything that pops. A slightly different font is not a fault when the size, weight and width match.',
     o.last ? 'This is the last look. Change nothing: only list the faults that remain.' : 'List the faults you see, then fix every one in rebuild/index.html, worst first, and check your snapshots. If there are none worth fixing, change nothing.',
-    BUILD_RULES, MOVES_HELP,
-    `${JSON_ONLY}\n{${MOVES_SHAPE}}\nfaults: the faults in the version you were shown, in plain words a video maker understands, even those you have now fixed. Empty only when there were none worth fixing.`
+    PHOTOS, BUILD_RULES, MOVES_HELP,
+    `${JSON_ONLY}\n{${MOVES_SHAPE.replace('"faults":[]', '"faults":[],"small":[]')}}\nBoth lists are about the version you were shown, in plain words a video maker understands, even where you have now fixed it.\nfaults: only those someone would notice if they watched the two one after the other at normal speed. Be honest: this decides whether the rebuild is good enough to learn from.\nsmall: everything else, such as a slightly different font or a few pixels.`
   ].filter(Boolean).join('\n\n')
 }
 
-export function readRebuild(text: string): { moves: Move[]; fontNote: string; faults: string[] } | null {
+export function readRebuild(text: string): { moves: Move[]; fontNote: string; faults: string[]; small: string[] } | null {
   const data = objectIn(text)
   if (!data) return null
   const moves = listOf(data.moves).flatMap((m) => { const r = moveSchema.safeParse({ ...m, name: oneLine(m.name).slice(0, 80) }); return r.success ? [r.data] : [] }).slice(0, 60)
-  return { moves, fontNote: oneLine(data.fontNote).slice(0, 300), faults: strings(data.faults, 12, 300) }
+  return { moves, fontNote: oneLine(data.fontNote).slice(0, 300), faults: strings(data.faults, 12, 300), small: strings(data.small, 12, 300) }
 }
 
 // ---------------------------------------------------------------- learning a part

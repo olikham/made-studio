@@ -85,6 +85,25 @@ export type PartsQueue = z.infer<typeof queueSchema>
 export interface PartsProgress { partId: string; exampleId: string | null; phase: 'measuring' | 'rebuilding' | 'comparing' | 'learning' | 'samples'; round: number; detail: string; waiting: number }
 export type Job = { kind: 'example'; partId: string; exampleId: string } | { kind: 'learn'; partId: string }
 
+export interface DiffScore { pass: boolean; mean: number; /** Seconds where the two differ most. */ worst: number[]; /** Moments where something is missing. */ missing: string[] }
+/**
+ * The pass mark. The last number is the worst small area of the picture: a rebuild the user approved
+ * scored 0.73 there, since the exact font is rarely available, and one with its photo redrawn 0.69.
+ */
+const PASS = { mean: 0.92, p05: 0.85, cell: 0.7 }
+/** Reads what `hyperframes diff` measured. Null when it measured nothing. */
+export function scoreOf(data: unknown): DiffScore | null {
+  const d = data as { ssim?: { mean?: unknown; p05?: unknown; cell_p05?: unknown }; missing_content?: { pass?: boolean; spans?: unknown }; cuts?: { missing?: unknown }; worst?: unknown } | null
+  const { mean, p05, cell_p05: cell } = d?.ssim ?? {}, array = (v: unknown): unknown[] => Array.isArray(v) ? v : []
+  if (typeof mean !== 'number' || typeof p05 !== 'number' || typeof cell !== 'number') return null
+  const spans = array(d!.missing_content?.spans).flatMap((s) => { const [a, b] = array(s).map(Number); return b >= a ? [a.toFixed(1) === b.toFixed(1) ? `${b.toFixed(1)}s` : `${a.toFixed(1)} to ${b.toFixed(1)}s`] : [] })
+  const changes = array(d!.cuts?.missing).flatMap((t) => typeof t === 'number' && t > 0.1 ? [`${t.toFixed(1)}s (a sudden change)`] : [])
+  return {
+    pass: mean >= PASS.mean && p05 >= PASS.p05 && cell >= PASS.cell && d!.missing_content?.pass !== false, mean: Math.round(mean * 1000) / 1000,
+    worst: array(d!.worst).flatMap((w) => { const t = (w as { t?: unknown } | null)?.t; return typeof t === 'number' ? [t] : [] }).slice(0, 4), missing: [...spans, ...changes].slice(0, 8)
+  }
+}
+
 const tidy = (n: number) => Math.round(n * 1000) / 1000
 
 /** The piece on exact frames and inside the clip, or null when it cannot be used. */
