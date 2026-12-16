@@ -56,13 +56,13 @@ export function adaptStarter(html: string, input: ProjectInput): string {
 }
 
 /** Pure: the standard project brief written when a project is created. */
-export function briefFile(p: ProjectInput): string {
+export function briefFile(p: ProjectInput, business: boolean): string {
   const section = (title: string, body: string) => `## ${title}\n${body.trim() || '_Not given._'}\n`
   const facts = [
-    ['Client', p.client || 'Not given'], ['Project type', p.type || 'Not given'], ['Canvas', `${p.width}×${p.height}, ${p.fps} fps, ${p.duration}s`],
-    ['Deadline', p.deadline || 'None'], ['Price', p.price ? `£${p.price}` : 'Not set']
+    ...(business ? [['Client', p.client || 'Not given']] : []), ['Project type', p.type || 'Not given'], ['Canvas', `${p.width}×${p.height}, ${p.fps} fps, ${p.duration}s`],
+    ['Deadline', p.deadline || 'None'], ...(business ? [['Price', p.price ? `£${p.price}` : 'Not set']] : [])
   ].map(([k, v]) => `- **${k}:** ${v}`).join('\n')
-  return [`# Brief: ${p.name}`, '', facts, '', section('Client brief and script', p.brief), section('Desired style', p.direction), section('Brand guidelines', p.brand),
+  return [`# Brief: ${p.name}`, '', facts, '', section(business ? 'Client brief and script' : 'Brief and script', p.brief), section('Desired style', p.direction), section('Brand guidelines', p.brand),
     section('Description', p.description), '_Written by Made Studio when the project was created. Edit it freely; it is a record of what was asked for._', ''].join('\n')
 }
 
@@ -140,7 +140,7 @@ export class Projects {
     writeFileAtomic(index, adaptStarter(readFileSync(index, 'utf8'), input))
     if (this.settings.get().automation.briefFile) {
       mkdirSync(join(dir, 'studio'), { recursive: true })
-      writeFileAtomic(join(dir, 'studio', 'BRIEF.md'), briefFile(input))
+      writeFileAtomic(join(dir, 'studio', 'BRIEF.md'), briefFile(input, this.settings.get().businessTools))
     }
     if (template) await template(dir)
     writeFileAtomic(join(dir, 'CLAUDE.md'), AGENT_INSTRUCTIONS)

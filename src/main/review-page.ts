@@ -117,7 +117,7 @@ render(); stamp();`
 }
 
 /** The page itself. `video` is the file name beside it. */
-export function reviewPageHtml(o: { title: string; client: string; version: number; video: string; storageKey: string }): string {
+export function reviewPageHtml(o: { title: string; client: string; by: string; version: number; video: string; storageKey: string }): string {
   const code = script(o.storageKey)
   const hash = createHash('sha256').update(code, 'utf8').digest('base64')
   const csp = `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; media-src 'self' file: blob:; img-src data:; base-uri 'none'; form-action 'none'`
@@ -134,7 +134,7 @@ export function reviewPageHtml(o: { title: string; client: string; version: numb
 </head>
 <body>
 <main>
-<header><h1>${title}</h1><p>${o.client ? `${escapeHtml(o.client)} · ` : ''}Version ${o.version} for review · Made by Ollie</p></header>
+<header><h1>${title}</h1><p>${o.client ? `${escapeHtml(o.client)} · ` : ''}Version ${o.version} for review${o.by.trim() ? ` · ${escapeHtml(o.by.trim())}` : ''}</p></header>
 <section aria-label="Video"><video id="video" src="${escapeHtml(encodeURI(o.video))}" controls preload="metadata" playsinline></video>
 <p class="muted">Pause where something should change, write the note and press <strong>Add note</strong>. <kbd>N</kbd> pauses and starts a note. Notes stay in this browser until you send them.</p></section>
 <aside aria-label="Notes">
@@ -154,12 +154,12 @@ export function reviewPageHtml(o: { title: string; client: string; version: numb
 }
 
 /** Writes the review folder: a copy of the video, review.html and a short README. Returns the page path. */
-export async function writeReviewPage(folder: string, video: string, o: { title: string; client: string; version: number; key: string }): Promise<string> {
+export async function writeReviewPage(folder: string, video: string, o: { title: string; client: string; by: string; version: number; key: string }): Promise<string> {
   mkdirSync(folder, { recursive: true })
   const name = video.split(/[\\/]/).pop()!
   if (!existsSync(join(folder, name))) await copyFile(video, join(folder, name))
   const page = join(folder, 'review.html')
-  writeFileAtomic(page, reviewPageHtml({ title: o.title, client: o.client, version: o.version, video: name, storageKey: `made-studio-review:${o.key}` }))
+  writeFileAtomic(page, reviewPageHtml({ title: o.title, client: o.client, by: o.by, version: o.version, video: name, storageKey: `made-studio-review:${o.key}` }))
   writeFileAtomic(join(folder, 'README.txt'), [
     `${o.title}, version ${o.version} for review`, '',
     'Open review.html in a web browser (double-click it). Keep it in the same folder as the video.',

@@ -233,7 +233,7 @@ export class AgentRunner {
     const assets = this.assets.list(projectId)
     const footage = cachedFootage(project.dir, assets)
     writeContext({
-      project, timeline: line, assets, footage: footage.logs, speech: footage.film, style, skills, references: referenceNotes(project.dir).notes, motion: this.motionWanted(project),
+      project, business: this.settings.get().businessTools, timeline: line, assets, footage: footage.logs, speech: footage.film, style, skills, references: referenceNotes(project.dir).notes, motion: this.motionWanted(project),
       // Never wait for a measurement here: an editor must start at once. Unmeasured beats arrive next time.
       beats: cachedBeatMap(project.dir, line),
       history: this.db.all<{ agent: string; role: string; prompt: string; status: string }>(
