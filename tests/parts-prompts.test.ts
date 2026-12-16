@@ -43,6 +43,8 @@ describe('Claude’s runs', () => {
   it('a build run stays in its folder, and cannot render, publish or use the web', () => {
     const a = runArgs({ model: '', effort: '', mode: 'build' })
     for (const part of ['acceptEdits', '--strict-mcp-config', 'WebFetch', 'Bash(hyperframes render *)', 'Bash(hyperframes publish *)']) expect(a).toContain(part)
+    // A check leaves a process behind that holds the folder, so the example could not be deleted. The app checks instead.
+    expect(a.indexOf('Bash(hyperframes check *)', a.indexOf('--disallowedTools'))).toBeGreaterThan(0)
     expect(a.indexOf('WebFetch')).toBeGreaterThan(a.indexOf('--disallowedTools'))
     expect(runArgs({ model: '', effort: '', mode: 'look' }).slice(-2)).toEqual(['--tools', 'Read'])
     expect(runArgs({ model: '', effort: '', mode: 'none' }).slice(-2)).toEqual(['--tools', ''])

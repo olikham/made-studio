@@ -12,6 +12,7 @@ import {
 } from '@shared/parts-prompts'
 import type { RunMode } from '../agents/claude-run'
 import { gsapFile } from '../env'
+import { renameWithRetry } from '../paths'
 
 export const CORRECTIONS = 3, FIXES = 2, REMAKES = 2
 /** Scores this close are the same; the later round then has more put right. */
@@ -36,6 +37,22 @@ const sheetsOf = (folder: string) => existsSync(join(folder, 'study')) ? readdir
 /** The same file in two places costs nothing on one drive. It is copied when it cannot be linked. */
 const place = (from: string, to: string) => { try { linkSync(from, to) } catch { copyFileSync(from, to) } }
 
+/** A scene that never played. Claude answered, so this is not a limit or a stop. */
+class NoScene extends Error {}
+
+/** Trying again starts from nothing, so the rebuild an example already has is put aside until the new one is done. */
+const aside = (folder: string) => join(folder, 'before')
+function putAside(folder: string) {
+  if (existsSync(join(folder, 'rebuild.mp4')) && existsSync(join(folder, 'rebuild')) && !existsSync(aside(folder))) renameWithRetry(join(folder, 'rebuild'), aside(folder))
+}
+/** After a failed try: brings the earlier rebuild back. False when there was none. */
+export function bringBack(folder: string): boolean {
+  if (!existsSync(aside(folder))) return false
+  rmSync(join(folder, 'rebuild'), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  renameWithRetry(aside(folder), join(folder, 'rebuild'))
+  return true
+}
+
 function startScene(dir: string, size: { width: number; height: number; fps: number; duration: number }) {
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(join(dir, 'assets'), { recursive: true })
@@ -48,6 +65,7 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
   on(0, 'Choosing what to measure')
   await t.track(folder, readTracks(await t.ask(tracksPrompt(e, sheets), { cwd: folder, mode: 'look' }), e))
 
+  putAside(folder)
   startScene(dir, e)
   rmSync(compare, { recursive: true, force: true })
   mkdirSync(compare, { recursive: true })
@@ -89,6 +107,7 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
   if (!best) throw new Error(`Claude could not rebuild this example. ${stuck[0] ?? ''}`.trim().slice(0, 1000))
   copyFileSync(join(compare, `round-${best.round}.html`), join(dir, 'index.html'))
   copyFileSync(join(compare, `round-${best.round}.mp4`), join(folder, 'rebuild.mp4'))
+  rmSync(aside(folder), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   // Only the frames a photo or logo is cropped from are still needed.
   const used = new Set([...readFileSync(join(dir, 'index.html'), 'utf8').matchAll(/assets\/original\/([\w.-]+)/g)].map((m) => m[1]))
   for (const f of readdirSync(original)) if (!used.has(f)) rmSync(join(original, f), { force: true })
@@ -136,7 +155,7 @@ export async function makeSamples(part: Part, learnt: Learnt, folders: PartFolde
   const done: PartVersion['samples'] = []
 
   for (const n of [1, 2]) {
-    const dir = join(folders.version, 'samples', String(n)), video = join(dir, 'sample.mp4')
+    const dir = join(folders.version, 'samples', String(n)), earlier = join(folders.version, `earlier-${n}`), video = join(dir, 'sample.mp4')
     let told = { name: `Sample ${n}`, idea: '' }, close: string | null = only ? only.from : null, tooClose: SampleInput['tooClose'] = null
     const ask = async (prompt: string) => {
       const r = readSample(await t.ask(prompt, { cwd: folders.version, mode: 'build' }))
@@ -145,9 +164,19 @@ export async function makeSamples(part: Part, learnt: Learnt, folders: PartFolde
     }
     for (let make = 0; make <= REMAKES; make++) {
       on(n, make ? 'Making it again, less like an example' : 'Making a new one')
+      const had = { told, close }
+      if (make) renameWithRetry(dir, earlier)
       startScene(dir, { width: landscape ? 1920 : 1080, height: landscape ? 1080 : 1920, fps: 30, duration: 6 })
       await ask(samplePrompt({ part, learnt, n, sheets: shown.flatMap((x) => x.sheets.slice(0, 2)), code: shown.flatMap((x) => x.code ?? []), other: done[0] ?? null, tooClose }))
-      await polish({ part, n, dir, video, ask, t, on })
+      try { await polish({ part, n, dir, video, ask, t, on }) } catch (error) {
+        if (!make || !(error instanceof NoScene)) throw error
+        // The one before it played, so it is kept and marked as close.
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+        renameWithRetry(earlier, dir)
+        told = had.told; close = had.close
+        break
+      }
+      rmSync(earlier, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
       if (only) break
       const signature = await t.signature(video), match = closest(signature, known)
       close = match?.close ? match.name : null
@@ -177,7 +206,7 @@ async function polish({ part, n, dir, video, ask, t, on }: { part: Part; n: numb
     const faults = await ask(sampleFixPrompt({ part, n, sheets, errors }))
     if (!errors.length && !faults.length) break
   }
-  if (!existsSync(kept)) throw new Error(`Claude could not finish a sample that plays. ${problem}`.trim().slice(0, 1000))
+  if (!existsSync(kept)) throw new NoScene(`Claude could not finish a sample that plays. ${problem}`.trim().slice(0, 1000))
   copyFileSync(kept, html)
   rmSync(kept, { force: true })
   rmSync(look, { recursive: true, force: true })

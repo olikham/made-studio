@@ -21,6 +21,14 @@ beforeEach(() => {
   store = new PartsStore(async (path) => { trashed.push(path); rmSync(path, { recursive: true, force: true }) }, () => { changes++ })
 })
 
+it('refuses more notes or examples than a part can hold, instead of losing it', () => {
+  const full = store.create('Full', 'Text').id
+  store.patch(full, { notes: Array.from({ length: 100 }, () => ({ at: '', text: 'x' })) })
+  expect(() => store.addNote(full, 'One more')).toThrow(/up to 100 notes/)
+  store.patch(full, { examples: Array.from({ length: 200 }, example) })
+  expect(() => store.addExample(full, example())).toThrow(/up to 200 examples/)
+  expect(store.get(full).examples).toHaveLength(200)
+})
 const example = (): PartExample => ({ id: crypto.randomUUID(), from: 'ad', what: 'Typing', duration: 3, width: 1920, height: 1080, fps: 30, status: 'waiting', reason: '', score: null, moves: [], fontNote: '', acceptedAt: '2026-12-15' })
 const version = (): PartVersion => {
   const v = { id: crypto.randomUUID(), at: '2026-12-15', exampleIds: [], samples: [], learnt: { always: [], options: [], quality: [], ranges: [], slots: [], length: { low: 0, high: 0 }, starts: [], ends: [] } }

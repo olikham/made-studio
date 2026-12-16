@@ -51,9 +51,13 @@ try {
     assert(await time() < 2.05, `played past the piece: ${await time()}`)
     assert(await page.locator('video').first().evaluate((v) => !v.paused && v.videoWidth === 640), 'not playing')
     await piece(1).getByRole('button', { name: /A yellow box drops/ }).click()
+    // Every value the handle shows: it must never jump back while the trim is being saved.
+    await page.evaluate(() => { const seen = window.__ends = []; const look = () => { const v = document.querySelector('[aria-label="End of this piece"]')?.getAttribute('aria-valuenow'); if (v && v !== seen.at(-1)) seen.push(v); requestAnimationFrame(look) }; look() })
     await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft')
     await until('the trim', (l) => Math.abs(l.uploads[0].pieces[1].end - 3.9) < 0.001, 5000)
     await page.waitForTimeout(900); await s.shot('parts-03-review')
+    const ends = (await page.evaluate(() => window.__ends)).map(Number)
+    assert(ends.every((v, i) => !i || v < ends[i - 1]), `the handle jumped back: ${ends}`)
   })
 
   await check('keep two, skip one, entirely by keyboard, into one new part', async () => {

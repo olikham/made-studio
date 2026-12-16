@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ExampleStatus } from '../src/shared/parts'
@@ -18,7 +18,7 @@ afterAll(() => rmSync(sandbox, { recursive: true, force: true }))
 
 const LEARNT = JSON.stringify({ always: ['A box arrives'], options: [], ranges: [] })
 let store: InstanceType<typeof PartsStore>, trainer: InstanceType<typeof PartsTrainer>
-let partId: string, ids: Record<string, string>, log: string[], fail: Record<string, Error | undefined>, hold: string, time: number, blocked: string, measuredTimes: number, letGo: () => void
+let partId: string, ids: Record<string, string>, log: string[], fail: Record<string, Error | undefined>, hold: string, time: number, blocked: string, measuredTimes: number, letGo: () => void, faults: string, renders: number, onRender: (n: number) => void
 
 const nameOf = (cwd: string) => Object.keys(ids).find((k) => cwd.includes(ids[k])) ?? 'learn'
 const make = () => new PartsTrainer(store, async () => {
@@ -31,9 +31,9 @@ const make = () => new PartsTrainer(store, async () => {
       if (fail[who]) throw fail[who]
       if (who === 'learn') return prompt.includes('Work out what makes it') ? LEARNT : '{"name":"S","idea":"I","faults":[]}'
       if (o.mode === 'build') writeFileSync(join(o.cwd, 'rebuild', 'index.html'), who)
-      return '{"moves":[],"faults":[]}'
+      return `{"moves":[],"faults":${faults}}`
     },
-    check: async () => [], render: async (_d, out) => writeFileSync(out, 'video'), diff: async () => ({ pass: true, mean: 0.95, worst: [], missing: [] }),
+    check: async () => [], render: async (_d, out) => { onRender(++renders); writeFileSync(out, 'video') }, diff: async () => ({ pass: true, mean: 0.95, worst: [], missing: [] }),
     pairs: async () => ['pairs-1.jpg'], sheet: async () => ['sheet-1.jpg'], track: async () => {}, signature: async () => ({ motion: [], detail: [] })
   }
   return tools
@@ -50,7 +50,7 @@ const running = (name: string) => vi.waitFor(() => expect(log).toContain(`${name
 beforeEach(() => {
   rmSync(dirs.parts, { recursive: true, force: true })
   store = new PartsStore(async (p) => rmSync(p, { recursive: true, force: true }), () => {})
-  ids = {}; log = []; fail = {}; hold = ''; time = 0; blocked = ''; measuredTimes = 0; letGo = () => {}
+  ids = {}; log = []; fail = {}; hold = ''; time = 0; blocked = ''; measuredTimes = 0; letGo = () => {}; faults = '[]'; renders = 0; onRender = () => {}
   partId = store.create('AI prompting', 'Interface').id
   trainer = make()
 })
@@ -116,6 +116,25 @@ describe('the parts queue', () => {
     expect(trainer.running()).toMatchObject({ partId, exampleId: ids.a, phase: 'rebuilding' })
     const paused = trainer.pause(); letGo(); await paused
     expect(at('a').status).toBe('waiting'); expect(trainer.running()).toBeNull(); expect(store.queue().reason).toBe('user')
+  })
+
+  it('pausing during the last render leaves the example waiting, not weaker', async () => {
+    add('a'); faults = '["Too slow"]'
+    let paused: Promise<void> | undefined
+    onRender = (n) => { if (n === 4) paused = trainer.pause() }
+    trainer.pump(); await trainer.idle(); await paused
+    expect(renders).toBe(4); expect(at('a').status).toBe('waiting')
+  })
+
+  it('trying a weaker example again never loses it when the new try fails', async () => {
+    add('a'); faults = '["Too slow"]'; trainer.pump(); await trainer.idle()
+    const code = join(store.exampleFolder(partId, ids.a), 'rebuild', 'index.html'), first = readFileSync(code, 'utf8')
+    expect(at('a').status).toBe('weak')
+    onRender = () => { throw new Error('Broken') }
+    trainer.retry(partId, ids.a); await trainer.idle()
+    expect(at('a')).toMatchObject({ status: 'weak', reason: expect.stringMatching(/earlier rebuild was kept.*Broken/i) })
+    expect(readFileSync(code, 'utf8')).toBe(first)
+    expect(existsSync(join(store.exampleFolder(partId, ids.a), 'before'))).toBe(false)
   })
 
   it('deleting the example being worked on stops it, writes nothing and carries on', async () => {

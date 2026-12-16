@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import { partSchema, queueSchema, START_CATEGORIES, UNCATEGORISED, uploadSchema, type Part, type PartExample, type PartsQueue, type PartVersion, type PartView, type Upload, type UploadView, type VersionView } from '@shared/parts'
+import { MAX_EXAMPLES, MAX_NOTES, partSchema, queueSchema, START_CATEGORIES, UNCATEGORISED, uploadSchema, type Part, type PartExample, type PartsQueue, type PartVersion, type PartView, type Upload, type UploadView, type VersionView } from '@shared/parts'
 import { dirs, log } from '../env'
 import { mediaUrl, renameWithRetry, within, writeFileAtomic } from '../paths'
 
@@ -110,6 +110,7 @@ export class PartsStore {
   // ---- Examples -----------------------------------------------------------------------------
   addExample(partId: string, example: PartExample): Part {
     const part = this.get(partId)
+    if (part.examples.length >= MAX_EXAMPLES) throw new Error(`A part can have up to ${MAX_EXAMPLES} examples.`)
     mkdirSync(this.exampleFolder(partId, example.id), { recursive: true })
     return this.write({ ...part, examples: [...part.examples, example], stale: true, error: '' })
   }
@@ -122,6 +123,7 @@ export class PartsStore {
     if (from === to) return
     const source = this.get(from), target = this.get(to), example = source.examples.find((e) => e.id === exampleId)
     if (!example) throw new Error('That example no longer exists.')
+    if (target.examples.length >= MAX_EXAMPLES) throw new Error(`A part can have up to ${MAX_EXAMPLES} examples.`)
     const folder = this.exampleFolder(to, exampleId)
     mkdirSync(dirname(folder), { recursive: true })
     // Files first: if they cannot move, neither record changes.
@@ -140,6 +142,7 @@ export class PartsStore {
   /** Sends the samples back with a note, kept as a rule for every later version. */
   addNote(id: string, text: string): Part {
     const part = this.get(id), note = z.string().trim().min(1, 'Write what should change.').max(1000).parse(text)
+    if (part.notes.length >= MAX_NOTES) throw new Error(`A part can have up to ${MAX_NOTES} notes.`)
     const next = this.write({ ...part, notes: [...part.notes, { at: new Date().toISOString(), text: note }], draft: null, stale: true, error: '' })
     if (part.draft) this.discard(this.versionFolder(id, part.draft.id))
     return next

@@ -131,10 +131,15 @@ export function PartReview({ upload, parts, categories, onBack }: { upload: Uplo
     clearTimeout(saving.current)
     const t = pending.current
     pending.current = null
-    if (t) return attempt(() => api('parts.piece', { id: upload.id, pieceId: t.id, patch: { start: t.start, end: t.end } }), 'Not trimmed').finally(() => setTrim((x) => x === t ? null : x))
+    if (t) return attempt(() => api('parts.piece', { id: upload.id, pieceId: t.id, patch: { start: t.start, end: t.end } }), 'Not trimmed').then((next) => {
+      // It stays on show until the list has it too, or the handle would jump back for a moment.
+      const got = next?.pieces.find((p) => p.id === t.id)
+      setTrim((x) => x !== t ? x : got ? { id: t.id, start: got.start, end: got.end } : null)
+    })
     return Promise.resolve(undefined)
   }, [upload.id])
   useEffect(() => () => void flush(), [flush])
+  useEffect(() => { if (trim && !pending.current && saved?.id === trim.id && saved.start === trim.start && saved.end === trim.end) setTrim(null) }, [trim, saved])
   const trimTo = (edge: Edge, time: number) => {
     if (!piece) return
     const snap = Math.round(time * upload.fps) / upload.fps, last = Math.floor(upload.duration * upload.fps) / upload.fps
@@ -153,7 +158,7 @@ export function PartReview({ upload, parts, categories, onBack }: { upload: Uplo
   const onward = (id: string) => { const i = pieces.findIndex((p) => p.id === id), next = [...pieces.slice(i + 1), ...pieces.slice(0, i)].find((p) => p.state === 'open' && !kept.has(p.id)); if (next) select(next.id) }
   const keep = (p: Piece) => { if (kept.has(p.id) && p.state === 'open') return mark(p.id, false); if (p.state === 'rejected') void edit(p.id, { state: 'open' }); mark(p.id, true); onward(p.id) }
   const skip = (p: Piece) => { mark(p.id, false); void edit(p.id, { state: p.state === 'rejected' ? 'open' : 'rejected' }); if (p.state !== 'rejected') onward(p.id) }
-  const join = async (p: Piece) => { await flush(); await attempt(() => api('parts.pieceJoin', { id: upload.id, pieceId: p.id }), 'Not joined') }
+  const join = async (p: Piece) => { await flush(); await attempt(() => api('parts.pieceJoin', { id: upload.id, pieceId: p.id }), 'Not joined'); setTrim(null) }
   const addPiece = async () => {
     await flush()
     const start = Math.max(0, Math.min(whole || !piece ? now : piece.end, upload.duration - MIN_PIECE)), before = new Set(upload.pieces.map((p) => p.id))

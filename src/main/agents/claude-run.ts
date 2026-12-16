@@ -8,7 +8,7 @@ import { claudeCommand } from './detect'
 import type { Editors } from './editors'
 import { readLimitsEvent } from './usage'
 
-/** look: can open files in its folder. none: no tools. build: can also write there and run the safe HyperFrames commands. */
+/** look: can open files in its folder. none: no tools. build: can also write there and run the safe HyperFrames commands, apart from check. */
 export type RunMode = 'look' | 'none' | 'build'
 export interface AskRun { cwd: string; mode: RunMode; timeoutMs?: number; onSpawn: (child: ChildProcess) => void; onTool: (count: number) => void }
 export type Ask = (prompt: string, o: AskRun) => Promise<string>
@@ -30,7 +30,8 @@ export function limitFrom(windows: { used: number; resetsAt: number }[], failed:
 
 /** Pure: what Claude may do in each kind of run. */
 export function runArgs(o: { model: string; effort: string; mode: RunMode }): string[] {
-  if (o.mode === 'build') return [...claudeArgs({ model: o.model, effort: o.effort, resume: null, allowed: [] })]
+  // `check` is the app's job here. Run by Claude it also leaves a process behind, which holds the folder for five minutes.
+  if (o.mode === 'build') return [...claudeArgs({ model: o.model, effort: o.effort, resume: null, allowed: [] }), 'Bash(hyperframes check *)', 'PowerShell(hyperframes check *)']
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
     '--setting-sources', 'project,local', '--strict-mcp-config', '--permission-prompts', 'none',

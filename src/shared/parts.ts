@@ -8,6 +8,8 @@ import { z } from 'zod'
 export const UNCATEGORISED = 'Uncategorised'
 export const START_CATEGORIES = ['Motion graphics', 'Text', 'Interface', 'Logo and endings', 'Backgrounds', 'Transitions']
 export const MIN_PIECE = 0.5, MAX_PIECE = 20
+/** Beyond these a record could not be read back, so adding more is refused. */
+export const MAX_PIECES = 60, MAX_EXAMPLES = 200, MAX_NOTES = 100
 
 const text = (max: number) => z.string().max(max).default('')
 const num = z.number().default(0)
@@ -27,7 +29,7 @@ export type Piece = z.infer<typeof pieceSchema>
 /** A reference the user added, split into pieces that wait for a decision. */
 export const uploadSchema = z.object({
   id: z.string().max(40), name: text(300), /** The user's own file, only needed until it has been copied. */ path: text(2000), at: text(40), status: z.enum(['reading', 'review', 'failed']).default('failed'), error: text(1000),
-  duration: num, width: num, height: num, fps: num, pieces: z.array(pieceSchema).max(60).default([])
+  duration: num, width: num, height: num, fps: num, pieces: z.array(pieceSchema).max(MAX_PIECES).default([])
 })
 export type Upload = z.infer<typeof uploadSchema>
 
@@ -70,8 +72,8 @@ export type PartVersion = z.infer<typeof versionSchema>
 
 export const partSchema = z.object({
   id: z.string().max(40), name: z.string().min(1).max(80), category: z.string().min(1).max(60).default(UNCATEGORISED), createdAt: text(40),
-  examples: z.array(exampleSchema).max(200).default([]),
-  notes: z.array(z.object({ at: text(40), text: z.string().max(1000) })).max(100).default([]),
+  examples: z.array(exampleSchema).max(MAX_EXAMPLES).default([]),
+  notes: z.array(z.object({ at: text(40), text: z.string().max(1000) })).max(MAX_NOTES).default([]),
   /** The version in use, and the newer one waiting for a decision. */
   approved: versionSchema.nullable().default(null), draft: versionSchema.nullable().default(null),
   /** It needs to learn again: examples or notes changed. */

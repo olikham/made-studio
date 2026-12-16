@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { Signature } from '../src/shared/likeness'
@@ -125,6 +125,12 @@ describe('making samples', () => {
   })
   it('one that matches an example is made again', async () => { const s = await samples({ looks: ['rebranded', 'A', 'B'] }); expect(s.remakes).toBe(1); expect(s.result[0].close).toBeNull() })
   it('one that still matches is kept and marked', async () => { const s = await samples({ looks: ['rebranded', 'rebranded', 'rebranded', 'B'] }); expect(s.remakes).toBe(2); expect(s.result.map((r) => r.close)).toEqual(['codex', null]) })
+  it('one that cannot be made again keeps the one that played, marked as close', async () => {
+    const s = await samples({ looks: ['rebranded', 'B'], checks: [[], ['Broken'], ['Broken'], ['Broken'], ['Broken']] })
+    expect(s.result.map((r) => r.close)).toEqual(['codex', null])
+    expect(readFileSync(join(s.version, 'samples', '1', 'sample.mp4'), 'utf8')).toBe('rebranded')
+    expect(readdirSync(join(s.version, 'samples')).sort()).toEqual(['1', '2'])
+  })
   it('the second may not copy the first', async () => { const s = await samples({ looks: ['A', 'A', 'A', 'A'] }); expect(s.remakes).toBe(2); expect(s.result[1].close).toBe('the other sample') })
   it('with one example, both are marked close to it and not made again', async () => { const s = await samples({ examples: ['codex'], looks: ['rebuilt', 'rebuilt'] }); expect(s.result.map((x) => x.close)).toEqual(['codex', 'codex']); expect(s.remakes).toBe(0) })
   it('the user’s notes are rules in every prompt', async () => { const s = await samples({ notes: ['Quicker cursor'] }); expect(s.prompts).toHaveLength(4); for (const p of s.prompts) expect(p).toContain('Quicker cursor') })

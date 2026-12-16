@@ -22,7 +22,7 @@ const make = () => new Intake(store, async () => async () => { asked++; return r
   prepare: async (_from, to) => { writeFileSync(to, 'video'); return { duration, width: 1920, height: 1080, fps: 30 } },
   study: async () => ({ sheets: ['study/sheet-1.jpg'], cuts: [] }),
   cut: async (_s, folder) => { if (cutFails) throw new Error('No space left'); mkdirSync(folder, { recursive: true }); writeFileSync(join(folder, 'clip.mp4'), 'clip') }
-})
+}, 20)
 beforeEach(() => {
   rmSync(dirs.parts, { recursive: true, force: true })
   writeFileSync(clip, 'video')
@@ -64,6 +64,30 @@ describe('adding a reference', () => {
     cutFails = true
     await expect(intake.accept(u.id, [u.pieces[0].id])).rejects.toThrow('No space left')
     expect(store.list()).toEqual([]); expect(store.upload(u.id).pieces[0].state).toBe('open')
+  })
+
+  it('starts learning even when the finished reference cannot be recycled yet, and recycles it later', async () => {
+    const { intake, u } = await ready()
+    let locked = 1
+    const recycle = store.removeUpload.bind(store)
+    store.removeUpload = async (id) => { if (locked-- > 0) throw new Error('In use'); await recycle(id) }
+    expect(await intake.accept(u.id, u.pieces.map((p) => p.id))).toHaveLength(2)
+    expect(accepted).toBe(1)
+    await vi.waitFor(() => expect(store.uploads()).toEqual([]))
+  })
+
+  it('a finished reference left behind is recycled at the next start', async () => {
+    const { u } = await ready()
+    store.writeUpload({ ...u, pieces: u.pieces.map((p) => ({ ...p, state: 'accepted' as const })) })
+    make().recover()
+    await vi.waitFor(() => expect(store.uploads()).toEqual([]))
+  })
+
+  it('refuses more pieces than a reference can hold, instead of losing it', async () => {
+    const { intake, u } = await ready()
+    store.writeUpload({ ...u, pieces: Array.from({ length: 60 }, (_, i) => ({ ...u.pieces[0], id: `p${i}` })) })
+    expect(() => intake.addPiece(u.id, 8, 9)).toThrow(/up to 60 pieces/)
+    expect(store.uploads()).toHaveLength(1)
   })
 
   it('trims, joins and adds pieces within the limits', async () => {

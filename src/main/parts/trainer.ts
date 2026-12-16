@@ -12,7 +12,7 @@ import type { StudioEvent } from '@shared/types'
 import { LimitReached } from '../agents/claude-run'
 import { log } from '../env'
 import { killTree } from '../proc'
-import { learnPart, makeSamples, rebuildExample, type BuildTools } from './build'
+import { bringBack, learnPart, makeSamples, rebuildExample, type BuildTools } from './build'
 import type { PartsStore } from './store'
 
 class Stopped extends Error {}
@@ -148,13 +148,16 @@ export class PartsTrainer {
       if (!example) return
       this.tell(a, { phase: 'rebuilding' })
       const result = await rebuildExample(folder, example, tools, (round, detail) => this.tell(a, { phase: detail.startsWith('Comparing') ? 'comparing' : 'rebuilding', round, detail }))
+      // A stop during the last render looks like a scene that would not render, so it is asked once more here.
+      this.check(a)
       save(result)
       this.store.patch(partId, { stale: true, error: '' })
       wipe(join(folder, 'compare'))
     } catch (error) {
       if (this.waits(a, error)) { save({ status: 'waiting' }); return }
       log('error', 'parts rebuild', error)
-      save({ status: 'failed', reason: (error as Error).message.slice(0, 2000) })
+      const reason = (error as Error).message, kept = bringBack(folder)
+      save(kept ? { status: 'weak', reason: `Trying again did not work, so the earlier rebuild was kept. ${reason}`.slice(0, 2000) } : { status: 'failed', reason: reason.slice(0, 2000) })
     }
   }
 

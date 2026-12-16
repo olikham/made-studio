@@ -6,7 +6,7 @@ import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
-import { clampPiece, MAX_PIECE, MIN_PIECE, pieceSchema, uploadSchema, type Part, type Piece, type Upload } from '@shared/parts'
+import { clampPiece, MAX_PIECE, MAX_PIECES, MIN_PIECE, pieceSchema, uploadSchema, type Part, type Piece, type Upload } from '@shared/parts'
 import { readPieces, splitPrompt } from '@shared/parts-prompts'
 import type { Ask } from '../agents/claude-run'
 import { log } from '../env'
@@ -32,7 +32,7 @@ export class Intake {
   private now: { id: string; child: ChildProcess | null; done: Promise<void> } | null = null
   private stopped = new Set<string>()
   private accepting = new Set<string>()
-  constructor(private store: PartsStore, private ask: () => Promise<Ask>, private accepted: () => void, private tools: SourceTools) {}
+  constructor(private store: PartsStore, private ask: () => Promise<Ask>, private accepted: () => void, private tools: SourceTools, private again = 3000) {}
 
   /** Returns at once; reading goes on behind, one reference at a time. */
   async add(paths: string[]): Promise<Upload[]> {
@@ -41,7 +41,12 @@ export class Intake {
     return added
   }
   retry(id: string): void { this.store.writeUpload({ ...this.store.upload(id), status: 'reading', error: '' }); this.queue(id) }
-  recover(): void { for (const u of this.store.uploads().reverse()) if (u.status === 'reading') this.queue(u.id) }
+  recover(): void {
+    for (const u of this.store.uploads().reverse()) {
+      if (u.status === 'reading') this.queue(u.id)
+      else if (u.pieces.some((p) => p.state === 'accepted')) void this.finish(u.id)
+    }
+  }
   /** Resolves when nothing is being read. */
   idle(): Promise<void> { return this.line }
 
@@ -53,6 +58,19 @@ export class Intake {
   stopAll(): void {
     for (const u of this.store.uploads()) this.stopped.add(u.id)
     if (this.now?.child) killTree(this.now.child)
+  }
+
+  /**
+   * Recycles a reference with nothing left to decide. The window may still have its video open, and Windows
+   * then refuses, so it is tried a few times. What was kept is safe either way.
+   */
+  private async finish(id: string, tries = 5): Promise<void> {
+    const u = this.store.uploads().find((x) => x.id === id)
+    if (!u || u.pieces.some((p) => p.state === 'open')) return
+    try { await this.store.removeUpload(id) } catch (error) {
+      if (tries <= 1) return log('error', 'parts recycle', error)
+      setTimeout(() => void this.finish(id, tries - 1), this.again).unref?.()
+    }
   }
 
   private queue(id: string) { this.stopped.delete(id); this.line = this.line.then(() => this.read(id)).catch((error) => log('error', 'parts reading', error)) }
@@ -126,6 +144,7 @@ export class Intake {
   }
   addPiece(id: string, start: number, end: number): Upload {
     const u = this.store.upload(id)
+    if (u.pieces.length >= MAX_PIECES) throw new Error(`A reference can have up to ${MAX_PIECES} pieces. Join some first.`)
     const piece = this.fitted(pieceSchema.parse({ id: randomUUID(), start, end, what: 'Added by you', newPart: { name: 'New part', category: this.store.categories()[0] ?? 'Uncategorised' } }), u)
     const next = { ...u, status: 'review' as const, error: '', pieces: [...u.pieces, piece].sort((a, b) => a.start - b.start || a.end - b.end) }
     this.store.writeUpload(next)
@@ -136,7 +155,7 @@ export class Intake {
   async accept(id: string, pieceIds: string[]): Promise<Part[]> {
     if (this.accepting.has(id)) throw new Error('These pieces are already being kept.')
     this.accepting.add(id)
-    const folder = this.store.uploadFolder(id), cuts = join(folder, 'cuts')
+    const folder = this.store.uploadFolder(id), cuts = join(folder, 'cuts'), touched = new Map<string, Part>()
     try {
       const u = this.store.upload(id), chosen = u.pieces.filter((p) => pieceIds.includes(p.id) && p.state !== 'accepted')
       for (const p of chosen) if (p.partId && !this.store.list().some((x) => x.id === p.partId)) throw new Error(`The part chosen for “${p.what}” no longer exists. Choose another.`)
@@ -146,7 +165,6 @@ export class Intake {
         await this.tools.cut(join(folder, 'source.mp4'), from, { start: piece.start, end: piece.end, fps: u.fps })
         ready.push({ piece, exampleId, from })
       }
-      const touched = new Map<string, Part>()
       for (const { piece, exampleId, from } of ready) {
         const partId = piece.partId ?? this.partNamed(piece.newPart ?? { name: piece.what, category: 'Uncategorised' })
         const to = this.store.exampleFolder(partId, exampleId)
@@ -159,11 +177,12 @@ export class Intake {
         const now = this.store.upload(id)
         this.store.writeUpload({ ...now, pieces: now.pieces.map((p) => p.id === piece.id ? { ...p, partId, newPart: null, state: 'accepted' } : p) })
       }
-      if (!this.store.upload(id).pieces.some((p) => p.state === 'open')) await this.store.removeUpload(id)
-      if (ready.length) this.accepted()
+      await this.finish(id)
       return [...touched.values()]
     } finally {
       this.accepting.delete(id)
+      // Learning starts for whatever was added, even when a later piece failed.
+      if (touched.size) this.accepted()
       rmSync(cuts, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     }
   }
