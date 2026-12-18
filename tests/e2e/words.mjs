@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { goTo, launch, newVideo, words, work } from './harness.mjs'
 
 /** The most words each screen may show. Raising one is a design decision, not a fix. */
-const LIMITS = { 'Home, empty': 20, Home: 20, Start: 12, Compose: 40, Media: 40, Animations: 25 }
+const LIMITS = { 'Home, empty': 20, Home: 20, Start: 12, Compose: 40, Export: 15, Media: 40, Animations: 25 }
 
 rmSync(join(work, 'words'), { recursive: true, force: true })
 const s = await launch('words', {}, { asNew: true })
@@ -31,6 +31,9 @@ try {
   for (const ask of ['A big number', 'Our name lands']) await s.call('compose.do', { projectId: composed.id, op: { do: 'add', ask } })
   await page.getByTestId('scenes').getByRole('listitem').nth(1).getByRole('button').click(); await page.waitForTimeout(1500)
   await check('Compose')
+  await page.getByRole('button', { name: 'Export', exact: true }).click(); await page.getByTestId('export').getByTestId('shape').first().waitFor(); await page.waitForTimeout(800)
+  await check('Export', '[data-testid="export"]')
+  await page.keyboard.press('Escape')
   await goTo(page, 'Home'); await page.waitForTimeout(1500)
   await check('Home')
   for (const name of ['Media', 'Animations']) { await goTo(page, name); await page.waitForTimeout(1000); await check(name, 'main') }

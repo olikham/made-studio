@@ -355,10 +355,11 @@ export class Business {
   // ------------------------------------------------------------ portfolio
 
   /** A portfolio piece from a finished project: its latest completed render and a poster frame. */
-  async fromProject(projectId: string, renders: { projectId: string; status: string; output: string; finishedAt: string | null; cover?: string | null }[]): Promise<PortfolioPiece> {
+  async fromProject(projectId: string, renders: { projectId: string; status: string; output: string; finishedAt: string | null; cover?: string | null; settings?: { shape?: string } }[]): Promise<PortfolioPiece> {
     const project = this.projects.get(projectId)
     const render = renders.filter((r) => r.projectId === projectId && r.status === 'completed' && existsSync(r.output))
-      .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
+      // The video in its own shape comes before the other shapes exported with it.
+      .sort((a, b) => Number(!!a.settings?.shape) - Number(!!b.settings?.shape) || (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
     const client = project.clientId ? this.list('clients').find((c) => c.id === project.clientId) : undefined
     const piece = this.save('portfolio', null, {
       projectId, title: project.name, style: project.type, industry: '', duration: project.duration,

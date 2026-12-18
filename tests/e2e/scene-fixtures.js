@@ -31,3 +31,9 @@ export function fill(page, kind, words = {}) {
     .replace('<!-- your layers -->', () => k.html)
     .replace('// your animation', () => `for (const el of document.querySelectorAll('[data-word]')) { el.textContent = v[el.dataset.word]; fit(el, ${Math.round(size.w * 0.8)}) }\n  ${k.js}`)
 }
+
+/** A finished scene arranged for the size its page is now set to. */
+export function refit(page) {
+  const w = Number(/data-width="(\d+)"/.exec(page)[1]), h = Number(/data-height="(\d+)"/.exec(page)[1])
+  return page.replace(/#root\{--u:[\d.]+px\}/, `/* fitted */#root{--u:${Math.min(w, h * 1.3) / 100 * (h > w ? 0.8 : 1)}px}`).replace(/fit\(el, \d+\)/, `fit(el, ${Math.round(w * 0.8)})`)
+}

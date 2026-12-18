@@ -6,6 +6,7 @@ import { cx } from '../lib'
 import { Tip } from '../ui'
 import { calm, Ring } from '../pages/parts-ui'
 import { toggle, useWork } from '../workspace/store'
+import { JoinButton } from './joins'
 import type { Compose } from './use-compose'
 
 const GAP = 10, MIN = 76, GLIDE = 'transform 260ms var(--ease-out-strong), width 260ms var(--ease-out-strong)'
@@ -97,6 +98,7 @@ export function Strip({ c, onDescribe }: { c: Compose; onDescribe: () => void })
               )
             })}
           </div>
+          {!drag?.moved && view.scenes.map((s, i) => i > 0 && s.id !== NEW_SCENE && <JoinButton key={s.id} c={c} scene={s} left={edges[i].left - GAP / 2} />)}
           {!!edges.length && !held && <Playhead edges={edges} />}
           <div className="absolute top-0 h-full" style={{ transform: `translateX(${left}px)`, transition: drag ? 'none' : GLIDE }}>
             <Tip label="Describe a scene" side="top">

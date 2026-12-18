@@ -26,11 +26,22 @@ full editor.
 - **Another version** makes a new one, and the small numbered dots go back to earlier ones. **Change it** takes one
   request, such as "slower". Both use your plan.
 - **Order and length.** Drag a scene along the row, or drag its right edge.
+- **Joins.** The round button between two scenes shows six ways to go from one to the next: Cut, Slide, Zoom, Fade, Sweep
+  and Circle. Pick one and that moment plays. **Use everywhere** gives every scene the same one. A join never changes how
+  long the video is, and does not use an editor. Videos made before joins keep their cuts.
 - **Look**, on the right: ready-made looks, four colours, two fonts and your logo. Every scene changes with it.
 - **A dot on a scene** means something is wrong with it. Click the scene, then the warning, to read it.
 - **Undo** with `Ctrl+Z`.
 - **Fine-tune** (the sliders button) opens the full editor with the conversation, tracks and checks. **Compose** there
   brings you back, with what you changed kept.
+
+### Export
+**Export** (`Ctrl+R`) shows the video tall, wide and square. Tick the shapes you want and press **Export**.
+- A shape the video was not made for shows each scene whole, on the look's background. That is free and needs no editor.
+- **The wand** on a shape has the editor arrange each scene to fill it. This uses your plan. The video itself does not
+  change. New words, colours, order and joins carry over; a new version of a scene needs arranging again.
+- **"…"** holds quality, format and frame rate.
+- Each shape then plays in its place, and **Show files** opens the folder. Closing the screen does not stop an export.
 
 An animation marked with a tick has samples waiting for you to approve. Greyed ones have not been learnt yet; click one to
 open it. Samples made before 17 December 2026 keep their own words and colours in a video until its own version is made.

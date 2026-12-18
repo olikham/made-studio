@@ -1,5 +1,5 @@
 /** Types shared by the main process, preload and renderer. */
-import type { ComposeOp, ComposeView, Spot } from './compose'
+import type { ComposeOp, ComposeView, Shape, ShapesView, Spot } from './compose'
 import type { PartsLibrary, PartsProgress, PartView, Piece, UploadView } from './parts'
 import type { AttachedFolder, FolderFile } from './attachments'
 import type { LibraryCategory, LibraryItem } from './library'
@@ -384,6 +384,8 @@ export interface RenderSettings {
   loudness?: 'off' | 'platform'
   /** A named hook variant rendered instead of the current files (W3). */
   variant?: 'hook-a' | 'hook-b' | 'hook-c'
+  /** Another shape of a video composed from scenes. */
+  shape?: Shape
 }
 export interface QaItem { label: string; status: 'pass' | 'warn' | 'fail'; detail: string }
 export interface RenderJob {
@@ -730,6 +732,7 @@ export interface Api {
   'compose.get': [{ projectId: string }, ComposeView | null]
   'compose.do': [{ projectId: string; op: ComposeOp }, ComposeView]
   /** Where the words on the picture are now, in the player that is open. */
+  'compose.shapes': [{ projectId: string }, ShapesView]
   'compose.spots': [{ projectId: string }, Spot[]]
   'parts.create': [{ name: string; category: string }, PartView]
   'parts.update': [{ id: string; patch: { name?: string; category?: string } }, PartView]

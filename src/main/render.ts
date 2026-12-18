@@ -5,6 +5,7 @@ import { join, relative, sep } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { z } from 'zod'
 import { FORMATS, type FormatId, type Project, type QaItem, type RenderJob, type RenderSettings, type StudioEvent } from '@shared/types'
+import { SHAPES, type Shape } from '@shared/compose'
 import type { Database } from './db'
 import { dirs, hyperframesCli, hyperframesNodeArgs, log } from './env'
 import { hf, timeline } from './hyperframes'
@@ -29,7 +30,9 @@ export const renderSettings = z.object({
   gpu: z.boolean(),
   loudness: z.enum(['off', 'platform']).optional(),
   /** A named hook variant to render instead of the current files (W3). */
-  variant: z.enum(['hook-a', 'hook-b', 'hook-c']).optional()
+  variant: z.enum(['hook-a', 'hook-b', 'hook-c']).optional(),
+  /** Another shape of a video composed from scenes. */
+  shape: z.enum(SHAPES).optional()
 })
 
 /** The player renders at the composition's size, or an exact 2x upscale for 4K. */
@@ -115,6 +118,9 @@ export class RenderQueue {
   /** Puts a hook variant's files in place for its render and gives back the way home (W3). */
   swapVariant: ((projectId: string, dir: string, name: string) => Promise<() => Promise<void>>) | null = null
 
+  /** Writes a composed video at another shape, for the length of its render. */
+  shapeFor: ((projectId: string, shape: Shape) => { dir: string; width: number; height: number }) | null = null
+
   private read(row: Row): RenderJob {
     const job = JSON.parse(row.data) as RenderJob
     job.url = job.status === 'completed' && existsSync(job.output) ? mediaUrl(job.output) : null
@@ -153,13 +159,14 @@ export class RenderQueue {
   enqueue(projectId: string, raw: RenderSettings): RenderJob {
     const project = this.projects.require(projectId)
     const settings = renderSettings.parse(raw)
+    if (settings.shape) settings.preset = 'custom'
     settings.resolution = resolveResolution(settings.preset, project)
     settings.loudness ??= settings.quality === 'delivery' ? 'platform' : 'off'
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
     const id = randomUUID()
     const job: RenderJob = {
       id, projectId, projectName: project.name, settings, status: 'queued', progress: 0, stage: 'Waiting',
-      output: join(project.dir, 'renders', `${slugify(project.name)}${settings.variant ? `-${settings.variant}` : ''}-${stamp}-${id.slice(0, 4)}.${settings.format}`),
+      output: join(project.dir, 'renders', `${slugify(project.name)}${settings.variant ? `-${settings.variant}` : ''}${settings.shape ? `-${settings.shape.replace(':', 'x')}` : ''}-${stamp}-${id.slice(0, 4)}.${settings.format}`),
       error: null, createdAt: new Date().toISOString(), startedAt: null, finishedAt: null, size: null, qa: [], url: null, delivered: null
     }
     this.db.run('INSERT INTO renders(id, projectId, status, data, createdAt) VALUES(?,?,?,?,?)', id, projectId, job.status, JSON.stringify(job), job.createdAt)
@@ -206,8 +213,10 @@ export class RenderQueue {
   }
 
   private async executeNow(job: RenderJob, handle: Handle, concurrency: number) {
-    const project = this.projects.require(job.projectId)
-    mkdirSync(join(project.dir, 'renders'), { recursive: true })
+    const source = this.projects.require(job.projectId)
+    mkdirSync(join(source.dir, 'renders'), { recursive: true })
+    if (job.settings.shape && !this.shapeFor) throw new Error('Other shapes are not available.')
+    const project = job.settings.shape ? { ...source, ...this.shapeFor!(source.id, job.settings.shape) } : source
     let current: RenderJob = { ...job, status: 'rendering', stage: 'Starting', progress: 0, error: null, startedAt: new Date().toISOString() }
     this.save(current)
     const args = renderArgs(project.dir, job.output, job.settings, project, concurrency)

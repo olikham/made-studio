@@ -67,7 +67,7 @@ export class Studio {
     const project = this.projects.require(projectId)
     const issues = parseQa(readText(this.file(project, 'QA.md')))
     const saved = new Map(this.db.all<{ item: string; status: 'pass' | 'fail' | 'open'; note: string }>('SELECT item, status, note FROM qa_manual WHERE projectId = ?', projectId).map((r) => [r.item, r]))
-    const job = this.renders.list().find((r) => r.projectId === projectId && ['completed', 'failed'].includes(r.status))
+    const job = this.renders.list().find((r) => r.projectId === projectId && !r.settings.shape && ['completed', 'failed'].includes(r.status))
     const board = existsSync(this.file(project, 'STORYBOARD.md')) ? parseStoryboard(readText(this.file(project, 'STORYBOARD.md'))) : null
     return {
       issues,

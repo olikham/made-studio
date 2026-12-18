@@ -14,6 +14,7 @@ import { api, attempt, cx, shortcutFor, timecode, useApp, useBusiness, useShortc
 import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, StatusDot, Switch, Textarea, statusOptions } from '../ui'
 import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
 import { Composer } from '../compose'
+import { ExportScreen } from '../compose/export'
 import { useComposition } from '../compose/use-compose'
 import { AgentPanel } from './agent'
 import { LeftPanel } from './left'
@@ -351,7 +352,7 @@ export function Workspace({ projectId }: { projectId: string }) {
   if (open !== projectId || composition === undefined) return <Spinner label="Opening project" />
   if (composition && !fine) return (
     <Composer project={project} view={composition} setView={setComposition} onFineTune={() => tune(true)} onExport={() => setRender(true)}>
-      <RenderDialog project={project} open={render} onClose={() => setRender(false)} />
+      <ExportScreen project={project} open={render} onClose={() => setRender(false)} />
     </Composer>
   )
 

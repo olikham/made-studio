@@ -107,6 +107,11 @@ describe('W4 storage', async () => {
     const out = S.removableRenders([old, delivered, best, recent, newest, running, failed], now, 30).map((j) => j.id)
     expect(out.sort()).toEqual([old.id, failed.id].sort())
   })
+  it('keeps the newest of every shape that was exported together', () => {
+    const shaped = (shape: '1:1' | undefined, finishedAt: string) => { const j = job({ finishedAt }); return { ...j, settings: { ...j.settings, shape } } }
+    const own = shaped(undefined, '2026-10-02T00:00:00Z'), square = shaped('1:1', '2026-10-02T00:05:00Z'), older = shaped('1:1', '2026-10-01T00:00:00Z')
+    expect(S.removableRenders([own, square, older], new Date('2026-12-09T00:00:00Z'), 30).map((j) => j.id)).toEqual([older.id])
+  })
 
   it('leaves packages and caches out of an archive and reads sizes plainly', () => {
     expect(['node_modules/a.js', '.hyperframes/x', 'assets/clip.mp4', 'renders/v1.mp4', '.studio/footage/a.json'].map(S.archiveSkips)).toEqual([true, true, false, false, false])

@@ -1,7 +1,7 @@
 # Visual first: composing a video from animations
 
 **2026-12-17. Ollie approved the look and asked for stage 1, keeping the living background, the mouse trail and the
-animations, then stages 2 and 3. Stages 1 to 3 are built. Stages 4 to 6 are not.**
+animations, then stages 2, 3 and 4. Stages 1 to 4 are built. Stages 5 and 6 are not.**
 Lines marked *(my call)* are proposals Ollie has not discussed.
 
 ## Why
@@ -150,6 +150,18 @@ Choices made while building *(my calls)*:
 - The rules and numbers an animation learnt are kept, behind its "…" menu.
 - The tab is called Animations, and "part" is no longer used on screen. Templates, Components and the registry keep their
   tabs until stage 5.
+
+**Stage 4 as built:** a join between every two scenes, and Export. Measured words: Export 4. Choices made while
+building *(my calls)*:
+- Six joins drawn by the app, picked from small moving pictures. No editor is asked, so they are instant and free. The
+  earlier scene is held on its last frame meanwhile, so no length changes. A new scene arrives as the last one did, at
+  first a slide. Videos from before keep their cuts.
+- The editor is told how a scene arrives and leaves, so it does not animate the same thing twice.
+- Other shapes work straight away by showing scenes whole. Arranging them for a shape is a separate press, because it
+  uses the plan. Arranged scenes are kept in `.studio/fits/`, outside undo, and belong to one version of a scene. One
+  whose words are missing or cut off is never used; the scene stays shown whole and the shape says why.
+- The full editor keeps its own render box, for GPU, 4K and hook variants.
+- **Not built:** an editor that watches the whole video and adjusts its joins and pace by itself.
 
 1. **Start, Home and the sidebar,** plus the word-limit test. Until stage 2, Start opens today's editor.
 2. **Compose:** the animation tray, scenes, the shared look, editing words, other takes. This is the product.

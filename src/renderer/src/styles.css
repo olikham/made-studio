@@ -364,3 +364,27 @@ hyperframes-player { display: block; width: 100%; height: 100%; }
 /* Rows of chips that scroll sideways without a visible bar. */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* How scenes join, as small pictures: one block of the video's colours turning into another, with a rest at each end. */
+[data-join-art] > i { position: absolute; inset: 0; animation: 2.2s var(--ease-out-strong) infinite both; }
+.join-from { background: radial-gradient(circle at 50% 50%, var(--b) 0 18%, transparent 18.5%), var(--a); }
+.join-to { background: radial-gradient(circle at 50% 50%, var(--a) 0 18%, transparent 18.5%), var(--b); }
+[data-join-art="cut"] > .join-to { animation-name: join-cut; animation-timing-function: step-end; }
+@keyframes join-cut { 0%, 100% { visibility: hidden; } 45% { visibility: visible; } }
+[data-join-art="slide"] > .join-from { animation-name: join-slide-out; } [data-join-art="slide"] > .join-to { animation-name: join-slide-in; }
+[data-join-art="slide"][data-tall] > .join-from { animation-name: join-rise-out; } [data-join-art="slide"][data-tall] > .join-to { animation-name: join-rise-in; }
+@keyframes join-slide-out { 0%, 30% { transform: none; } 60%, 100% { transform: translateX(-100%); } }
+@keyframes join-slide-in { 0%, 30% { transform: translateX(100%); } 60%, 100% { transform: none; } }
+@keyframes join-rise-out { 0%, 30% { transform: none; } 60%, 100% { transform: translateY(-100%); } }
+@keyframes join-rise-in { 0%, 30% { transform: translateY(100%); } 60%, 100% { transform: none; } }
+[data-join-art="zoom"] > .join-from { animation-name: join-zoom-out; } [data-join-art="zoom"] > .join-to { animation-name: join-zoom-in; }
+@keyframes join-zoom-out { 0%, 30% { transform: none; } 60%, 100% { transform: scale(1.7); } }
+@keyframes join-zoom-in { 0%, 30% { transform: scale(0.55); opacity: 0; } 60%, 100% { transform: none; opacity: 1; } }
+[data-join-art="fade"] > .join-to { animation-name: join-fade; }
+@keyframes join-fade { 0%, 25% { opacity: 0; } 65%, 100% { opacity: 1; } }
+[data-join-art="sweep"] > .join-to { animation-name: join-cut; animation-timing-function: step-end; } [data-join-art="sweep"] > .join-panel { animation-name: join-sweep; animation-timing-function: linear; }
+[data-join-art="sweep"][data-tall] > .join-panel { animation-name: join-sweep-up; }
+@keyframes join-sweep { 0%, 28% { transform: translateX(101%); } 43%, 47% { transform: none; } 62%, 100% { transform: translateX(-101%); } }
+@keyframes join-sweep-up { 0%, 28% { transform: translateY(101%); } 43%, 47% { transform: none; } 62%, 100% { transform: translateY(-101%); } }
+[data-join-art="circle"] > .join-to { animation-name: join-circle; }
+@keyframes join-circle { 0%, 30% { clip-path: circle(0%); } 62%, 100% { clip-path: circle(75%); } }
