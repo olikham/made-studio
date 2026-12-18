@@ -44,6 +44,8 @@ export function useCompose(project: Project, view: ComposeView, setView: (v: Com
   const [selected, setSelected] = useState<string | null>(null), choice = useActionEditor('scene')
   const places = placed(view.scenes, project.fps), latest = useRef({ places, view, selected })
   latest.current = { places, view, selected }
+  /** The newest scene added: its place while it has no id of its own, then its id. */
+  const newest = useRef({ at: 0, id: '' })
   const select = (id: string | null) => {
     setSelected(id)
     const p = latest.current.places.find((x) => x.scene.id === id)
@@ -65,7 +67,7 @@ export function useCompose(project: Project, view: ComposeView, setView: (v: Com
     const was = latest.current.view, now = foresee(was, op, project.fps, shown)
     latest.current = { view: now, places: placed(now.scenes, project.fps), selected: op.do === 'add' ? NEW_SCENE : latest.current.selected }
     setView(now)
-    if (op.do === 'add') setSelected(NEW_SCENE)
+    if (op.do === 'add') { setSelected(NEW_SCENE); newest.current.at = Math.min(op.index ?? Infinity, now.scenes.length - 1) }
     pending++
     const next = await attempt(() => api('compose.do', { projectId: project.id, op }), 'Not changed')
     pending--
@@ -75,10 +77,11 @@ export function useCompose(project: Project, view: ComposeView, setView: (v: Com
       if (latest.current.selected === NEW_SCENE) setSelected(null)
       return false
     }
-    const added = op.do === 'add' ? next.scenes[Math.min(op.index ?? Infinity, next.scenes.length - 1)] : null
+    if (op.do === 'add') newest.current.id = next.scenes[Math.min(op.index ?? Infinity, next.scenes.length - 1)]?.id ?? ''
     // With more changes on their way, the last answer is the one that counts.
-    if (!pending) setView(next)
-    const on = (latest.current.selected === NEW_SCENE || op.do === 'add' ? added?.id : undefined) ?? (op.do === 'restore' ? op.scene.id : latest.current.selected)
+    if (pending) return true
+    setView(next)
+    const on = latest.current.selected === NEW_SCENE ? newest.current.id : op.do === 'restore' ? op.scene.id : latest.current.selected
     if (on !== latest.current.selected) setSelected(on)
     // The player reloads and returns to this time, so it is worked out for the video as it is now.
     const p = on && !['look', 'logo', 'make', 'stop', 'carryOn'].includes(op.do) ? placed(next.scenes, project.fps).find((x) => x.scene.id === on) : null
@@ -100,7 +103,9 @@ export function useCompose(project: Project, view: ComposeView, setView: (v: Com
   return {
     project, view, selected, scene: view.scenes.find((s) => s.id === selected) ?? null, choice, places, select, run,
     add: async (what, shown) => {
-      const editorId = await editor(), after = latest.current.view.scenes.findIndex((s) => s.id === latest.current.selected)
+      const editorId = await editor(), { view: shownNow, selected: on } = latest.current
+      // Several can be on their way at once, all without an id, so the newest is known by its place.
+      const after = on === NEW_SCENE ? newest.current.at : shownNow.scenes.findIndex((s) => s.id === on)
       await run({ do: 'add', ...what, ...(after >= 0 ? { index: after + 1 } : {}), ...(editorId ? { editorId } : {}) }, shown)
     },
     make: async (sceneId, kind, note) => { const editorId = await editor(); if (editorId) await run({ do: 'make', sceneId, kind, note, editorId }) },

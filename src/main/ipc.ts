@@ -744,7 +744,7 @@ export function createHandlers(
       const splitter = by(editorId)
       let chosen = paths
       if (!chosen?.length) {
-        const result = await dialog.showOpenDialog(window()!, { title: 'Add references', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'webm', 'm4v'] }] })
+        const result = await dialog.showOpenDialog(window()!, { title: 'Add videos', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'webm', 'm4v'] }] })
         if (result.canceled || !result.filePaths.length) return null
         chosen = result.filePaths
       }

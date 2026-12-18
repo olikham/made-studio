@@ -4,22 +4,11 @@ import { Pause, Play, Plus } from 'lucide-react'
 import { NEW_SCENE, type SceneView } from '@shared/compose'
 import { cx } from '../lib'
 import { Tip } from '../ui'
-import { calm } from '../pages/parts-ui'
+import { calm, Ring } from '../pages/parts-ui'
 import { toggle, useWork } from '../workspace/store'
 import type { Compose } from './use-compose'
 
 const GAP = 10, MIN = 76, GLIDE = 'transform 260ms var(--ease-out-strong), width 260ms var(--ease-out-strong)'
-
-/** How far along something is. */
-function Ring({ value, size = 34 }: { value: number; size?: number }) {
-  const r = size / 2 - 2.5, around = 2 * Math.PI * r, circle = { cx: size / 2, cy: size / 2, r, fill: 'none', strokeWidth: 3 }
-  return (
-    <svg aria-hidden width={size} height={size} className="-rotate-90">
-      <circle {...circle} stroke="oklch(1 0 0 / 28%)" />
-      {value > 0 && <circle {...circle} stroke="var(--accent)" strokeLinecap="round" strokeDasharray={around} strokeDashoffset={around * (1 - value)} style={{ transition: 'stroke-dashoffset 600ms var(--ease-out-strong)' }} />}
-    </svg>
-  )
-}
 
 interface Edge { id: string; left: number; width: number; start: number; length: number }
 /** Where the video is, moved without redrawing the row. */

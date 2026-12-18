@@ -11,8 +11,18 @@ import { readParams } from './parameters'
 import { houseLint } from '@shared/house-lint'
 import { parseReview } from '@shared/review'
 
+const running = new Set<ChildProcess>()
+let closing = false
 export function hf(args: string[], options: RunOptions = {}) {
-  return run(nodeBin(), [...hyperframesNodeArgs, hyperframesCli, ...args], { timeoutMs: 240_000, ...options })
+  if (closing) return Promise.reject(new Error('Made Studio is closing.'))
+  let child: ChildProcess | null = null
+  return run(nodeBin(), [...hyperframesNodeArgs, hyperframesCli, ...args], { timeoutMs: 240_000, ...options, onSpawn: (c) => { child = c; running.add(c); options.onSpawn?.(c) } }).finally(() => { if (child) running.delete(child) })
+}
+/** For when the app closes: one still at work would leave its background checker running for minutes afterwards. */
+export async function stopHyperframes(): Promise<void> {
+  closing = true
+  const ended = [...running].map((c) => new Promise<void>((done) => { c.once('close', () => done()); killTree(c) }))
+  await Promise.race([Promise.all(ended), new Promise((r) => setTimeout(r, 2000))])
 }
 
 const lastLines = (text: string) => text.trim().split('\n').slice(-6).join('\n')

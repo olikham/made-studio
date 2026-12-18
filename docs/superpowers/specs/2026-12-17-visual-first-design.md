@@ -1,7 +1,7 @@
 # Visual first: composing a video from animations
 
 **2026-12-17. Ollie approved the look and asked for stage 1, keeping the living background, the mouse trail and the
-animations, then stage 2. Stages 1 and 2 are built. Stages 3 to 6 are not.**
+animations, then stages 2 and 3. Stages 1 to 3 are built. Stages 4 to 6 are not.**
 Lines marked *(my call)* are proposals Ollie has not discussed.
 
 ## Why
@@ -141,6 +141,16 @@ while building *(my calls)*:
 - A problem the checks find is a dot. **Fix it** asks the editor, only when pressed.
 - Tested with a stand-in editor and test animations. How good real scenes are waits for the first approved animation.
 
+**Stage 3 as built:** one path from a dropped video to a learnt animation. Measured words: an empty page 15, the wall 11
+with Ollie's own library, keep or skip 2, sorting 5, one animation 5. `tests/e2e/parts.mjs` holds limits for them.
+Choices made while building *(my calls)*:
+- One clip at a time, large, as in the picture. Choices are remembered if it is closed part way.
+- Groups are suggested by the editor that split the video; a clip is dragged onto a picture to move it.
+- **Learn** is at the end of sorting, so there is nothing else to find. It still never starts unasked. **Later** is beside it.
+- The rules and numbers an animation learnt are kept, behind its "…" menu.
+- The tab is called Animations, and "part" is no longer used on screen. Templates, Components and the registry keep their
+  tabs until stage 5.
+
 1. **Start, Home and the sidebar,** plus the word-limit test. Until stage 2, Start opens today's editor.
 2. **Compose:** the animation tray, scenes, the shared look, editing words, other takes. This is the product.
 3. **Teaching an animation,** simplified. Ollie trains the first real ones here.
@@ -148,7 +158,7 @@ while building *(my calls)*:
 5. **The remaining screens,** and a first open with included animations.
 6. **Business tools,** if they stay.
 
-Stage 2 can be built with test animations but only judged with real ones. Training can start now in Library › Parts.
+Stage 2 can be built with test animations but only judged with real ones. Training can start now in Animations.
 
 ## Open before selling
 - **Starter animations.** The earlier design says the library starts empty and only Ollie adds to it. Proposed change:

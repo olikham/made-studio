@@ -78,13 +78,13 @@ export class PartsStore {
   }
   get(id: string): Part {
     const part = this.find(id)
-    if (!part) throw new Error('That part no longer exists.')
+    if (!part) throw new Error('That animation no longer exists.')
     return part
   }
 
   private checkName(name: string, category: string, except = '') {
     if (category !== UNCATEGORISED && !this.categories().includes(category)) throw new Error('That category no longer exists.')
-    if (this.list().some((p) => p.id !== except && p.category === category && same(p.name, name))) throw new Error(`You already have a part called “${name}” in ${category}.`)
+    if (this.list().some((p) => p.id !== except && p.category === category && same(p.name, name))) throw new Error(`You already have an animation called “${name}” in ${category}.`)
   }
   create(name: string, category: string): Part {
     const clean = named(80).parse(name)
@@ -117,7 +117,7 @@ export class PartsStore {
   // ---- Examples -----------------------------------------------------------------------------
   addExample(partId: string, example: PartExample): Part {
     const part = this.get(partId)
-    if (part.examples.length >= MAX_EXAMPLES) throw new Error(`A part can have up to ${MAX_EXAMPLES} examples.`)
+    if (part.examples.length >= MAX_EXAMPLES) throw new Error(`An animation can have up to ${MAX_EXAMPLES} examples.`)
     mkdirSync(this.exampleFolder(partId, example.id), { recursive: true })
     return this.write({ ...part, examples: [...part.examples, example], stale: true, error: '' })
   }
@@ -130,7 +130,7 @@ export class PartsStore {
     if (from === to) return
     const source = this.get(from), target = this.get(to), example = source.examples.find((e) => e.id === exampleId)
     if (!example) throw new Error('That example no longer exists.')
-    if (target.examples.length >= MAX_EXAMPLES) throw new Error(`A part can have up to ${MAX_EXAMPLES} examples.`)
+    if (target.examples.length >= MAX_EXAMPLES) throw new Error(`An animation can have up to ${MAX_EXAMPLES} examples.`)
     const folder = this.exampleFolder(to, exampleId)
     mkdirSync(dirname(folder), { recursive: true })
     // Files first: if they cannot move, neither record changes.
@@ -149,7 +149,7 @@ export class PartsStore {
   /** Sends the samples back with a note, kept as a rule for every later version. That also asks for new ones. */
   addNote(id: string, text: string): Part {
     const part = this.get(id), note = z.string().trim().min(1, 'Write what should change.').max(1000).parse(text)
-    if (part.notes.length >= MAX_NOTES) throw new Error(`A part can have up to ${MAX_NOTES} notes.`)
+    if (part.notes.length >= MAX_NOTES) throw new Error(`An animation can have up to ${MAX_NOTES} notes.`)
     const next = this.write({ ...part, notes: [...part.notes, { at: new Date().toISOString(), text: note }], draft: null, stale: true, error: '', learnAt: new Date().toISOString() })
     if (part.draft) this.discard(this.versionFolder(id, part.draft.id))
     return next

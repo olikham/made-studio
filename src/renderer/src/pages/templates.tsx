@@ -250,7 +250,7 @@ export function Templates() {
       <Button icon={Palette} onClick={() => useApp.getState().go('styles')}>Styles</Button>
       <Input aria-label="Search the library" placeholder="Search" className="w-56" value={query} onChange={(e) => setQuery(e.target.value)} />
       <Segmented label="Library section" value={tab} onChange={(t) => { setTab(t); localStorage.setItem('library-tab', t) }}
-        options={[{ value: 'parts', label: 'Parts' }, { value: 'templates', label: 'Templates' }, { value: 'components', label: 'Components' }, { value: 'registry', label: 'HyperFrames registry' }]} />
+        options={[{ value: 'parts', label: 'Animations' }, { value: 'templates', label: 'Templates' }, { value: 'components', label: 'Components' }, { value: 'registry', label: 'HyperFrames registry' }]} />
     </>}>
       {tab === 'parts' ? <Parts query={query} /> : tab === 'templates' ? <TemplateGrid query={query} /> : tab === 'components' ? <Components query={query} /> : <Registry query={query} />}
     </Page>

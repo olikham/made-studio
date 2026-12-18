@@ -57,6 +57,29 @@ export async function newVideo(page, { name, seconds, editor, client, shape = 'T
   return project
 }
 
+/** The words a person sees inside an element. Their own names (marked data-own) are left out. */
+export const words = (page, within) => page.evaluate((within) => {
+  const root = document.querySelector(within)
+  const seen = (e) => {
+    const b = e.getBoundingClientRect(), c = getComputedStyle(e)
+    return b.width > 1 && b.height > 1 && c.visibility !== 'hidden' && !e.closest('[data-own],[data-sonner-toaster],[data-base-ui-inert] [role=dialog]')
+  }
+  const found = []
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let line = null
+  while (walk.nextNode()) {
+    const box = walk.currentNode.parentElement
+    if (['SCRIPT', 'STYLE'].includes(box.tagName) || !seen(box)) continue
+    // A word animated letter by letter is one word.
+    const letters = box.closest('.letter-in')?.parentElement
+    if (letters && letters === line && walk.currentNode.textContent.trim().length === 1) { found[found.length - 1] += walk.currentNode.textContent; continue }
+    line = letters
+    found.push(...(walk.currentNode.textContent.match(/[\p{L}][\p{L}'’]+|\p{L}(?=$)/gu) ?? []))
+  }
+  root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach((e) => { if (!e.value && seen(e)) found.push(...e.placeholder.split(/\s+/)) })
+  return found
+}, within)
+
 /** Most checks cover the whole app, so a new install starts with business on; `asNew` leaves it as a first-time user sees it. */
 export async function launch(name = 'main', env = {}, { asNew = false } = {}) {
   mkdirSync(shots, { recursive: true })

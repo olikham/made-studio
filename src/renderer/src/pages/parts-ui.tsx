@@ -4,7 +4,7 @@ import { GraduationCap, Play } from 'lucide-react'
 import { UNCATEGORISED, type PartView } from '@shared/parts'
 import { api, attempt, cx } from '../lib'
 import { useActionEditor } from '../editors'
-import { Button, Dialog, Field, Input, Select } from '../ui'
+import { Button, Dialog, Field, Input, Select, Tip } from '../ui'
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 /** 4.2s, or 1:04.2 from a minute on. */
@@ -12,12 +12,29 @@ export const at = (s: number) => { const t = Math.round(s * 10) / 10; return t <
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 export const IN_PROGRESS = new Set(['waiting', 'measuring', 'rebuilding'])
 
+/** How far along something is. */
+export function Ring({ value, size = 34 }: { value: number; size?: number }) {
+  const r = size / 2 - 2.5, around = 2 * Math.PI * r, circle = { cx: size / 2, cy: size / 2, r, fill: 'none', strokeWidth: 3 }
+  return (
+    <svg aria-hidden width={size} height={size} className="-rotate-90">
+      <circle {...circle} stroke="oklch(1 0 0 / 28%)" />
+      {value > 0 && <circle {...circle} stroke="var(--accent)" strokeLinecap="round" strokeDasharray={around} strokeDashoffset={around * (1 - value)} style={{ transition: 'stroke-dashoffset 600ms var(--ease-out-strong)' }} />}
+    </svg>
+  )
+}
+
+/** A round button over a picture. */
+export const round = 'inline-flex items-center justify-center rounded-full transition-[transform,opacity,background-color] duration-150 ease-out-strong active:scale-95 disabled:opacity-40'
+
 /** A part is learnt only once this is pressed, by the editor chosen for learning. */
-export function LearnButton({ part, size, className }: { part: PartView; size?: 'sm'; className?: string }) {
+export function LearnButton({ part, icon, className }: { part: PartView; /** Only the picture, for a tile. */ icon?: boolean; className?: string }) {
   const [busy, setBusy] = useState(false), choice = useActionEditor('learn'), label = part.approved || part.draft ? 'Learn again' : 'Learn'
   const learn = async () => { const editorId = await choice.start(); if (!editorId) return; setBusy(true); await attempt(() => api('parts.learn', { id: part.id, on: true, editorId }), 'Not started'); setBusy(false) }
-  // On a tile the name says which one it is for.
-  return <><Button variant={size ? 'secondary' : 'primary'} size={size} icon={GraduationCap} busy={busy} disabled={!choice.ready} className={className} aria-label={size ? `${label} ${part.name}` : undefined} onClick={() => void learn()}>{label}</Button>{choice.dialog}</>
+  return <>
+    {icon ? <Tip label={label}><button type="button" aria-label={`${label} ${part.name}`} disabled={busy || !choice.ready} onClick={() => void learn()} className={cx(round, 'size-8 bg-accent text-on-accent shadow-[0_6px_20px_-6px_var(--accent)] hover:scale-110', className)}><GraduationCap size={16} /></button></Tip>
+      : <Button variant="primary" icon={GraduationCap} busy={busy} disabled={!choice.ready} className={className} onClick={() => void learn()}>{label}</Button>}
+    {choice.dialog}
+  </>
 }
 
 /** One or two clips that play together, on a loop. Press to play or pause; `auto` starts them, `hover` plays while pointed at. */
