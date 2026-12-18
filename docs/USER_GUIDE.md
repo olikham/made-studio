@@ -144,45 +144,47 @@ Projects that use the style get the latest guide on their next edit. An editor s
 but it cannot hear music, so it asks you about it. Training uses the plan of the editor you chose, only when
 you press Train or answer the last question.
 
-## Parts
-A part is one kind of animation, such as a request being typed into an AI prompt. Made Studio learns
-it from several examples that you choose, and then makes new ones. It never hands back a copy of your reference.
-Parts are in **Animations**. Approved ones are ready to click in [Compose](#compose).
+## Teach an animation
+Show Made Studio a few examples of one kind of animation and it learns to make new ones. It never hands back a copy
+of yours. Everything is in **Animations**; approved ones are ready to click in [Compose](#compose).
 
-1. Press **Add references** and choose whole edits from your **Reference videos**, the same folder the asset
-   library uses. Point at one to play it. **From computer** picks any other file, and you can drop videos on the
-   page too (MP4, MOV, WebM or M4V, up to 10 minutes each).
-   The editor under **Split with** splits each one into separate animations.
-2. Press **Choose**. Point at a clip to play it and click the ones you want. The name underneath is a
-   guess: press it to pick another or type your own. Clips with the same name teach the same part.
-   Then press **Keep 4 animations**. The ones you leave out stay listed until you remove the reference.
-3. Press **Learn** on a part when you want it learnt. Nothing is learnt before that. The editor under
-   **Learn with** rebuilds each piece, compares it with the original and corrects it, then learns from all of them
-   together. This goes on in the background, one at a time, and takes roughly 20 minutes a piece. You can
-   pause it, and it carries on after a restart or once that editor's limit resets. Several parts are learnt in the
-   order you pressed them, and **Stop** on a part's page takes one back.
-4. Open the part when it says **Samples ready**. **Approve** the two samples, or press **Send back** and say
-   what should change. Your note becomes a rule for that part.
+1. **Drop videos in**, or press **Add** to pick from your **Reference videos** or the computer (MP4, MOV, WebM or M4V,
+   up to 10 minutes each). The editor shown on the page splits each one into separate animations. A ring turns until
+   its tile shows a number: how many it found.
+2. **Keep or skip.** Click the tile. Each clip plays large: press **Keep** or **Skip** (`K` or `S`). Click any clip
+   underneath to change your mind. You can close this and come back; nothing is lost.
+3. **Sort.** Kept clips sit in groups, one for each animation. Drag a clip onto another group, onto one of your
+   animations along the bottom, or onto the empty place to start a new one. The name is a guess; press it to change it.
+4. **Learn** starts straight away with the editor beside it. **Later** keeps the clips without using any plan; press the
+   mortarboard on a tile when you are ready. Learning takes roughly 20 minutes a clip, in the background, and carries
+   on after a restart. The ring on the tile is how far it has got.
+5. **Approve.** A tick on a tile means two samples are ready. Open it and press **Approve**, or type what should
+   change and send it for two new ones. Your note becomes a rule for that animation.
 
-- **How many examples?** With one, everything it makes stays close to that one. From two it starts to vary.
-  Five or more is well trained.
-- **Weaker example** means the rebuild still differs from the original in a way you would notice. It is
-  learnt from, but does not count towards the five. The reason is shown; press **Try again** if you like.
-- **Add more at any time.** Open the part, press **Add references** and choose the clips: they all go to that part.
-  They wait until you press **Learn again**. The approved version stays in use until you approve new samples.
-- **Trimming:** open a clip at full size (the arrows in its corner) and drag its ends. The arrow keys move an end
-  by a frame when it is selected, and otherwise change clip. You can also join a clip to the next one.
-- **Missed one?** Press **Add one**, find where it starts and press **Add from here**.
-- **Categories:** use the ⋯ menu beside them to add, rename or delete one. Deleting a category keeps its parts.
+The video is put away once every clip has been kept or skipped. Your own file is not touched.
+
+- **How many clips?** With one, everything it makes stays close to that one. From two it starts to vary. Five or more
+  is well trained. A warning on a sample says when it is too close to a clip it learnt from.
+- **A warning on a clip** means its rebuild differs from the original in a way you would notice, or could not be made.
+  Click it to compare the two, read why, or try again. Weaker clips are learnt from but do not count towards the five.
+- **Add more at any time.** Open the animation and press the **+** beside its clips. They wait until you press
+  **Learn again**, and the approved version stays in use until you approve new samples.
+- **Trim** (the scissors) drags the ends of a clip. The arrow keys move a selected end by a frame. You can also join a
+  clip to the next one there.
+- **Missed one?** Press the **+** after the clips, find where it starts and press **Add**.
+- **Details** are behind **…** on an animation: its name and category, and what it learnt, with your notes.
+- **Categories** are behind the filter button. Deleting one keeps its animations.
+- **Pause** stops all learning; **Carry on** starts it again.
 
 **Which plan it uses.** Splitting and learning each have their own editor, so ChatGPT can split while Claude
-learns, or the other way round. A part stays with the editor you chose when you pressed **Learn**, also after a
-restart. If that editor reaches its limit, is signed out or is removed, its parts wait and a line at the top of
-the page says why. Choose another editor there and press **Carry on** to move them. Parts learning with other
+learns, or the other way round. An animation stays with the editor you chose when you pressed **Learn**, also after a
+restart. If that editor reaches its limit, is signed out or is removed, its animations wait and a line at the top of
+the page says why. Choose another editor there and press **Carry on** to move them. Those learning with other
 editors go on meanwhile. ChatGPT cannot look at its own rebuild while it works, so Made Studio renders it and
 shows it the comparison afterwards.
 
-Your references stay on this computer, apart from the frames the editor you chose looks at. Their words, logos and photos are never used in what a part makes.
+Your videos stay on this computer, apart from the frames the editor you chose looks at. Their words, logos and photos
+are never used in what an animation makes.
 
 ## Undo, history and handoff
 - **Undo revision** returns the files to how they were before the last agent run.
@@ -452,7 +454,7 @@ Claude limits arrive with each edit, or press **Check** (one tiny Haiku prompt).
 Every action that uses an AI plan has a small editor picker beside its button, showing the account's name and
 how much of its limit is used. It works with any Claude or ChatGPT account you have added.
 
-- **Each action remembers its own choice:** splitting references, learning parts, training styles, hook ideas,
+- **Each action remembers its own choice:** splitting videos, learning animations, training styles, hook ideas,
   hook variants, size versions, reading listings, replies, research, messages, finding leads, proposals and case
   studies. Change it whenever you like.
 - **Before your first choice,** editing work starts on a Claude editor and business work on a ChatGPT one, when you

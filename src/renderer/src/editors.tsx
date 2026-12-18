@@ -142,7 +142,7 @@ export function useConsent(): { allow: (provider: Provider) => Promise<boolean>;
 
 /** What each action is called in its picker. */
 const ACTION_NAME: Record<EditorAction, string> = {
-  scene: 'making scenes', split: 'splitting references', learn: 'learning parts', style: 'training this style', hookVariants: 'making the variants', version: 'this version', listing: 'reading listings', reply: 'drafting replies',
+  scene: 'making scenes', split: 'splitting videos', learn: 'learning animations', style: 'training this style', hookVariants: 'making the variants', version: 'this version', listing: 'reading listings', reply: 'drafting replies',
   research: 'research', outreach: 'drafting messages', leads: 'finding leads', proposal: 'drafting proposals', caseStudy: 'drafting case studies', hookIdeas: 'suggesting hooks'
 }
 export interface ActionChoice { action: EditorAction; id: string | null; editor: Editor | null; /** It can be used now. */ ready: boolean; choose: (id: string) => void; /** Call before the action starts: the editor to use, or null when the user changed their mind. */ start: () => Promise<string | null>; dialog: ReactNode }

@@ -168,7 +168,7 @@ export class Intake {
     const folder = this.store.uploadFolder(id), cuts = join(folder, 'cuts'), touched = new Map<string, Part>()
     try {
       const u = this.store.upload(id), chosen = u.pieces.filter((p) => pieceIds.includes(p.id) && p.state !== 'accepted')
-      for (const p of chosen) if (p.partId && !this.store.list().some((x) => x.id === p.partId)) throw new Error(`The part chosen for “${p.what}” no longer exists. Choose another.`)
+      for (const p of chosen) if (p.partId && !this.store.list().some((x) => x.id === p.partId)) throw new Error(`The animation chosen for “${p.what}” no longer exists. Choose another.`)
       const ready: { piece: Piece; exampleId: string; from: string }[] = []
       for (const piece of chosen) {
         const exampleId = randomUUID(), from = join(cuts, exampleId)

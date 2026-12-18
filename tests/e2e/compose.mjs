@@ -81,6 +81,16 @@ try {
     assert(!after.scenes.some((x) => x.problem), `faults: ${after.scenes.map((x) => x.problem).filter(Boolean).join(' | ')}`)
     assert(v.duration === 12, `lasts ${v.duration}`)
   })
+  await check('scenes clicked quickly one after another keep the order they were clicked in', async () => {
+    const names = ['Kinetic words', 'Number count', 'Prompt box'], had = (await get()).scenes
+    await page.evaluate((names) => { for (const n of names) document.querySelector(`[aria-label="Add ${n}"]`).click() }, names)
+    const v = await until('the three scenes', (x) => x.scenes.length === had.length + 3)
+    const on = had.findIndex((x) => x.name === 'Our name lands softly')
+    assert(v.scenes.slice(on + 1, on + 4).map((x) => x.name).join('|') === names.join('|'), v.scenes.map((x) => x.name).join('|'))
+    await page.waitForFunction(() => document.querySelector('[data-testid=scenes] [aria-pressed=true]')?.getAttribute('aria-label')?.includes('Prompt box'))
+    for (const x of v.scenes.filter((x) => !had.some((h) => h.id === x.id))) await s.call('compose.do', { projectId: project.id, op: { do: 'remove', sceneId: x.id } })
+    await until('them gone', (x) => x.scenes.length === had.length); await settled()
+  })
   await check('words are changed on the picture itself, without asking the editor', async () => {
     const before = asked().length
     await scenes.nth(0).getByRole('button').click()

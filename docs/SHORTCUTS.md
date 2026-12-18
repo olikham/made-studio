@@ -75,3 +75,11 @@ Single-key shortcuts are ignored while you type or a dialog or menu is open.
 |---|---|
 | `N` | Pause and start a note |
 | `Ctrl+Enter` | Add the note at this moment |
+
+## Keep or skip, when teaching an animation
+| Keys | Action |
+|---|---|
+| `K` / `S` | Keep / skip |
+| `←` / `→` | Clip before / after |
+| `Space` | Play or pause |
+| `Esc` | Back, then close |

@@ -25,7 +25,7 @@ function Contents({ onAdd, onComputer, onClose, viewing, setViewing }: Props & {
   return (
     <div className="flex h-full min-h-0 flex-col rounded-[inherit]">
       <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line px-5">
-        <BaseDialog.Title className="min-w-0 flex-1 truncate text-lg font-semibold tracking-[-0.01em]">Choose videos to split into animations</BaseDialog.Title>
+        <BaseDialog.Title className="min-w-0 flex-1 truncate text-lg font-semibold tracking-[-0.01em]">Videos</BaseDialog.Title>
         <div className="relative w-56 min-w-32 shrink">
           <Search size={14} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 z-10 -translate-y-1/2 text-fg-3" />
           <Input aria-label="Search references" placeholder="Search names and tags" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full !pl-8" />
@@ -46,9 +46,9 @@ function Contents({ onAdd, onComputer, onClose, viewing, setViewing }: Props & {
       <footer className="flex h-14 shrink-0 items-center gap-3 border-t border-line px-5">
         <p className="tnum min-w-0 truncate text-xs text-fg-2" role="status">{picked.length > MOST ? `Choose up to ${MOST} at a time` : picked.length ? `${picked.length} chosen` : 'None chosen'}</p>
         <span className="flex-1" />
-        <ActionEditor choice={split} label="Split with" />
+        <ActionEditor choice={split} />
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" size="lg" busy={busy} disabled={!picked.length || picked.length > MOST || !split.ready} onClick={() => void add()}>{picked.length ? `Split ${count(picked.length, 'video')}` : 'Choose videos'}</Button>
+        <Button variant="primary" size="lg" busy={busy} disabled={!picked.length || picked.length > MOST || !split.ready} onClick={() => void add()}>{picked.length ? `Add ${count(picked.length, 'video')}` : 'Add'}</Button>
       </footer>
       {at >= 0 && <Viewer item={usable[at]} on={chosen.has(usable[at].key)} position={`${at + 1} of ${usable.length}`} onToggle={() => toggle(usable[at].key)} onBack={() => setViewing(null)} onStep={(by) => setViewing(usable[(at + by + usable.length) % usable.length].key)} />}
     </div>

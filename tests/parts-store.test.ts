@@ -58,7 +58,7 @@ describe('parts on disk', () => {
 
   it('refuses a second part with the same name in a category', () => {
     store.create('Logo', 'Text')
-    expect(() => store.create('logo ', 'Text')).toThrow('You already have a part called “logo” in Text.')
+    expect(() => store.create('logo ', 'Text')).toThrow('You already have an animation called “logo” in Text.')
     expect(store.create('Logo', 'Interface').category).toBe('Interface')
   })
 

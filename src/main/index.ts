@@ -11,7 +11,7 @@ import { dataDir, dirs, log, writeShims } from './env'
 import { createHandlers, createServices, type Services } from './ipc'
 import { isInside } from './paths'
 import { nodeBin } from './proc'
-import { stopWarmChecks } from './hyperframes'
+import { stopHyperframes, stopWarmChecks } from './hyperframes'
 import { BuildWatcher } from './updates'
 
 const __dir = import.meta.dirname
@@ -230,7 +230,7 @@ if (!app.requestSingleInstanceLock()) {
       services.intake.stopAll()
       // HyperFrames leaves a warm-check daemon running for each project after a check; end ours too.
       const checked = [dirs.parts, join(dirs.cache, 'scenes'), ...(() => { try { return services.projects.list().map((p) => p.dir) } catch { return [] } })()]
-      void Promise.all([services.agents.stopAll(), services.trainer.stopAll(), services.partsTrainer.stopAll(), services.composer.stopAll(), stopWarmChecks(checked).catch((error) => log('error', 'warm checks', error))])
+      void Promise.all([services.agents.stopAll(), services.trainer.stopAll(), services.partsTrainer.stopAll(), services.composer.stopAll(), stopHyperframes().then(() => stopWarmChecks(checked)).catch((error) => log('error', 'warm checks', error))])
         .finally(() => setTimeout(() => app.quit(), 300))
     })
   })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { animationChoices, canLearn, clampPiece, level, nameFor, nextJob, partSchema, rangesFrom, shapes, uploadSchema, type ExampleStatus, type Move, type Part, type PartExample, type Piece } from '../src/shared/parts'
+import { animationChoices, canLearn, clampPiece, groupPieces, howFar, level, nameFor, nextJob, partSchema, rangesFrom, shapes, uploadSchema, type ExampleStatus, type Move, type Part, type PartExample, type Piece } from '../src/shared/parts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const piece = (patch: Partial<Piece> = {}): Piece => ({ id: ID, start: 0, end: 2, what: 'Typing', partId: null, newPart: null, state: 'open', ...patch })
@@ -10,6 +10,34 @@ const part = (patch: Partial<Part> = {}): Part => ({ ...partSchema.parse({ id: I
 const partWith = (n: number, status: ExampleStatus) => part({ examples: Array.from({ length: n }, (_, i) => ex(String(i), status)) })
 
 describe('parts', () => {
+  describe('sorting what was kept', () => {
+    const saved = [{ id: 'p1', name: 'Logo reveal', category: 'Text' }]
+    it('puts clips of one animation together, and joins one the user already has, however its name is written', () => {
+      const groups = groupPieces([
+        piece({ id: 'a', newPart: { name: 'Bar grow', category: 'Text' } }), piece({ id: 'b', newPart: { name: 'logo REVEAL', category: 'Text' } }),
+        piece({ id: 'c', newPart: { name: 'bar grow', category: 'Text' } }), piece({ id: 'd', partId: 'p1' }), piece({ id: 'e', newPart: { name: 'Logo reveal', category: 'Interface' } })
+      ], saved)
+      expect(groups.map((g) => [g.name, g.part?.id ?? null, g.pieces.map((p) => p.id)])).toEqual([['Bar grow', null, ['a', 'c']], ['Logo reveal', 'p1', ['b', 'd']], ['Logo reveal', null, ['e']]])
+      expect(groups[1].patch).toEqual({ partId: 'p1', newPart: null })
+      expect(groupPieces([piece({ id: 'x', ...groups[0].patch })], saved)[0].key).toBe(groups[0].key)
+    })
+    it('a clip of an animation that has been deleted stands alone, under what it shows', () => {
+      expect(groupPieces([piece({ partId: 'gone' })], saved)).toMatchObject([{ name: 'Typing', part: null }])
+    })
+  })
+
+  it('learning only ever moves forward, and is not full until it is done', () => {
+    const at = '2026-12-02', run = (phase: 'measuring' | 'rebuilding' | 'comparing' | 'learning' | 'samples', round = 0) => ({ partId: ID, editorId: 'e', exampleId: null, phase, round, detail: '', waiting: 0 })
+    const of = (a: ExampleStatus, b: ExampleStatus) => part({ learnAt: at, examples: [ex('a', a), ex('b', b), ex('later', 'waiting', [], '2026-12-03')] })
+    const steps = [howFar(of('waiting', 'waiting'), null), howFar(of('measuring', 'waiting'), run('measuring')), howFar(of('rebuilding', 'waiting'), run('rebuilding')), howFar(of('rebuilding', 'waiting'), run('comparing')), howFar(of('good', 'waiting'), null),
+      howFar(of('good', 'failed'), null), howFar(of('good', 'failed'), run('learning')), howFar(of('good', 'failed'), run('samples', 1)), howFar(of('good', 'failed'), run('samples', 2))]
+    expect(steps).toEqual([...steps].sort((a, b) => a - b))
+    expect(new Set(steps).size).toBe(steps.length)
+    expect(steps[0]).toBe(0)
+    expect(steps.at(-1)).toBeLessThan(1)
+    expect(howFar(part({ examples: [ex('a', 'good')] }), null)).toBe(0)
+  })
+
   describe('choosing what animation a piece is', () => {
     const CATS = ['Text', 'Interface', 'Logo and endings']
     const names = (c: ReturnType<typeof animationChoices>) => Object.fromEntries(c.map((g) => [g.title, g.choices.map((x) => x.name)]))
@@ -17,8 +45,8 @@ describe('parts', () => {
     it('offers saved parts, then names used in this video, then common animations', () => {
       const here = piece({ id: 'a', newPart: { name: 'Box slide', category: 'Text' } }), other = piece({ id: 'b', newPart: { name: 'Bar grow', category: 'Text' } })
       const groups = animationChoices(here, [here, other], [part({ id: 'p1', name: 'Search bar', category: 'Interface' })], CATS)
-      expect(groups.map((g) => g.title)).toEqual(['Your parts', 'In this video', 'Common animations'])
-      expect(names(groups)).toMatchObject({ 'Your parts': ['Search bar'], 'In this video': ['Bar grow', 'Box slide'], 'Common animations': expect.arrayContaining(['AI prompting', 'Logo reveal']) })
+      expect(groups.map((g) => g.title)).toEqual(['Your animations', 'In this video', 'Common animations'])
+      expect(names(groups)).toMatchObject({ 'Your animations': ['Search bar'], 'In this video': ['Bar grow', 'Box slide'], 'Common animations': expect.arrayContaining(['AI prompting', 'Logo reveal']) })
       expect(groups.flatMap((g) => g.choices).filter((c) => c.chosen).map((c) => c.name)).toEqual(['Box slide'])
       expect(groups[0].choices[0].patch).toEqual({ partId: 'p1' })
       expect(groups[1].choices[0].patch).toEqual({ newPart: { name: 'Bar grow', category: 'Text' } })
@@ -38,7 +66,7 @@ describe('parts', () => {
 
     it('ticks a saved part, and leaves out a group with nothing in it', () => {
       const here = piece({ partId: 'p1' })
-      expect(animationChoices(here, [here], [part({ id: 'p1' })], CATS).map((g) => [g.title, g.choices.filter((c) => c.chosen).length])).toEqual([['Your parts', 1], ['Common animations', 0]])
+      expect(animationChoices(here, [here], [part({ id: 'p1' })], CATS).map((g) => [g.title, g.choices.filter((c) => c.chosen).length])).toEqual([['Your animations', 1], ['Common animations', 0]])
     })
 
     it('a typed name joins the animation that already has it, and otherwise keeps the category', () => {

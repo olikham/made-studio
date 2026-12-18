@@ -143,9 +143,23 @@ export function animationChoices(piece: Piece, pieces: Piece[], parts: Pick<Part
   for (const p of pieces) if (p.id !== piece.id && p.state === 'open' && !p.partId && p.newPart && !used.has(key(p.newPart.name))) { here.push(named(p.newPart.name, p.newPart.category)); used.add(key(p.newPart.name)) }
   const byName = <T extends { name: string }>(list: T[]) => list.sort((a, b) => a.name.localeCompare(b.name))
   return [
-    { title: 'Your parts', choices: byName(saved) }, { title: 'In this video', choices: byName(here) },
+    { title: 'Your animations', choices: byName(saved) }, { title: 'In this video', choices: byName(here) },
     { title: 'Common animations', choices: COMMON.filter(([name]) => !used.has(key(name))).map(([name, category]) => named(name, categories.includes(category) ? category : UNCATEGORISED)) }
   ].filter((g) => g.choices.length)
+}
+
+export interface PieceGroup { key: string; name: string; /** The animation they join, when there is one already. */ part: Pick<Part, 'id' | 'name' | 'category'> | null; pieces: Piece[]; /** What puts another piece with them. */ patch: Partial<Piece> }
+/** Kept pieces by the animation they will teach, in the order they come in the video. */
+export function groupPieces(pieces: Piece[], parts: Pick<Part, 'id' | 'name' | 'category'>[]): PieceGroup[] {
+  const groups = new Map<string, PieceGroup>(), key = (s: string) => s.trim().toLowerCase()
+  for (const p of pieces) {
+    const own = p.newPart ?? { name: p.what, category: UNCATEGORISED }
+    const part = parts.find((x) => p.partId ? x.id === p.partId : key(x.name) === key(own.name) && x.category === own.category) ?? null
+    const id = part?.id ?? `${key(own.name)}|${own.category}`, group = groups.get(id)
+    if (group) group.pieces.push(p)
+    else groups.set(id, { key: id, name: part?.name ?? own.name, part, pieces: [p], patch: part ? { partId: part.id, newPart: null } : { partId: null, newPart: { ...own } } })
+  }
+  return [...groups.values()]
 }
 
 /** What a typed name means: the animation already called that, or a new one in the category the piece has. */
@@ -196,6 +210,14 @@ type Teachable = Pick<Part, 'examples' | 'stale' | 'learnAt'>
 export const toRebuild = (p: Pick<Part, 'examples' | 'learnAt'>): PartExample[] => p.learnAt ? p.examples.filter((e) => e.status === 'waiting' && e.acceptedAt <= p.learnAt).sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt)) : []
 /** Whether pressing Learn would do something. */
 export const canLearn = (p: Teachable): boolean => !p.learnAt && p.stale && p.examples.some((e) => e.status === 'waiting' || usable(e))
+
+/** How far along learning is, from 0 to 1. Each example is a step, then the learning, then each of two samples. */
+export function howFar(part: Pick<Part, 'id' | 'examples' | 'learnAt'>, running: PartsProgress | null): number {
+  if (!part.learnAt) return 0
+  const asked = part.examples.filter((e) => e.acceptedAt <= part.learnAt), left = asked.filter((e) => ['waiting', 'measuring', 'rebuilding'].includes(e.status)).length
+  const now = running?.partId !== part.id ? 0 : running.phase === 'samples' ? Math.min(2, Math.max(1, running.round)) : { measuring: 0.1, rebuilding: 0.3, comparing: 0.7, learning: 0.3 }[running.phase]
+  return Math.min(0.97, (asked.length - left + now) / (asked.length + 3))
+}
 
 /** Only parts the user asked for, in that order: each one's waiting examples, oldest first, and then the learning. */
 export function nextJob(parts: Part[]): Job | null {
