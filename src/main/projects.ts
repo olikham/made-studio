@@ -242,6 +242,9 @@ export class Projects {
     const skip = new Set(['renders', '.hyperframes', '.studio', 'node_modules', '.git'])
     await cp(source.dir, dir, { recursive: true, filter: (from) => !skip.has(relative(source.dir, from).split(sep)[0]) })
     mkdirSync(join(dir, 'renders'), { recursive: true })
+    // Scenes arranged for other shapes took an editor's time, and belong to the scenes that were copied.
+    const fits = join(source.dir, '.studio', 'fits')
+    if (existsSync(fits)) await cp(fits, join(dir, '.studio', 'fits'), { recursive: true })
     const { id: _i, dir: _d, status: _s, createdAt: _c, updatedAt: _u, ...data } = source
     prepare?.(dir)
     const copy = this.insert(dir, { ...data, ...patch, name }, 'planning')

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { foresee, NEW_SCENE, placed, type ComposeOp, type ComposeView, type Order, type Scene, type SceneView } from '@shared/compose'
+import { foresee, NEW_SCENE, placed, type ComposeOp, type ComposeView, type Join, type Order, type Scene, type SceneView } from '@shared/compose'
 import type { Project } from '@shared/types'
 import { useActionEditor, type ActionChoice } from '../editors'
 import { api, attempt } from '../lib'
-import { peek, seek, useWork } from '../workspace/store'
+import { peek, player, seek, useWork } from '../workspace/store'
 
 /** How a scene is shown before it is there. */
 export interface Added { name: string; clip: string | null; length: number }
@@ -14,6 +14,7 @@ export interface Compose {
   select: (id: string | null) => void
   /** One change. False when it was refused; the reason is shown. */ run: (op: ComposeOp, added?: Added) => Promise<boolean>
   add: (what: { partId?: string; ask?: string }, shown: Added) => Promise<void>; make: (id: string, kind: Order['kind'], note?: string) => Promise<void>; remove: (id: string) => Promise<void>
+  /** How a scene arrives, or every scene; then that moment plays. */ join: (id: string | null, join: Join, show?: string) => Promise<void>
 }
 
 /** Changes that have not reached the disk yet. Until they have, what the disk says is out of date. */
@@ -84,7 +85,7 @@ export function useCompose(project: Project, view: ComposeView, setView: (v: Com
     const on = latest.current.selected === NEW_SCENE ? newest.current.id : op.do === 'restore' ? op.scene.id : latest.current.selected
     if (on !== latest.current.selected) setSelected(on)
     // The player reloads and returns to this time, so it is worked out for the video as it is now.
-    const p = on && !['look', 'logo', 'make', 'stop', 'carryOn'].includes(op.do) ? placed(next.scenes, project.fps).find((x) => x.scene.id === on) : null
+    const p = on && !['look', 'logo', 'make', 'stop', 'carryOn', 'join'].includes(op.do) ? placed(next.scenes, project.fps).find((x) => x.scene.id === on) : null
     if (p) {
       const at = p.start + p.length * BEST
       if (useWork.getState().ready) seek(at)
@@ -92,6 +93,22 @@ export function useCompose(project: Project, view: ComposeView, setView: (v: Com
       peek.current = { at, from: p.start }
     }
     return true
+  }
+  const showing = useRef(0)
+  useEffect(() => () => { showing.current++ }, [])
+  /** Plays the moment a scene arrives, once the changed video has loaded. */
+  const showJoin = async (id: string) => {
+    const turn = ++showing.current, p = latest.current.places.find((x) => x.scene.id === id), wait = (ms: number) => new Promise((r) => setTimeout(r, ms)), over = () => turn !== showing.current
+    if (!p) return
+    const from = Math.max(0, p.start - 0.7), to = Math.min(p.start + 1.1, p.start + p.length - 0.05)
+    peek.current = null
+    if (useWork.getState().ready) seek(from)
+    useWork.setState({ time: from, playing: false })
+    // It loads again for the change, and its scenes settle a moment after it says it is ready.
+    for (let i = 0, calm = 0; i < 150 && calm < 9; i++) { await wait(100); if (over()) return; calm = useWork.getState().ready ? calm + 1 : 0 }
+    if (over() || !player.current?.paused || Math.abs(useWork.getState().time - from) > 0.05) return
+    player.current.play()
+    for (let i = 0; i < 100; i++) { await wait(30); if (over() || player.current?.paused) return; if (useWork.getState().time >= to) { player.current?.pause(); return } }
   }
   /** The editor that makes scenes. Without one a scene is still added, as a stand-in. */
   const editor = async () => {
@@ -109,6 +126,7 @@ export function useCompose(project: Project, view: ComposeView, setView: (v: Com
       await run({ do: 'add', ...what, ...(after >= 0 ? { index: after + 1 } : {}), ...(editorId ? { editorId } : {}) }, shown)
     },
     make: async (sceneId, kind, note) => { const editorId = await editor(); if (editorId) await run({ do: 'make', sceneId, kind, note, editorId }) },
+    join: async (id, join, show) => { const at = id ?? show; if (await run({ do: 'join', sceneId: id, join }) && at && !matchMedia('(prefers-reduced-motion: reduce)').matches) void showJoin(at) },
     remove: async (sceneId) => {
       const index = view.scenes.findIndex((s) => s.id === sceneId), found = view.scenes[index]
       if (!found) return

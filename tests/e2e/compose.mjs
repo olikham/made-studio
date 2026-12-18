@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-import { launch, newVideo, root, work } from './harness.mjs'
+import { launch, newVideo, root, words, work } from './harness.mjs'
 import { fill } from './scene-fixtures.js'
 
 rmSync(join(work, 'c'), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
@@ -155,16 +155,70 @@ try {
     await page.getByRole('button', { name: 'Fine-tune' }).click(); await page.getByTestId('agent-panel').waitFor(); await page.waitForTimeout(2500); await s.shot('compose-14-fine-tune')
     await page.getByRole('button', { name: 'Compose', exact: true }).click(); await page.getByTestId('compose').waitFor()
   })
-  await check('the finished video renders with its scenes, look and length', async () => {
-    const v = await settled(), job = await s.call('render.enqueue', { projectId: project.id, settings: { preset: 'custom', format: 'mp4', quality: 'draft', fps: 30, resolution: 'native', gpu: false } })
-    let done; for (let i = 0; i < 400; i++) { done = (await s.call('render.list')).find((r) => r.id === job.id); if (!['queued', 'rendering'].includes(done.status)) break; await page.waitForTimeout(500) }
-    assert(done.status === 'done' || done.status === 'completed', JSON.stringify(done).slice(0, 500))
-    const file = done.outputPath ?? done.output ?? done.path, seconds = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString())
-    assert(Math.abs(seconds - v.duration) < 0.15, `${seconds}s, not ${v.duration}s`)
-    execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', file, '-vf', 'fps=1,scale=480:-1,tile=5x3', '-frames:v', '1', join(work, 'shots', 'compose-15-render.png')])
+  await check('each scene joins the next, and how is picked from pictures', async () => {
+    const badges = page.getByTestId('join'), n = (await get()).scenes.length, before = asked().length
+    assert(await badges.count() === n - 1, `${await badges.count()} joins for ${n} scenes`)
+    const length = (await get()).duration
+    await badges.nth(0).click(); const panel = page.getByTestId('joins'); await panel.waitFor(); await page.waitForTimeout(700); await s.shot('compose-15-joins')
+    assert(await panel.getByRole('radio').count() === 6, 'not six ways')
+    assert(await panel.getByRole('radio', { name: 'Slide' }).getAttribute('aria-checked') === 'true', 'a new scene does not slide')
+    for (const [i, name] of ['Zoom', 'Sweep', 'Circle'].entries()) {
+      if (i) { await page.keyboard.press('Escape'); await panel.waitFor({ state: 'detached' }); await badges.nth(i).click(); await panel.waitFor() }
+      await panel.getByRole('radio', { name }).click(); await until(name, (x) => x.scenes[i + 1].join === name.toLowerCase())
+    }
+    // The moment just chosen plays by itself, then stops.
+    const v = await get(), at = v.scenes.slice(0, 3).reduce((t, x) => t + (x.length ?? x.takes.find((k) => k.id === x.take).duration), 0)
+    await page.waitForFunction((at) => { const p = document.querySelector('hyperframes-player'); return p && p.paused && p.currentTime > at + 0.5 }, at, { timeout: 30_000 })
+    assert(v.duration === length, `the video went from ${length}s to ${v.duration}s`); assert(asked().length === before, 'the editor was asked')
+    await page.keyboard.press('Escape')
+    await until('every still', (x) => x.scenes.every((y) => y.still))
+    for (const [i, name] of [[0, 'zoom'], [1, 'sweep'], [2, 'circle']]) {
+      const start = v.scenes.slice(0, i + 1).reduce((t, x) => t + (x.length ?? x.takes.find((k) => k.id === x.take).duration), 0)
+      await page.evaluate((t) => document.querySelector('hyperframes-player').seek(t), start + 0.2); await page.waitForTimeout(500); await s.shot(`compose-16-${name}`)
+    }
+    const file = JSON.parse(execFileSync(process.execPath, [join(root, 'node_modules/hyperframes/dist/cli.js'), 'check', '--json'], { cwd: project.dir, maxBuffer: 1 << 28 }).toString().replace(/^[^{]*/, ''))
+    writeFileSync(join(work, 'compose-check.json'), JSON.stringify(file))
+    assert((await get()).scenes.every((x) => !x.problem), (await get()).scenes.map((x) => x.problem).filter(Boolean).join(' | '))
   })
-  await s.size(1100, 680); await page.waitForTimeout(1500); await s.shot('compose-16-small')
-  await s.call('settings.set', { theme: 'light' }); await page.reload(); await page.locator('nav[aria-label="Main"]').waitFor(); await s.size(1600, 940); await page.keyboard.press('Control+3'); await page.waitForTimeout(6000); await s.shot('compose-17-light')
+  const screen = page.getByTestId('export'), tile = (key) => screen.locator(`[data-shape="${key}"]`), shapes = () => s.call('compose.shapes', { projectId: project.id })
+  await check('Export shows the video in every shape, and one can be arranged for it', async () => {
+    const index = readFileSync(join(project.dir, 'index.html'), 'utf8')
+    await page.getByRole('button', { name: 'Export', exact: true }).click(); await tile('own').waitFor(); await page.waitForTimeout(900); await s.shot('compose-17-export')
+    assert(await screen.getByTestId('shape').count() === 3, 'not three shapes')
+    assert(await screen.getByRole('checkbox', { name: 'Wide' }).getAttribute('aria-checked') === 'true', 'its own shape is not ticked')
+    assert(await screen.getByRole('checkbox', { name: 'Tall' }).getAttribute('aria-checked') === 'false', 'another shape is ticked')
+    const found = await words(page, '[data-testid="export"]'); assert(found.length <= 15, `${found.length} words: ${found.join(' ')}`)
+    await screen.getByRole('checkbox', { name: 'Tall' }).click(); await screen.getByRole('checkbox', { name: 'Square' }).click()
+    await tile('9:16').getByRole('button', { name: /^Arrange/ }).click()
+    await tile('9:16').getByRole('button', { name: 'Stop arranging Tall' }).waitFor(); await page.waitForTimeout(600); await s.shot('compose-18-arranging')
+    assert(await screen.getByRole('button', { name: 'Export', exact: true }).isDisabled(), 'can export half arranged')
+    for (const end = Date.now() + 420_000; ;) {
+      const v = (await shapes()).shapes.find((x) => x.shape === '9:16'); assert(!v.failed, v.failed)
+      if (!v.making && !v.todo && v.scenes.every((x) => x.made && x.still)) break
+      if (Date.now() > end) throw new Error(`never arranged: ${JSON.stringify(v).slice(0, 500)}`)
+      await page.waitForTimeout(500)
+    }
+    await page.waitForTimeout(900); await s.shot('compose-19-arranged')
+    assert(readFileSync(join(project.dir, 'index.html'), 'utf8') === index, 'the video itself was changed')
+  })
+  await check('one button exports every ticked shape, each the right size and length', async () => {
+    const v = await get(), had = new Set((await s.call('render.list')).map((r) => r.id))
+    await screen.getByRole('button', { name: 'Options' }).click(); await page.getByRole('combobox', { name: 'Quality' }).click(); await page.getByRole('option', { name: 'Quick draft' }).click(); await page.waitForTimeout(300); await s.shot('compose-20-options'); await page.keyboard.press('Escape')
+    await screen.getByRole('button', { name: 'Export', exact: true }).click()
+    await screen.getByRole('progressbar').first().waitFor(); await page.waitForTimeout(2500); await s.shot('compose-21-exporting')
+    let jobs; for (let i = 0; i < 900; i++) { jobs = (await s.call('render.list')).filter((r) => !had.has(r.id)); if (jobs.length === 3 && jobs.every((r) => !['queued', 'rendering'].includes(r.status))) break; await page.waitForTimeout(500) }
+    for (const job of jobs) {
+      assert(job.status === 'completed', JSON.stringify(job).slice(0, 500)); assert(!job.qa.some((q) => q.status === 'fail'), JSON.stringify(job.qa))
+      const [w, h, seconds] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height:format=duration', '-of', 'csv=p=0', job.output]).toString().trim().split(/[,\s]+/).map(Number)
+      const key = job.settings.shape ?? 'own', want = { own: [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080] }[key]
+      assert(w === want[0] && h === want[1], `${key} is ${w}×${h}`); assert(Math.abs(seconds - v.duration) < 0.15, `${key}: ${seconds}s, not ${v.duration}s`)
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', job.output, '-vf', `fps=2,scale=-1:200,tile=8x4`, '-frames:v', '1', join(work, 'shots', `compose-22-${key.replace(':', 'x')}.png`)])
+    }
+    await screen.getByRole('button', { name: 'Show files' }).waitFor(); await page.waitForTimeout(1500); await s.shot('compose-23-exported')
+    await page.keyboard.press('Escape'); await screen.waitFor({ state: 'detached' })
+  })
+  await s.size(1100, 680); await page.waitForTimeout(1500); await s.shot('compose-24-small'); await page.getByRole('button', { name: 'Export', exact: true }).click(); await page.waitForTimeout(1500); await s.shot('compose-25-small-export'); await page.keyboard.press('Escape')
+  await s.call('settings.set', { theme: 'light' }); await page.reload(); await page.locator('nav[aria-label="Main"]').waitFor(); await s.size(1600, 940); await page.keyboard.press('Control+3'); await page.waitForTimeout(6000); await s.shot('compose-26-light'); await page.getByRole('button', { name: 'Export', exact: true }).click(); await page.waitForTimeout(1500); await s.shot('compose-27-light-export'); await page.keyboard.press('Escape'); await page.waitForTimeout(400); await page.getByTestId('join').first().click(); await page.waitForTimeout(700); await s.shot('compose-28-light-joins'); await page.keyboard.press('Escape')
   await check('nothing went wrong in the window', async () => assert(!s.errors.length, s.errors.slice(0, 4).join(' | ')))
 } catch (e) { fail.push('run'); console.log('FAIL', e.message); await s.shot('compose-fail') } finally { await s.app.close() }
 console.log(fail.length ? `${fail.length} failed` : 'all passed')

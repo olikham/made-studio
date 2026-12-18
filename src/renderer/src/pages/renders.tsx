@@ -111,7 +111,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
   const readyVersions = versions.filter((v) => renders.some((r) => r.projectId === v.id && r.status === 'completed' && !r.qa.some((q) => q.status === 'fail')))
   const [withVersions, setWithVersions] = useState(true)
   // Hook variants of this project (W3) with a finished render, delivered beside the main video.
-  const readyHooks = job.settings.variant ? [] : HOOK_NAMES.filter((n) => renders.some((r) => r.projectId === job.projectId && r.settings.variant === n && r.status === 'completed' && !r.qa.some((q) => q.status === 'fail')))
+  const readyHooks = job.settings.variant || job.settings.shape ? [] : HOOK_NAMES.filter((n) => renders.some((r) => r.projectId === job.projectId && r.settings.variant === n && r.status === 'completed' && !r.qa.some((q) => q.status === 'fail')))
   const [withHooks, setWithHooks] = useState(true)
   const [seen, setSeen] = useState<string[]>([])
   const [balance, setBalance] = useState<{ amount: number } | null>(null)
@@ -124,7 +124,7 @@ export function RenderRow({ job }: { job: RenderJob }) {
     <article className="border-b border-line px-4 py-2.5" data-status={job.status} data-job={job.id}>
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <button type="button" className="truncate font-medium hover:underline" onClick={() => useApp.getState().go('workspace', job.projectId)}>{job.projectName}{job.settings.variant ? ` · ${hookLabel(job.settings.variant)}` : ''}</button>
+          <button type="button" className="truncate font-medium hover:underline" onClick={() => useApp.getState().go('workspace', job.projectId)}>{job.projectName}{job.settings.variant ? ` · ${hookLabel(job.settings.variant)}` : ''}{job.settings.shape ? ` · ${job.settings.shape}` : ''}</button>
           <div className="tnum truncate text-2xs text-fg-3">{FORMATS[s.preset].label} · {s.format.toUpperCase()} · {s.quality} · {s.fps} fps{s.resolution === 'double' ? ' · 2× upscale' : ''}{s.gpu ? ' · GPU encode' : ''} · {ago(job.createdAt)}</div>
         </div>
         <div className="tnum w-24 text-right text-xs text-fg-3"><Elapsed job={job} /></div>

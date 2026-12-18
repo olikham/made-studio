@@ -18,21 +18,22 @@ export const ARCHIVE_META = '_made-studio/'
 
 /**
  * Renders a tidy may remove: draft or review quality, finished (or failed or cancelled), never delivered,
- * older than `days`, and never the newest finished render of its project. Delivery-quality renders and
+ * older than `days`, and never the newest finished render of its project in each shape. Delivery-quality renders and
  * anything still queued or rendering are always kept.
  */
 export function removableRenders(jobs: RenderJob[], now: Date, days: number): RenderJob[] {
   const when = (j: RenderJob) => j.finishedAt ?? j.createdAt
-  const newest = new Map<string, string>()
+  // Shapes are exported together, so the newest of each is kept.
+  const newest = new Map<string, string>(), of = (j: RenderJob) => `${j.projectId} ${j.settings.shape ?? ''}`
   for (const j of jobs) {
     if (j.status !== 'completed') continue
-    const best = newest.get(j.projectId)
-    if (!best || when(j) > when(jobs.find((x) => x.id === best)!)) newest.set(j.projectId, j.id)
+    const best = newest.get(of(j))
+    if (!best || when(j) > when(jobs.find((x) => x.id === best)!)) newest.set(of(j), j.id)
   }
   const cutoff = now.getTime() - days * 86_400_000
   return jobs.filter((j) =>
     (j.status === 'completed' || j.status === 'failed' || j.status === 'cancelled' || j.status === 'interrupted') &&
-    j.settings.quality !== 'delivery' && !j.delivered && newest.get(j.projectId) !== j.id &&
+    j.settings.quality !== 'delivery' && !j.delivered && newest.get(of(j)) !== j.id &&
     new Date(when(j)).getTime() < cutoff)
 }
 

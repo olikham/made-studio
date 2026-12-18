@@ -5,6 +5,7 @@
  */
 import { z } from 'zod'
 import { fontFaces, FONTS, fontsIn } from './fonts'
+import { aspectOf, versionSize } from './versions'
 
 const colour = z.string().regex(/^#[0-9a-f]{6}$/i)
 const font = z.enum(FONTS.map((f) => f.name) as [string, ...string[]])
@@ -34,28 +35,39 @@ export const takeSchema = z.object({
   /** The example it stayed too close to. */ close: z.string().max(300).nullable().default(null)
 })
 export type Take = z.infer<typeof takeSchema>
+/** How a scene arrives from the one before it. */
+export const JOINS = ['cut', 'slide', 'zoom', 'fade', 'sweep', 'circle'] as const
+export type Join = (typeof JOINS)[number]
+/** The shapes a video can be exported in, besides its own. */
+export const SHAPES = ['9:16', '16:9', '1:1'] as const
+export type Shape = (typeof SHAPES)[number]
 export const sceneSchema = z.object({
   id: id8, name: z.string().max(80), /** The animation it is made from, or null when described or left to the editor. */ partId: z.string().max(40).nullable(),
   ask: z.string().max(1000).default(''), words: z.record(z.string().max(40), z.string().max(300)).default({}),
   /** Set by the user; otherwise the take's own length. */ length: z.number().min(0.5).max(60).nullable().default(null),
-  takes: z.array(takeSchema).max(60).default([]), take: id8.nullable().default(null)
+  takes: z.array(takeSchema).max(60).default([]), take: id8.nullable().default(null), /** Videos from before joins keep their cuts. */ join: z.enum(JOINS).default('cut')
 })
 export type Scene = z.infer<typeof sceneSchema>
 export const MAX_SCENES = 60
 export const compositionSchema = z.object({ version: z.literal(1).default(1), look: lookSchema.default(LOOKS[0].look), scenes: z.array(sceneSchema).max(MAX_SCENES).default([]), /** Which take of each scene is in the video now. */ mounted: z.record(z.string(), z.string()).default({}) })
 export type Composition = z.infer<typeof compositionSchema>
 
-/** What the editor is asked for: the first version, a different one, or this one with a change. */
-export const orderSchema = z.object({ sceneId: id8, kind: z.enum(['first', 'another', 'change']), note: z.string().max(1000).default(''), editorId: z.string().max(40), at: z.string().max(40), error: z.string().max(1000).default('') })
+/** What the editor is asked for: the first version, a different one, this one with a change, or this one arranged for another shape. */
+export const orderSchema = z.object({ sceneId: id8, /** Only for another shape. */ shape: z.enum(SHAPES).nullable().default(null), kind: z.enum(['first', 'another', 'change', 'fit']), note: z.string().max(1000).default(''), editorId: z.string().max(40), at: z.string().max(40), error: z.string().max(1000).default('') })
 export type Order = z.infer<typeof orderSchema>
+
+/** One version of a scene arranged for another shape. It belongs to exactly that version, as it was then. */
+export const fitSchema = z.object({ of: id8, hash: z.string().max(64), shape: z.enum(SHAPES), take: takeSchema })
+export type Fit = z.infer<typeof fitSchema>
 
 export type ComposeOp =
   | { do: 'add'; partId?: string; ask?: string; index?: number; /** Who makes it. Without one only the stand-in is added. */ editorId?: string }
   | { do: 'remove'; sceneId: string } | { do: 'restore'; scene: Scene; index: number } | { do: 'move'; sceneId: string; to: number }
   | { do: 'words'; sceneId: string; words: Record<string, string> } | { do: 'length'; sceneId: string; seconds: number | null } | { do: 'take'; sceneId: string; takeId: string }
   | { do: 'look'; look: Look } | { do: 'logo'; /** Where it is on disk; null takes it away. */ path: string | null } | { do: 'make'; sceneId: string; kind: Order['kind']; note?: string; editorId: string } | { do: 'stop'; sceneId: string } | { do: 'carryOn'; editorId: string }
+  | { do: 'join'; /** The scene that arrives; null for every scene. */ sceneId: string | null; join: Join } | { do: 'fit'; shape: Shape; editorId: string } | { do: 'unfit'; shape: Shape }
 
-export const COMPOSE_OPS = ['add', 'remove', 'restore', 'move', 'words', 'length', 'take', 'look', 'logo', 'make', 'stop', 'carryOn'] as const satisfies ComposeOp['do'][]
+export const COMPOSE_OPS = ['add', 'remove', 'restore', 'move', 'words', 'length', 'take', 'look', 'logo', 'make', 'stop', 'carryOn', 'join', 'fit', 'unfit'] as const satisfies ComposeOp['do'][]
 
 export interface SceneView extends Scene {
   still: string | null; /** A sample to play until there is a still. */ clip: string | null; /** A fault found by the check, in plain words. */ problem: string | null
@@ -63,6 +75,13 @@ export interface SceneView extends Scene {
   making: { state: 'making' | 'waiting' | 'failed'; detail: string; /** 0 to 1 */ progress: number } | null
 }
 export interface ComposeView { look: Look; /** Where to show the logo from. */ logo: string | null; scenes: SceneView[]; duration: number; /** The editor cannot go on for now. */ stuck: { message: string; limit: boolean } | null }
+/** One shape the video can be exported in. */
+export interface ShapeView {
+  /** Null for a video of a size that has no name. */ shape: Shape | null; own: boolean; width: number; height: number
+  /** A picture of each scene, and whether it was made for this shape or is shown whole on the background. */ scenes: { still: string | null; made: boolean }[]
+  /** How many scenes could be arranged for it. */ todo: number; making: { progress: number; waiting: boolean } | null; failed: string
+}
+export interface ShapesView { shapes: ShapeView[]; background: string; /** Scenes that still show a stand-in. */ unmade: number; stuck: ComposeView['stuck'] }
 /** Where a word is on the picture, as shares of it. */
 export interface Spot { sceneId: string; wordId: string; x: number; y: number; w: number; h: number }
 
@@ -78,7 +97,7 @@ export function foresee(view: ComposeView, op: ComposeOp, fps: number, add?: { n
   const bare = { still: null, clip: null, problem: null, making: null }
   let scenes = view.scenes, look = view.look
   switch (op.do) {
-    case 'add': scenes = insert(scenes, { id: NEW_SCENE, name: add?.name ?? '', partId: op.partId ?? null, ask: op.ask ?? '', words: {}, length: add?.length ?? null, takes: [], take: null, ...bare, clip: add?.clip ?? null }, op.index); break
+    case 'add': scenes = insert(scenes, { id: NEW_SCENE, name: add?.name ?? '', partId: op.partId ?? null, ask: op.ask ?? '', words: {}, length: add?.length ?? null, takes: [], take: null, join: nextJoin(scenes), ...bare, clip: add?.clip ?? null }, op.index); break
     case 'remove': scenes = scenes.filter((s) => s.id !== op.sceneId); break
     case 'restore': scenes = insert(scenes.filter((s) => s.id !== op.scene.id), { ...op.scene, ...bare }, op.index); break
     case 'move': { const s = scenes.find((x) => x.id === op.sceneId); if (s) scenes = insert(scenes.filter((x) => x !== s), s, op.to); break }
@@ -88,6 +107,7 @@ export function foresee(view: ComposeView, op: ComposeOp, fps: number, add?: { n
     case 'make': scenes = swap(op.sceneId, () => ({ making: { state: 'waiting', detail: '', progress: 0 } })); break
     case 'stop': scenes = swap(op.sceneId, () => ({ making: null })); break
     case 'look': look = op.look; break
+    case 'join': scenes = scenes.map((s) => op.sceneId === null || s.id === op.sceneId ? { ...s, join: op.join } : s); break
     default: return view
   }
   return { ...view, look, scenes, duration: totalOf(scenes, fps) }
@@ -99,6 +119,32 @@ export function placed(scenes: Scene[], fps: number): { scene: Scene; start: num
   return scenes.map((scene) => { const frames = Math.max(1, Math.round(lengthOf(scene) * fps)), start = round(frame / fps); frame += frames; return { scene, start, length: round(frames / fps) } })
 }
 export const totalOf = (scenes: Scene[], fps: number): number => { const last = placed(scenes, fps).at(-1); return last ? round(last.start + last.length) : 0 }
+
+/** A new scene arrives as the last one did, so a video moves in one way until the user says otherwise. */
+export const nextJoin = (scenes: Scene[]): Join => scenes.at(-1)?.join ?? 'slide'
+const LONGEST = 0.5
+/** The moments where one scene turns into the next. The earlier one is held on its last frame meanwhile, so no length changes. */
+export function joinsOf(scenes: Scene[], fps: number): { from: Scene; to: Scene; join: Exclude<Join, 'cut'>; at: number; length: number }[] {
+  const list = placed(scenes, fps)
+  return list.flatMap((p, i) => {
+    const join = p.scene.join ?? 'cut', frames = i ? Math.round(Math.min(LONGEST, list[i - 1].length * 0.4, p.length * 0.4) * fps) : 0
+    return join === 'cut' || frames < 3 ? [] : [{ from: list[i - 1].scene, to: p.scene, join, at: p.start, length: round(frames / fps) }]
+  })
+}
+
+/** The shapes to offer, with the video's own among them. */
+export function shapesFor(o: { width: number; height: number }): { shape: Shape | null; own: boolean; width: number; height: number }[] {
+  const mine = aspectOf(o.width, o.height), own = SHAPES.find((s) => s === mine) ?? null
+  return [...(own ? [] : [{ shape: null, own: true, width: o.width, height: o.height }]), ...SHAPES.map((shape) => shape === own ? { shape, own: true, width: o.width, height: o.height } : { shape, own: false, ...versionSize(shape, o) })]
+}
+
+/** The scenes as another shape shows them: arranged for it where that was done, otherwise as they are. Words, order, lengths and joins stay. */
+export function reshaped(c: Composition, fitOf: (take: Take) => Take | null): Composition {
+  return { ...c, scenes: c.scenes.map((scene) => {
+    const take = takeOf(scene), fit = take && fitOf(take)
+    return fit ? { ...scene, length: lengthOf(scene), words: Object.fromEntries(wordsOf(scene).map((w) => [w.id, w.value])), takes: [fit], take: fit.id } : scene
+  }) }
+}
 
 // ---------------------------------------------------------------- the form of a scene
 
@@ -142,6 +188,15 @@ export function sceneFaults(html: string, words: boolean): string[] {
   return faults
 }
 
+/** What would show wrongly in the video: a page of another size, or a scene arranged for another shape that lost words it had. */
+export function misfits(html: string, size: { width: number; height: number }, keep: Word[] = []): string[] {
+  const root = /<[^>]*data-composition-id="main"[^>]*>/.exec(html)?.[0] ?? '', [w, h] = ['width', 'height'].map((n) => Number(new RegExp(`data-${n}="(\\d+)"`).exec(root)?.[1])), ids = new Set(readWords(html).map((x) => x.id))
+  return [
+    ...(w === size.width && h === size.height ? [] : [`The root element must stay ${size.width}×${size.height}: data-width="${size.width}" and data-height="${size.height}", with #root the same size.`]),
+    ...keep.filter((x) => !ids.has(x.id)).map((x) => `The variable "${x.id}" is gone. Put it back, with its text on screen.`)
+  ]
+}
+
 export interface PageInput { width: number; height: number; fps: number; duration: number; look: Look }
 /** The empty page a scene starts from. It already has the size, the look, the fonts and somewhere to declare words. */
 export function scenePage(o: PageInput): string {
@@ -178,6 +233,12 @@ build()
 `
 }
 
+/** A finished scene's page set to another size, for its layout to follow. */
+export function resized(html: string, from: { width: number; height: number }, to: { width: number; height: number }): string {
+  return html.replace(/<[^>]*data-composition-id="main"[^>]*>/, (tag) => tag.replace(/data-width="\d+"/, `data-width="${to.width}"`).replace(/data-height="\d+"/, `data-height="${to.height}"`))
+    .replace(/#root\s*\{[^}]*\}/, (rule) => rule.replace(new RegExp(`(width:\\s*)${from.width}px`), `$1${to.width}px`).replace(new RegExp(`(height:\\s*)${from.height}px`), `$1${to.height}px`))
+}
+
 /** A scene as it was made, in the look the video has now: a version can be older than the look. */
 export function dressed(html: string, look: Look): string {
   const found = variables(html), now = lookValues(look)
@@ -209,6 +270,8 @@ export function mountable(html: string, id: string): string {
 // ---------------------------------------------------------------- the video
 
 const START = '<!-- scenes: Made Studio writes between these two lines -->', END = '<!-- /scenes -->'
+/** Away from the tracks music and captions are put on. */
+const SECOND = 40
 const attr = (name: string, value: number | string) => ` ${name}="${value}"`
 
 /** The video before its first scene. */
@@ -235,23 +298,54 @@ window.__timelines['main'] = tl
 `
 }
 
+/** Runs after the video's own timeline is there. Each join moves the boxes the two scenes are in, never the scenes. */
+const joinScript = (joins: ReturnType<typeof joinsOf>, tall: boolean) => `<script data-joins>
+/* Made Studio writes this: how each scene turns into the next. */
+(() => {
+  const tl = window.__timelines && window.__timelines.main
+  if (!tl) return
+  for (const [kind, from, to, at, duration] of ${JSON.stringify(joins.map((j) => [j.join, `#in-${j.from.id}`, `#in-${j.to.id}`, j.at, j.length]))}) {
+    const o = { duration, ease: 'power3.inOut', immediateRender: false }
+    if (kind === 'slide') tl.fromTo(from, { ${tall ? 'y' : 'x'}Percent: 0 }, { ${tall ? 'y' : 'x'}Percent: -100, ...o }, at).fromTo(to, { ${tall ? 'y' : 'x'}Percent: 100 }, { ${tall ? 'y' : 'x'}Percent: 0, ...o }, at)
+    if (kind === 'zoom') tl.fromTo(from, { scale: 1 }, { scale: 1.6, ...o }, at).fromTo(to, { scale: 0.7, opacity: 0 }, { scale: 1, opacity: 1, ...o }, at)
+    if (kind === 'fade') tl.fromTo(to, { opacity: 0 }, { opacity: 1, ...o, ease: 'sine.inOut' }, at)
+    if (kind === 'sweep') tl.fromTo(to, { opacity: 0 }, { opacity: 0, duration: duration / 2, immediateRender: false }, at).set(to, { opacity: 1 }, at + duration / 2).fromTo(to + '-sweep', { ${tall ? 'y' : 'x'}Percent: 101 }, { ${tall ? 'y' : 'x'}Percent: -101, ...o, ease: 'power2.inOut', immediateRender: true }, at)
+    if (kind === 'circle') tl.fromTo(to, { clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)', ...o }, at)
+  }
+})()
+</script>
+`
+
 /** The video with its scenes in place. Anything added to it elsewhere, such as music or captions, is left alone. */
 export function writeVideo(html: string, c: Pick<Composition, 'look' | 'scenes'>, o: { width: number; height: number; fps: number; /** Each scene's code, to find the fonts it uses. */ code: string }): string {
   const from = html.indexOf(START), to = html.indexOf(END), head = /<style data-scenes>[\s\S]*?<\/style>/
   if (from < 0 || to < from || !head.test(html)) throw new Error('This video’s main file was rewritten in the editor, so scenes can no longer be changed here. Undo that change to carry on composing.')
-  const look = lookValues(c.look), list = placed(c.scenes, o.fps)
-  const hosts = list.map(({ scene, start, length }) => {
+  const look = lookValues(c.look), list = placed(c.scenes, o.fps), joins = joinsOf(c.scenes, o.fps)
+  const hosts = list.map(({ scene, start, length }, i) => {
     const take = takeOf(scene), w = take?.width ?? o.width, h = take?.height ?? o.height
     const values = { ...look, ...Object.fromEntries(wordsOf(scene).map((x) => [x.id, x.value])) }
-    const host = `<div id="${scene.id}" class="scene"${attr('data-composition-id', scene.id)}${attr('data-composition-src', `compositions/${scene.id}.html`)}${attr('data-start', start)}${attr('data-duration', length)} data-track-index="1"${attr('data-width', w)}${attr('data-height', h)} data-label="${escape(scene.name)}" data-variable-values="${escape(JSON.stringify(values))}"></div>`
-    if (w === o.width && h === o.height) return host
+    // Two scenes that share a moment cannot share a track.
+    const hold = joins.find((j) => j.from === scene)?.length ?? 0, sweeps = joins.some((j) => j.to === scene && j.join === 'sweep')
+    const box = (inside: string) => `<div id="in-${scene.id}" class="join">${inside}</div>${sweeps ? `<div id="in-${scene.id}-sweep" class="join sweep" data-layout-ignore></div>` : ''}`
+    const host = `<div id="${scene.id}" class="scene"${attr('data-composition-id', scene.id)}${attr('data-composition-src', `compositions/${scene.id}.html`)}${attr('data-start', start)}${attr('data-duration', round(length + hold))}${hold ? attr('data-hold', hold) : ''} data-track-index="${joins.length && i % 2 ? SECOND : 1}"${attr('data-width', w)}${attr('data-height', h)} data-label="${escape(scene.name)}" data-variable-values="${escape(JSON.stringify(values))}"></div>`
+    if (w === o.width && h === o.height) return box(host)
     // A stand-in made for another shape is shown whole, in the middle.
     const s = Math.min(o.width / w, o.height / h)
-    return `<div style="position:absolute;left:${round((o.width - w * s) / 2)}px;top:${round((o.height - h * s) / 2)}px;width:${w}px;height:${h}px;transform:scale(${s.toFixed(5)});transform-origin:0 0">${host}</div>`
+    return box(`<div style="position:absolute;left:${round((o.width - w * s) / 2)}px;top:${round((o.height - h * s) / 2)}px;width:${w}px;height:${h}px;transform:scale(${s.toFixed(5)});transform-origin:0 0">${host}</div>`)
   })
-  const css = `<style data-scenes>\n${fontFaces([...new Set([c.look.heading, c.look.body, ...fontsIn(o.code)])], 'assets/fonts')}\n#root{position:relative;width:${o.width}px;height:${o.height}px;overflow:hidden;background:${c.look.background}}\n</style>`
-  const next = `${html.slice(0, from)}${[START, ...hosts].join('\n')}\n${html.slice(to)}`.replace(head, () => css)
+  const css = `<style data-scenes>\n${fontFaces([...new Set([c.look.heading, c.look.body, ...fontsIn(o.code)])], 'assets/fonts')}\n#root{position:relative;width:${o.width}px;height:${o.height}px;overflow:hidden;background:${c.look.background}}\n.join{position:absolute;inset:0;overflow:hidden}.sweep{background:${c.look.accent}}\n</style>`
+  let next = `${html.slice(0, from)}${[START, ...hosts].join('\n')}\n${html.slice(to)}`.replace(head, () => css).replace(/<script data-joins>[\s\S]*?<\/script>\n?/, '')
+  if (joins.length) next = next.replace(/<\/body>(?![\s\S]*<\/body>)/, () => `${joinScript(joins, o.height > o.width)}</body>`)
   return list.length ? next.replace(/(<[^>]*data-composition-id="main"[^>]*?data-duration=")[\d.]+(")/, `$1${totalOf(c.scenes, o.fps)}$2`) : next
+}
+
+/** The video's main file at another size. What was added beside the scenes, such as captions, is shown whole in the middle. */
+export function resizedVideo(html: string, from: { width: number; height: number }, to: { width: number; height: number }): string {
+  const s = Math.min(to.width / from.width, to.height / from.height), extra = `<style data-shape>#root>[data-composition-src]{transform-origin:0 0;transform:translate(${round((to.width - from.width * s) / 2)}px,${round((to.height - from.height * s) / 2)}px) scale(${s.toFixed(5)})}</style>`
+  return html.replace(/content="width=\d+, height=\d+"/, `content="width=${to.width}, height=${to.height}"`)
+    .replace(/(html,\s*body\s*\{[^}]*?width:\s*)\d+px/, `$1${to.width}px`).replace(/(html,\s*body\s*\{[^}]*?height:\s*)\d+px/, `$1${to.height}px`)
+    .replace(/<[^>]*data-composition-id="main"[^>]*>/, (tag) => tag.replace(/data-width="\d+"/, `data-width="${to.width}"`).replace(/data-height="\d+"/, `data-height="${to.height}"`))
+    .replace('</head>', () => `${extra}</head>`)
 }
 
 /** Lengths and words changed in the full editor, read back so composing again does not undo them. */
@@ -259,7 +353,7 @@ export function readHosts(html: string): Record<string, { length: number; values
   return Object.fromEntries([...html.matchAll(/<div id="(s[0-9a-f]{8})" class="scene"[^>]*>/g)].map((m) => {
     let values: Record<string, string> = {}
     try { values = JSON.parse(unescape(/data-variable-values="([^"]*)"/.exec(m[0])?.[1] ?? '{}')) } catch { /* left as they were */ }
-    return [m[1], { length: Number(/data-duration="([\d.]+)"/.exec(m[0])?.[1] ?? 0), values }]
+    return [m[1], { length: round(Number(/data-duration="([\d.]+)"/.exec(m[0])?.[1] ?? 0) - Number(/data-hold="([\d.]+)"/.exec(m[0])?.[1] ?? 0)), values }]
   }))
 }
 

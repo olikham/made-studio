@@ -158,7 +158,7 @@ export function Home() {
               const own = renders.filter((r) => r.projectId === p.id)
               const making = own.find((r) => r.status === 'rendering')
               return <VideoCover key={p.id} project={p} index={i + 1} menu={menu(p)} onLight={setLight} working={!!editors?.some((e) => e.working.includes(p.id))}
-                render={own.find((r) => r.status === 'completed' && r.url)} progress={making ? making.progress : null} />
+                render={own.find((r) => r.status === 'completed' && r.url && !r.settings.shape) ?? own.find((r) => r.status === 'completed' && r.url)} progress={making ? making.progress : null} />
             })}
             {/* Takes the room left on the last row, so its covers stay the size of the others. */}
             <span aria-hidden style={{ flex: '1000000 1 0px' }} />

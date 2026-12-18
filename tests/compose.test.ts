@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { adopt, compositionSchema, dressed, foresee, LOOKS, mountable, placed, readWords, sceneFaults, scenePage, standalone, totalOf, videoPage, writeVideo, type Composition, type Scene } from '../src/shared/compose'
+import { adopt, compositionSchema, dressed, foresee, joinsOf, LOOKS, mountable, placed, readWords, reshaped, misfits, resized, resizedVideo, sceneFaults, scenePage, shapesFor, standalone, totalOf, videoPage, writeVideo, type Composition, type Scene } from '../src/shared/compose'
 import { fontFiles } from '../src/shared/fonts'
 import { scenePrompt, type SceneInput } from '../src/shared/scene-prompts'
 import { PartsStore } from '../src/main/parts/store'
@@ -27,7 +27,7 @@ const made = (words: Record<string, string>, duration = 3) => {
     .replace('<!-- your layers -->', Object.keys(words).map((id) => `<div class="w" data-word="${id}"></div>`).join(''))
     .replace('// your animation', Object.keys(words).map((id) => `document.querySelector('[data-word="${id}"]').textContent = v['${id}']`).join('\n  '))
 }
-const scene = (id: string, o: Partial<Scene> = {}): Scene => ({ id, name: 'Intro', partId: null, ask: '', words: {}, length: null, take: 's0000000a', takes: [{ id: 's0000000a', at: '', idea: '', duration: 3, width: 1080, height: 1920, words: [{ id: 'headline', label: 'Headline', value: 'Hello', max: 30 }], standIn: false, sample: null, close: null }], ...o })
+const scene = (id: string, o: Partial<Scene> = {}): Scene => ({ id, name: 'Intro', partId: null, ask: '', words: {}, length: null, take: 's0000000a', takes: [{ id: 's0000000a', at: '', idea: '', duration: 3, width: 1080, height: 1920, words: [{ id: 'headline', label: 'Headline', value: 'Hello', max: 30 }], standIn: false, sample: null, close: null }], join: 'cut', ...o })
 const comp = (scenes: Scene[]): Composition => ({ ...compositionSchema.parse({}), scenes })
 
 describe('a scene', () => {
@@ -97,6 +97,66 @@ describe('the video', () => {
   })
 })
 
+describe('how scenes join', () => {
+  const page = videoPage({ ...SIZE, duration: 10 }), write = (c: Composition, html = page) => writeVideo(html, c, { ...SIZE, code: '' })
+  const two = (o: Partial<Scene> = {}) => comp([scene('s00000001'), scene('s00000002', { join: 'slide', ...o })])
+  it('never changes how long the video is, and holds the earlier scene meanwhile', () => {
+    const html = write(two())
+    expect(joinsOf(two().scenes, 30)).toMatchObject([{ join: 'slide', at: 3, length: 0.5 }])
+    expect(html).toMatch(/data-composition-id="main"[^>]*data-duration="6"/)
+    expect(html).toMatch(/id="s00000001"[^>]*data-start="0" data-duration="3.5" data-hold="0.5" data-track-index="1"/)
+    expect(html).toMatch(/id="s00000002"[^>]*data-start="3" data-duration="3" data-track-index="40"/)
+  })
+  it('is short for short scenes, and never longer than the scenes beside it', () => {
+    expect(joinsOf([scene('s00000001', { length: 0.5 }), scene('s00000002', { join: 'zoom' })], 30)[0].length).toBe(0.2)
+    expect(joinsOf([scene('s00000001', { length: 0.1 }), scene('s00000002', { join: 'zoom' })], 30)).toEqual([])
+  })
+  it('a held scene still reads back at its own length', () => {
+    const c = two(), html = write(c)
+    expect(adopt(c, html, 30).scenes.map((s) => s.length)).toEqual([null, null])
+    expect(adopt(c, html.replace('data-duration="3.5"', 'data-duration="2.5"'), 30).scenes[0].length).toBe(2)
+  })
+  it('is written once, and goes when the scenes are cut again', () => {
+    const once = write(two()), twice = write(two(), once)
+    expect(twice).toBe(once); expect(once.match(/<script data-joins>/g)).toHaveLength(1)
+    const cut = write(two({ join: 'cut' }), once)
+    expect(cut).not.toContain('data-joins'); expect(cut).not.toContain('data-hold'); expect(cut).toBe(write(two({ join: 'cut' })))
+  })
+  it('the first scene has nothing to join to, and older videos keep their cuts', () => {
+    expect(joinsOf([scene('s00000001', { join: 'zoom' })], 30)).toEqual([])
+    const { join: _j, ...old } = scene('s00000001')
+    expect(compositionSchema.parse({ scenes: [old] }).scenes[0].join).toBe('cut')
+  })
+  it('the editor is told the app moves the scene in and out', () => {
+    const ask = { ...SIZE, look, about: '', style: '', ask: 'A clock', part: null, order: [], before: null, after: null, words: [], kind: 'first', note: '' } as unknown as SceneInput
+    expect(scenePrompt({ ...ask, joins: { in: 'zoom', out: 'slide' } })).toMatch(/growing into place[\s\S]*hold the last frame/)
+    expect(scenePrompt({ ...ask, joins: { in: 'cut', out: 'cut' } })).not.toMatch(/The app (brings|also moves)/)
+  })
+})
+
+describe('the video in another shape', () => {
+  it('offers tall, wide and square, the video’s own among them', () => {
+    expect(shapesFor(SIZE).map((s) => [s.shape, s.own, s.width, s.height])).toEqual([['9:16', true, 1080, 1920], ['16:9', false, 1920, 1080], ['1:1', false, 1080, 1080]])
+    expect(shapesFor({ width: 1000, height: 1700 }).map((s) => s.own)).toEqual([true, false, false, false])
+  })
+  it('sets the page to the new size and shows what was added whole, leaving phones and people alone', () => {
+    const html = resizedVideo(videoPage({ ...SIZE, duration: 3 }).replace('</style>', '.phone{width:1080px}</style>'), SIZE, { width: 1920, height: 1080 })
+    expect(html).toMatch(/data-composition-id="main"[^>]*data-width="1920"[^>]*data-height="1080"/)
+    expect(html).toContain('.phone{width:1080px}'); expect(html).toContain('translate(656.25px,0px) scale(0.56250)')
+  })
+  it('sends back a scene of the wrong size or with words missing', () => {
+    const html = made({ headline: 'A' }), [word] = readWords(html)
+    expect(misfits(html, SIZE, [word])).toEqual([])
+    expect(misfits(html, { width: 1920, height: 1080 }, [{ ...word, id: 'sub' }]).join()).toMatch(/must stay 1920×1080.*"sub" is gone/)
+  })
+  it('uses an arranged scene with the words, length and joins the video has', () => {
+    const c = comp([scene('s00000001', { words: { headline: 'Mine' }, length: 2 }), scene('s00000002', { join: 'fade' })]), wide = { ...c.scenes[0].takes[0], id: 's0000000f', width: 1920, height: 1080, duration: 5 }
+    const out = reshaped(c, (t) => t === c.scenes[0].takes[0] ? wide : null)
+    expect(out.scenes[0]).toMatchObject({ take: 's0000000f', length: 2, words: { headline: 'Mine' } }); expect(out.scenes[1]).toBe(c.scenes[1])
+    expect(resized(made({ headline: 'A' }), SIZE, { width: 1920, height: 1080 })).toMatch(/data-width="1920" data-height="1080"/)
+  })
+})
+
 describe('what the screen shows at once', () => {
   const view = (c: Composition) => ({ look: c.look, logo: null, stuck: null, duration: totalOf(c.scenes, 30), scenes: c.scenes.map((s) => ({ ...s, still: 'a.png', clip: null, problem: null, making: null })) })
   it('is what the change will lead to', () => {
@@ -105,6 +165,8 @@ describe('what the screen shows at once', () => {
     expect(ids({ do: 'move', sceneId: 's00000001', to: 1 })).toEqual(['s00000002', 's00000001'])
     expect(ids({ do: 'remove', sceneId: 's00000001' })).toEqual(['s00000002'])
     expect(foresee(v, { do: 'length', sceneId: 's00000001', seconds: 1 }, 30).duration).toBe(4)
+    expect(foresee(v, { do: 'join', sceneId: 's00000002', join: 'zoom' }, 30).scenes.map((s) => s.join)).toEqual(['cut', 'zoom'])
+    expect(foresee(v, { do: 'join', sceneId: null, join: 'fade' }, 30).scenes.map((s) => s.join)).toEqual(['fade', 'fade'])
     expect(foresee(v, { do: 'words', sceneId: 's00000001', words: { headline: 'Now' } }, 30).scenes[0].words).toEqual({ headline: 'Now' })
   })
 })
@@ -254,5 +316,58 @@ describe('composing', () => {
     const v = await s.composer.do(s.id, { do: 'add', ask: 'One', editorId: 'e1' })
     await s.composer.do(s.id, { do: 'remove', sceneId: v.scenes[0].id }); await s.idle()
     expect(s.file().scenes).toEqual([])
+  })
+
+  it('a new scene arrives as the last one did, and how they join can be changed for one or all', async () => {
+    const s = studio(), join = async () => s.composer.view(s.id).scenes.map((x) => x.join)
+    await s.composer.do(s.id, { do: 'add', ask: 'One' }); await s.composer.do(s.id, { do: 'add', ask: 'Two' })
+    expect(await join()).toEqual(['slide', 'slide'])
+    await s.composer.do(s.id, { do: 'join', sceneId: s.composer.view(s.id).scenes[1].id, join: 'circle' }); await s.composer.do(s.id, { do: 'add', ask: 'Three' })
+    expect(await join()).toEqual(['slide', 'circle', 'circle'])
+    await s.composer.do(s.id, { do: 'join', sceneId: null, join: 'cut' })
+    expect(await join()).toEqual(['cut', 'cut', 'cut']); expect(s.index()).not.toContain('data-joins')
+  })
+
+  it('arranges scenes for another shape, leaves the video alone, and keeps them in step with it', async () => {
+    const asked: string[] = []
+    const s = studio((dir, prompt) => { asked.push(prompt); const now = readFileSync(join(dir, 'index.html'), 'utf8'); writeFileSync(join(dir, 'index.html'), now.includes('data-width="1920"') ? now.replace('/* your styles */', '.wide{top:1px}') : made({ headline: 'First' })) })
+    await s.composer.do(s.id, { do: 'add', ask: 'One', editorId: 'e1' }); await s.idle()
+    await s.composer.do(s.id, { do: 'add', ask: 'Two' }); await s.composer.settled(s.id)
+    const before = s.index(), file = JSON.stringify(s.file()), wide = () => s.composer.shapes(s.id).shapes.find((x) => x.shape === '16:9')!
+    expect(wide()).toMatchObject({ own: false, todo: 1, making: null })
+    asked.length = 0
+    await s.composer.do(s.id, { do: 'fit', shape: '16:9', editorId: 'e1' }); await s.idle()
+    expect(asked.filter((a) => a.includes('is one finished scene'))).toHaveLength(1); expect(asked[0]).toContain('1920×1080')
+    expect(s.index()).toBe(before); expect(JSON.stringify(s.file())).toBe(file); expect(wide()).toMatchObject({ todo: 0, failed: '' })
+    const [one, two] = s.file().scenes, out = s.composer.forRender(s.id, '16:9'), read = (f: string) => readFileSync(join(out.dir, f), 'utf8')
+    expect([out.width, out.height]).toEqual([1920, 1080]); expect(read(`compositions/${one.id}.html`)).toContain('.wide{top:1px}')
+    expect(read('index.html')).toMatch(/data-composition-id="main"[^>]*data-width="1920"/); expect(read('index.html')).toContain(`id="${two.id}"`)
+    expect(existsSync(join(out.dir, 'assets', 'vendor'))).toBe(existsSync(join(s.dir, 'assets', 'vendor')))
+    // New words need no new arrangement; a new version does.
+    await s.composer.do(s.id, { do: 'words', sceneId: one.id, words: { headline: 'Mine' } })
+    expect(wide().todo).toBe(0); expect(readFileSync(join(s.composer.forRender(s.id, '16:9').dir, 'index.html'), 'utf8')).toContain('&quot;Mine&quot;')
+    await s.composer.do(s.id, { do: 'make', sceneId: one.id, kind: 'change', note: 'Slower', editorId: 'e1' }); await s.idle()
+    expect(wide().todo).toBe(1)
+  })
+
+  it('a scene that cannot be arranged says so on the shape, not on the scene, and can be tried again', async () => {
+    let broken = false
+    const s = studio((dir) => { if (broken) throw new Error('No room'); const at = join(dir, 'index.html'); if (!readWords(readFileSync(at, 'utf8')).length) writeFileSync(at, made({ headline: 'First' })) }), square = () => s.composer.shapes(s.id).shapes.find((x) => x.shape === '1:1')!
+    await s.composer.do(s.id, { do: 'add', ask: 'One', editorId: 'e1' }); await s.idle()
+    broken = true
+    await s.composer.do(s.id, { do: 'fit', shape: '1:1', editorId: 'e1' }); await s.idle()
+    expect(square()).toMatchObject({ failed: 'No room', making: null, todo: 1 }); expect(s.composer.view(s.id).scenes[0].making).toBeNull()
+    broken = false
+    await s.composer.do(s.id, { do: 'fit', shape: '1:1', editorId: 'e1' }); await s.idle()
+    expect(square()).toMatchObject({ failed: '', todo: 0 })
+    await expect(s.composer.do(s.id, { do: 'fit', shape: '9:16', editorId: 'e1' })).rejects.toThrow(/already/)
+  })
+
+  it('an arranged scene with words cut off is never used', async () => {
+    const s = studio((dir, prompt) => { if (!prompt.includes('is one finished scene') && !readFileSync(join(dir, 'index.html'), 'utf8').includes('data-width="1920"')) writeFileSync(join(dir, 'index.html'), made({ headline: 'First' })) }), cut = ['At 1.00s: Text extends outside its nearest visual/container box.']
+    await s.composer.do(s.id, { do: 'add', ask: 'One', editorId: 'e1' }); await s.idle()
+    s.checks.push(cut, cut, cut, [], cut)
+    await s.composer.do(s.id, { do: 'fit', shape: '16:9', editorId: 'e1' }); await s.idle()
+    expect(s.composer.shapes(s.id).shapes.find((x) => x.shape === '16:9')).toMatchObject({ todo: 1, making: null, failed: expect.stringMatching(/did not fit/) })
   })
 })

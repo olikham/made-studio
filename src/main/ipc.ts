@@ -116,6 +116,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const posters = new Posters(() => locks.any())
   const hooks = new HookVariants(projects, checkpoints, agents, locks, (projectId) => studio.storyboard(projectId), send)
   renders.swapVariant = (projectId, dir, name) => hooks.swapIn(projectId, dir, name)
+  renders.shapeFor = (projectId, shape) => composer.forRender(projectId, shape)
 
   agents.onFinished = ({ projectId, editor, status, edited, checked }) => {
     const s = settings.get()
@@ -202,14 +203,14 @@ export function createHandlers(
   }
   /** Each platform version's newest finished render with no failed check (W2). */
   const readyVersions = (projectId: string) => projects.list().filter((p) => p.versionOf === projectId).flatMap((p) => {
-    const job = renders.all().filter((j) => j.projectId === p.id && j.status === 'completed' && !j.qa.some((q) => q.status === 'fail'))
+    const job = renders.all().filter((j) => j.projectId === p.id && !j.settings.shape && j.status === 'completed' && !j.qa.some((q) => q.status === 'fail'))
       .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
     const aspect = aspectOf(p.width, p.height)
     return job ? [{ jobId: job.id, size: aspect ? VERSION_INFO[aspect].slug : `${p.width}x${p.height}` }] : []
   })
   /** Each hook variant's newest finished render with no failed check (W3). */
   const readyHooks = (projectId: string) => HOOK_NAMES.flatMap((name) => {
-    const job = renders.all().filter((j) => j.projectId === projectId && j.settings.variant === name && j.status === 'completed' && !j.qa.some((q) => q.status === 'fail'))
+    const job = renders.all().filter((j) => j.projectId === projectId && j.settings.variant === name && !j.settings.shape && j.status === 'completed' && !j.qa.some((q) => q.status === 'fail'))
       .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
     return job ? [{ jobId: job.id, name }] : []
   })
@@ -731,6 +732,7 @@ export function createHandlers(
     'parts.list': () => ({ parts: parts.list().map((p) => parts.view(p)), uploads: parts.uploads().map((u) => parts.uploadView(u)), categories: parts.categories(), queue: parts.queue(), progress: partsTrainer.running() }),
     'compose.get': ({ projectId }) => { const pid = id.parse(projectId); return composer.has(pid) ? composer.open(pid) : null },
     'compose.do': ({ projectId, op }) => composer.do(id.parse(projectId), z.looseObject({ do: z.enum(COMPOSE_OPS) }).parse(op) as ComposeOp),
+    'compose.shapes': ({ projectId }) => composer.shapes(id.parse(projectId)),
     'compose.spots': ({ projectId }) => composer.has(id.parse(projectId)) ? wordSpots(window(), (url) => previews.owns(url)) : [],
     'parts.create': ({ name, category }) => parts.view(parts.create(name, category)),
     'parts.update': ({ id: pid, patch }) => parts.view(parts.update(id.parse(pid), z.object({ name: z.string().optional(), category: z.string().optional() }).parse(patch))),
