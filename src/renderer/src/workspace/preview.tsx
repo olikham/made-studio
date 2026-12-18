@@ -1,4 +1,4 @@
-import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, AppWindow, Camera, Check, Ellipsis, Expand, MonitorPlay, PencilLine, RotateCcw, Scan, TriangleAlert } from 'lucide-react'
 import type { HyperframesPlayer } from '@hyperframes/player'
 import type { Project } from '@shared/types'
@@ -6,7 +6,7 @@ import { keyLabel } from '@shared/shortcuts'
 import { api, attempt, cx, timecode, useShortcuts } from '../lib'
 import { Button, IconButton, Menu, Spinner } from '../ui'
 import { Annotate } from './annotate'
-import { now, player, trustTime, useWork } from './store'
+import { now, player, seek, trustTime, useWork } from './store'
 
 /** Approximate areas covered by each platform's own interface, as fractions: top, right, bottom, left. */
 const GUIDES = {
@@ -46,7 +46,6 @@ function Player({ src, project, live = true }: { src: string; project: Project; 
   useLayoutEffect(() => {
     const element = ref.current!
     if (isLive.current) player.current = element
-    const resume = useWork.getState().time
     const on = (name: string, listener: (e: Event) => void) => {
       const guarded = (e: Event) => { if (isLive.current) listener(e) }
       element.addEventListener(name, guarded)
@@ -55,14 +54,21 @@ function Player({ src, project, live = true }: { src: string; project: Project; 
     const off = [
       on('ready', (e) => {
         const duration = (e as CustomEvent<{ duration: number }>).detail.duration
-        element.playbackRate = useWork.getState().rate
-        if (resume > 0) element.seek(Math.min(resume, duration))
+        const { rate, time } = useWork.getState()
+        element.playbackRate = rate
         useWork.setState({ ready: true, duration, previewError: null })
+        // Scenes inside the video can still be loading, and go back to the start when they are done.
+        const hold = (tries: number) => {
+          if (!isLive.current || !element.paused || Math.abs(useWork.getState().time - time) > 0.02) return
+          seek(time)
+          if (tries) setTimeout(() => hold(tries - 1), 160)
+        }
+        if (time > 0) hold(6)
       }),
       on('durationchange', (e) => useWork.setState({ duration: (e as CustomEvent<{ duration: number }>).detail.duration })),
-      on('timeupdate', (e) => { const time = (e as CustomEvent<{ currentTime: number }>).detail.currentTime; if (trustTime(time)) useWork.setState({ time }) }),
+      on('timeupdate', (e) => { const time = (e as CustomEvent<{ currentTime: number }>).detail.currentTime; if (useWork.getState().ready && trustTime(time)) useWork.setState({ time }) }),
       on('play', () => useWork.setState({ playing: true })),
-      on('pause', () => useWork.setState({ playing: false, ...(trustTime(element.currentTime) ? { time: element.currentTime } : {}) })),
+      on('pause', () => useWork.setState({ playing: false, ...(useWork.getState().ready && trustTime(element.currentTime) ? { time: element.currentTime } : {}) })),
       on('ended', () => useWork.setState({ playing: false })),
       on('error', (e) => useWork.setState({ previewError: (e as CustomEvent<{ message: string }>).detail?.message ?? 'The composition failed to load.' }))
     ]
@@ -83,7 +89,8 @@ function Player({ src, project, live = true }: { src: string; project: Project; 
   return createElement('hyperframes-player', { ref, src, width: project.width, height: project.height, 'disable-fullscreen': '', 'aria-label': 'Video preview' })
 }
 
-export function Preview({ project }: { project: Project }) {
+/** `bare` is the picture alone, for Compose; `children` lie over it. */
+export function Preview({ project, bare = false, children }: { project: Project; bare?: boolean; children?: ReactNode }) {
   const sc = useShortcuts()
   const { urls, version, ready, previewError, projectId } = useWork()
   const [mode, setMode] = useState<'preview' | 'studio'>('preview')
@@ -123,7 +130,7 @@ export function Preview({ project }: { project: Project }) {
     return () => { observer.disconnect(); document.removeEventListener('fullscreenchange', fullscreen); window.removeEventListener('studio:fullscreen', request) }
   }, [])
 
-  const pad = full ? 0 : 56
+  const pad = full ? 0 : bare ? 0 : 56
   const fit = Math.max(0, Math.min((size.w - pad) / project.width, (size.h - pad) / project.height))
   const scale = zoom === 'actual' && !full ? 1 : fit
 
@@ -140,7 +147,7 @@ export function Preview({ project }: { project: Project }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div ref={stage} data-testid="stage" className={cx('ws-stage relative flex min-h-0 flex-1', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : 'overflow-hidden')}>
+      <div ref={stage} data-testid="stage" className={cx(!bare && 'ws-stage', 'relative flex min-h-0 flex-1', mode === 'preview' && zoom === 'actual' && !full ? 'overflow-auto' : !bare && 'overflow-hidden')}>
         {mode === 'studio' ? (
           urls ? <iframe title="HyperFrames Studio" src={urls.studioUrl} className="h-full w-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups" /> : <Spinner label="Starting HyperFrames" />
         ) : urls && !previewError && playerLoaded ? (
@@ -150,10 +157,11 @@ export function Preview({ project }: { project: Project }) {
               ? <div key={u} className={cx('absolute inset-0', stale && !ready && 'opacity-0')}><Player src={u} project={project} /></div>
               : <div key={u} data-testid="stale-frame" aria-hidden className="pointer-events-none absolute inset-0"><Player src={u} project={project} live={false} /></div>)}
             {!full && <Guides guide={guide} />}
+            {!full && children}
           </div>
         ) : null}
-        {mode === 'preview' && (!urls || !playerLoaded) && !previewError && <Spinner label="Starting the HyperFrames preview" />}
-        {mode === 'preview' && urls && !previewError && !ready && <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"><span role="status" className="rounded-md bg-raised px-2 py-1 text-xs text-fg-3 shadow-(--shadow)">Loading composition</span></div>}
+        {mode === 'preview' && (!urls || !playerLoaded) && !previewError && (bare ? <div role="status" aria-label="Opening" className="skeleton m-auto rounded-[3px]" style={{ width: project.width * scale, height: project.height * scale }} /> : <Spinner label="Starting the HyperFrames preview" />)}
+        {mode === 'preview' && urls && !previewError && !ready && !bare && <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"><span role="status" className="rounded-md bg-raised px-2 py-1 text-xs text-fg-3 shadow-(--shadow)">Loading composition</span></div>}
         {mode === 'preview' && previewError && (
           <div role="alert" className="m-auto flex max-w-md flex-col items-center gap-2 p-6 text-center">
             <TriangleAlert size={20} className="text-bad" />
@@ -166,7 +174,7 @@ export function Preview({ project }: { project: Project }) {
           </div>
         )}
         {/* The few tools the preview needs float on the stage, so the video gets the whole card. */}
-        {!full && (mode === 'studio' ? (
+        {!full && !bare && (mode === 'studio' ? (
           <div className="absolute top-2.5 left-2.5 z-10"><Button size="sm" icon={ArrowLeft} onClick={() => { setMode('preview'); void useWork.getState().refresh(); useWork.setState((s) => ({ version: s.version + 1, ready: false })) }}>Back to preview</Button></div>
         ) : (
           <div className="glass absolute top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-full p-0.5 opacity-75 transition-opacity duration-150 hover:opacity-100 focus-within:opacity-100" data-testid="preview-tools">

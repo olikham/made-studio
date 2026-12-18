@@ -17,7 +17,7 @@ export function preferredEditorId(editors: Pick<Editor, 'id' | 'provider' | 'sig
  * each; what they used last is kept in `settings.editorFor` under these names.
  */
 export const EDITOR_ACTIONS = {
-  split: 'claude', learn: 'claude', style: 'claude', hookVariants: 'claude', version: 'claude',
+  scene: 'claude', split: 'claude', learn: 'claude', style: 'claude', hookVariants: 'claude', version: 'claude',
   listing: 'codex', reply: 'codex', research: 'codex', outreach: 'codex', leads: 'codex', proposal: 'codex', caseStudy: 'codex', hookIdeas: 'codex'
 } as const satisfies Record<string, Provider>
 export type EditorAction = keyof typeof EDITOR_ACTIONS

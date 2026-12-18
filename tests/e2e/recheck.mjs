@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 const { projectId } = JSON.parse(readFileSync(join(work, 'accept-state.json'), 'utf8'))
 const results = []
@@ -10,12 +10,7 @@ const s = await launch('accept')
 const { page } = s
 const button = (name) => page.getByRole('button', { name, exact: true })
 /** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
-const nav = async (name) => {
-  const main = page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(page, label)
 const radio = (name) => page.getByRole('radio', { name, exact: true }).click()
 const until = async (check, what, timeout = 600_000) => { const end = Date.now() + timeout; while (Date.now() < end) { const v = await check(); if (v) return v; await new Promise((r) => setTimeout(r, 500)) } throw new Error(`Timed out: ${what}`) }
 const sessions = () => s.call('agent.history', { projectId })

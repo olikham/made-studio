@@ -1,7 +1,7 @@
 /** Library: parts learnt from references, project templates, saved components and the official HyperFrames registry. */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Blocks, Component, Ellipsis, LayoutTemplate, Pencil, Plus, Search, Trash2, Video } from 'lucide-react'
+import { Blocks, Component, Ellipsis, LayoutTemplate, Palette, Pencil, Plus, Search, Trash2, Video } from 'lucide-react'
 import type { LibraryComponent, Project, RegistryItem, Template, TemplateParam } from '@shared/types'
 import { api, attempt, bytes, cx, draftFor, useApp } from '../lib'
 import { Button, Dialog, Empty, Field, Input, Menu, Page, Segmented, Select, Textarea } from '../ui'
@@ -43,7 +43,7 @@ function TemplateGrid({ query }: { query: string }) {
   return (
     <>
       <div className="flex items-center justify-between px-4 pt-3">
-        <p className="text-xs text-fg-3">Start a new video from a finished one: same canvas, compositions and styles, with its text, colours and fonts set as you start.</p>
+        <p className="text-xs text-fg-3">Start a new video from a finished one: same canvas, compositions and styles.</p>
         <div className="flex items-center gap-2">
           {categories.length > 0 && <Select label="Category" className="w-40" value={category} onChange={setCategory} options={[{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c, label: c }))]} />}
           <Button icon={Plus} onClick={() => setSaving(true)}>Save a project as template</Button>
@@ -120,14 +120,13 @@ function EditTemplate({ template, onClose, onSaved }: { template: Template | nul
         {!!template?.requiredAssets.length && <p className="col-span-2 text-xs text-warn">Needs media that is not included: {template.requiredAssets.join(', ')}</p>}
         <div className="col-span-2">
           <div className="mb-1.5 flex items-center justify-between">
-            <h3 className="label">Parameters asked for in New video</h3>
+            <h3 className="label">Parameters</h3>
             <Button size="sm" variant="ghost" busy={detecting} onClick={() => void detect()}>Detect again</Button>
           </div>
           {params.length ? (
             <ul className="max-h-64 overflow-auto rounded-sm border border-line" data-testid="template-params">
               {params.map((p) => (
                 <li key={p.key} className="flex h-9 items-center gap-2 border-b border-line px-2 last:border-b-0">
-                  <input type="checkbox" aria-label={`Ask for ${p.label}`} checked={p.enabled} onChange={(e) => patch(p.key, { enabled: e.target.checked })} className="size-3.5 accent-[var(--accent)]" />
                   <Input aria-label="Label" className="!h-6 w-48 shrink-0" value={p.label} maxLength={80} onChange={(e) => patch(p.key, { label: e.target.value })} />
                   <span className="w-20 shrink-0 text-2xs text-fg-3">{p.group}</span>
                   <span className="min-w-0 flex-1 truncate text-2xs text-fg-3" title={p.value}>{p.value.replace(/\n/g, ' / ')}</span>
@@ -247,7 +246,8 @@ export function Templates() {
   const [tab, setTab] = useState<Tab>((localStorage.getItem('library-tab') as Tab) || 'parts')
   const [query, setQuery] = useState('')
   return (
-    <Page title="Library" actions={<>
+    <Page title="Animations" actions={<>
+      <Button icon={Palette} onClick={() => useApp.getState().go('styles')}>Styles</Button>
       <Input aria-label="Search the library" placeholder="Search" className="w-56" value={query} onChange={(e) => setQuery(e.target.value)} />
       <Segmented label="Library section" value={tab} onChange={(t) => { setTab(t); localStorage.setItem('library-tab', t) }}
         options={[{ value: 'parts', label: 'Parts' }, { value: 'templates', label: 'Templates' }, { value: 'components', label: 'Components' }, { value: 'registry', label: 'HyperFrames registry' }]} />

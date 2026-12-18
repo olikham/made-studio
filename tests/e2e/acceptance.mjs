@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import assert from 'node:assert/strict'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, newVideo, work } from './harness.mjs'
 
 const phase = process.argv[2] ?? 'core'
 const results = []
@@ -54,12 +54,7 @@ const compositionHash = (dir) => {
 }
 const button = (name, exact = true) => s.page.getByRole('button', { name, exact })
 /** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
-const nav = async (name) => {
-  const main = s.page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(s.page, label)
 const playable = () => s.page.locator('button[aria-label="Play"]:not([disabled])').waitFor({ timeout: 120_000 })
 const sessions = (id) => s.call('agent.history', { projectId: id })
 async function finished(id, count, timeout = 900_000) {
@@ -92,16 +87,8 @@ async function core() {
   if (!s) return
   await step('02-04', 'Create a 1080×1920 project and import assets', async () => {
     await s.chooses([image, tone])
-    await button('New video').first().click()
-    await s.page.getByLabel('Project name').fill('Aurora teaser')
-    await s.page.getByLabel('Client name', { exact: true }).fill('Northwind Audio')
-    await s.page.getByLabel('Target length (seconds)').fill('6')
-    await button('Continue').click()
-    await s.page.getByLabel('Client brief and script').fill('Six second vertical teaser for the Aurora speaker. Headline: "Hear the room". Subline: "Aurora speaker". Show the product image. Calm, premium, near-black background with a warm amber accent.')
-    await button('Continue').click()
-    await button('Choose files').click()
-    await button('Create project').click()
-    await s.page.getByTestId('agent-panel').waitFor({ timeout: 180_000 })
+    await newVideo(s.page, { name: 'Aurora teaser', seconds: 6, footage: true,
+      brief: 'Six second vertical teaser for the Aurora speaker. Headline: "Hear the room". Subline: "Aurora speaker". Show the product image. Calm, premium, near-black background with a warm amber accent.' })
     project = (await s.call('projects.list'))[0]
     assert.equal(`${project.width}x${project.height}`, '1080x1920')
     const assets = await until(async () => { const a = await s.call('assets.list', { projectId: project.id }); return a.length === 2 && a }, 'assets')

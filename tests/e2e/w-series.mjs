@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 import { makeTalk } from './make-talk.mjs'
 
 const name = 'w-series'
@@ -60,7 +60,7 @@ const check = async (title, fn) => {
   catch (error) { results.push({ name: title, ok: false, error: error.message }); console.log(`FAIL ${title}: ${error.message.split('\n')[0]}`); await s.shot(`w-fail-${results.length}`); await page.keyboard.press('Escape').catch(() => {}) }
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
-const nav = (label) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label, exact: true }).click()
+const nav = (label) => goTo(page, label)
 
 try {
   // ------------------------------------------------------------------ W5 bin
@@ -254,6 +254,7 @@ try {
   const pages = (file) => (readFileSync(file).toString('latin1').match(/\/Type\s*\/Page\b/g) ?? []).length
   await check('W6: Home asks for results a week after delivery, and recording them clears it', async () => {
     await nav('Home')
+    await page.getByRole('button', { name: /^Needs you/ }).click()
     const reminder = page.locator('[data-reminder="results"]')
     await reminder.waitFor({ timeout: 10000 })
     await reminder.click()
@@ -308,6 +309,8 @@ try {
   await check('W7: Home shows the coming weeks against the weekly hours', async () => {
     await s.call('settings.set', { weeklyHours: 5, defaultJobHours: 20 })
     await page.reload()
+    await nav('Home')
+    await page.getByRole('button', { name: /^Needs you/ }).click()
     await page.getByTestId('capacity').first().waitFor({ timeout: 15000 })
     assert(await page.getByTestId('capacity').first().locator('[data-week]').count() === 6, 'not six weeks')
     assert(/your 5 hours/.test(await page.getByTestId('capacity').first().textContent()), 'weekly hours not shown')

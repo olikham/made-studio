@@ -6,7 +6,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, root, work } from './harness.mjs'
+import { goTo, launch, root, work } from './harness.mjs'
 
 rmSync(join(work, 'phase4'), { recursive: true, force: true })
 mkdirSync(join(work, 'phase4'), { recursive: true })
@@ -24,12 +24,7 @@ const check = async (name, fn) => {
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
 /** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
-const nav = async (name) => {
-  const main = page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(page, label)
 const dialog = () => page.getByRole('dialog')
 const openProject = async (name) => {
   await page.keyboard.press('Control+k')
@@ -71,17 +66,16 @@ try {
   })
 
   let template
-  await check('a template keeps parameters you can rename and switch off', async () => {
+  await check('a template keeps parameters you can rename', async () => {
     template = await call('templates.save', { projectId: project.id, name: 'Ident', description: 'Six-second studio ident', tags: ['ident'], includeMedia: false })
     assert(template.params.length >= 8, `only ${template.params.length} parameters`)
-    await nav('Library')
+    await nav('Animations')
     await page.getByRole('radio', { name: 'Templates' }).click()
     await page.locator(`[data-template="Ident"]`).waitFor()
     await page.getByRole('button', { name: 'Ident actions' }).click()
     await page.getByRole('menuitem', { name: 'Edit details' }).click()
     await page.getByTestId('template-params').waitFor()
     await dialog().getByLabel('Category').fill('Logo animation')
-    await dialog().getByRole('checkbox', { name: 'Ask for Muted' }).uncheck()
     const label = dialog().getByTestId('template-params').getByLabel('Label').first()
     await label.fill('Small line above the headline')
     await s.shot('p4-02-template-params')
@@ -89,29 +83,28 @@ try {
     await page.waitForTimeout(400)
     const saved = (await call('templates.list')).find((t) => t.id === template.id)
     assert(saved.version === 2 && saved.category === 'Logo animation', `version ${saved.version}, category ${saved.category}`)
-    assert(!saved.params.find((p) => p.label === 'Muted').enabled, 'Muted should be off')
+    assert(saved.params.some((p) => p.label === 'Small line above the headline'), 'the new label was not kept')
     template = saved
   })
 
   let fresh
-  await check('New video from the template asks for its values and writes them', async () => {
+  await check('New video from the template is made at once, and its brief reaches the files', async () => {
     await page.getByRole('button', { name: 'New video from Ident' }).click()
-    await dialog().getByLabel('Project name').fill('Ident for Northwind')
-    await dialog().getByRole('button', { name: 'Continue' }).click()
-    await page.getByTestId('template-values').waitFor()
-    assert(!(await dialog().getByLabel('Muted', { exact: true }).count()), 'a switched-off parameter is still asked for')
-    const first = template.params.find((p) => p.enabled && p.type === 'text')
-    await dialog().getByLabel(first.label, { exact: true }).fill('Northwind presents')
-    await dialog().getByLabel('Client brief and script').fill('Studio ident for Northwind.')
-    await s.shot('p4-03-template-values')
-    await dialog().getByRole('button', { name: 'Create project' }).click()
     await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
-    fresh = (await call('projects.list')).find((p) => p.name === 'Ident for Northwind')
-    const html = readFileSync(join(fresh.dir, 'index.html'), 'utf8')
-    assert(html.includes('Northwind presents'), 'template value not written')
-    assert(html.includes('Made by Sam') || first.label !== 'Small line above the headline', 'other values should come from the template')
-    const brief = readFileSync(join(fresh.dir, 'studio', 'BRIEF.md'), 'utf8')
-    assert(brief.includes('# Brief: Ident for Northwind') && brief.includes('Studio ident for Northwind.'), brief.slice(0, 200))
+    fresh = (await call('projects.list')).find((p) => p.name === 'Untitled')
+    // A value over several lines is written with line breaks of its own.
+    const plain = (text) => text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), html = plain(readFileSync(join(fresh.dir, 'index.html'), 'utf8'))
+    for (const p of template.params.filter((p) => p.enabled && p.type === 'text').slice(0, 2)) assert(html.includes(plain(p.value)), `“${p.value}” should come from the template`)
+    const brief = () => readFileSync(join(fresh.dir, 'studio', 'BRIEF.md'), 'utf8')
+    await page.getByRole('button', { name: 'Rename Untitled' }).click()
+    await page.getByLabel('Video name').fill('Ident for Northwind'); await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Rename Ident for Northwind' }).waitFor()
+    await call('projects.update', { id: fresh.id, patch: { brief: 'Studio ident for Northwind.' } })
+    assert(brief().includes('# Brief: Ident for Northwind') && brief().includes('Studio ident for Northwind.'), brief().slice(0, 200))
+    // Once someone has edited the file it is theirs.
+    writeFileSync(join(fresh.dir, 'studio', 'BRIEF.md'), 'My own words')
+    await call('projects.update', { id: fresh.id, patch: { brief: 'Something else' } })
+    assert(brief() === 'My own words', 'an edited brief was overwritten')
     assert((await call('templates.list')).find((t) => t.id === template.id).lastUsedAt, 'last used not recorded')
   })
 
@@ -195,24 +188,16 @@ try {
 
   await check('a starter template makes a video that passes the check and renders', async () => {
     await page.evaluate(() => localStorage.setItem('library-tab', 'templates'))
-    await nav('Library')
+    await nav('Animations')
     await page.locator('[data-template="SaaS launch, 15s"]').waitFor({ timeout: 15_000 })
     assert(await page.getByTestId('starter-badge').count() === 3, 'expected three starter templates')
     await page.waitForTimeout(1200)
     await s.shot('p4-03b-starter-templates')
     await page.getByRole('button', { name: 'New video from SaaS launch, 15s' }).click()
-    await dialog().getByLabel('Project name').fill('Lumen launch')
-    await dialog().getByRole('button', { name: 'Continue' }).click()
-    await page.getByTestId('template-values').waitFor()
-    await dialog().getByLabel('Hook', { exact: true }).fill('Every launch starts in a spreadsheet.')
-    await dialog().getByLabel('Brand name', { exact: true }).fill('Lumen')
-    await s.shot('p4-03c-starter-values')
-    await dialog().getByRole('button', { name: 'Create project' }).click()
     await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
-    const made = (await call('projects.list')).find((p) => p.name === 'Lumen launch')
+    const made = (await call('projects.list')).find((p) => p.name === 'Untitled')
     assert(made.width === 1920 && made.height === 1080 && made.duration === 15, `size ${made.width}x${made.height} ${made.duration}s`)
-    const html = readFileSync(join(made.dir, 'index.html'), 'utf8')
-    assert(html.includes('Every launch starts in a spreadsheet.') && html.includes('>Lumen<'), 'values not written')
+    assert(readFileSync(join(made.dir, 'index.html'), 'utf8').length > 500, 'template files not written')
     const report = await call('validate.run', { projectId: made.id })
     assert(!report.failure && report.errorCount === 0, `check: ${JSON.stringify(report.findings.filter((f) => f.severity === 'error')).slice(0, 400)}`)
     let job = await call('render.enqueue', { projectId: made.id, settings: { preset: 'youtube', format: 'mp4', quality: 'draft', fps: 30, resolution: 'native', gpu: false } })
@@ -226,7 +211,7 @@ try {
   })
 
   await check('pages that load on demand open without errors', async () => {
-    for (const name of ['Render queue', 'Library', 'Opportunities', 'Outreach', 'Portfolio', 'Finances', 'Settings']) {
+    for (const name of ['Render queue', 'Animations', 'Opportunities', 'Outreach', 'Portfolio', 'Finances', 'Settings']) {
       await nav(name)
       await page.getByRole('heading', { level: 1 }).first().waitFor()
     }

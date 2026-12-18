@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 const name = 'references'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -37,7 +37,9 @@ const base = { client: '', clientId: '', type: 'Ad', description: '', brief: 'La
 const open = async (id) => {
   await page.evaluate((id) => localStorage.setItem('last-project', id), id)
   await page.reload()
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Main' }).waitFor()
+  await page.waitForTimeout(800)
+  await page.keyboard.press('Control+3')
   await page.getByTestId('agent-panel').waitFor({ timeout: 60_000 })
 }
 
@@ -190,7 +192,7 @@ try {
   })
 
   await check('it opens from the command menu on another page', async () => {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Projects', exact: true }).click()
+    await goTo(page, 'Projects')
     await page.keyboard.press('Control+k')
     await page.getByRole('option', { name: /References and style/ }).click()
     await picker.waitFor()

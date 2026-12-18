@@ -1,7 +1,7 @@
 /** Business growth end to end: the goal plan, drafting the day's messages, the message check, a proposal from a reply to a PDF, and a yes that becomes a client and a deposit invoice. */
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { fullEditor, goTo, launch, work } from './harness.mjs'
 
 rmSync(join(work, 'proposals'), { recursive: true, force: true })
 let s = await launch('proposals')
@@ -112,23 +112,17 @@ try {
 
   await check('starting the video carries the price, deadline and brief, and links the project', async () => {
     await page.getByTestId('proposal-detail').getByRole('button', { name: 'Start the video' }).click()
-    const name = page.getByLabel('Project name')
-    await name.waitFor()
+    const start = page.getByTestId('start')
+    await start.waitFor()
     const [p] = await list('proposals')
-    assert((await name.inputValue()) === p.title, `name: ${await name.inputValue()}`)
-    await page.getByRole('button', { name: 'Continue' }).click()
-    const brief = await page.getByLabel('Client brief and script').inputValue()
-    assert(brief.includes('Revision rounds included: 3') && brief.includes('Five 15s cutdowns'), `brief: ${brief.slice(0, 200)}`)
-    assert((await page.getByLabel('Project price (£)').inputValue()) === '1200', 'price not filled')
-    const deadline = await page.getByLabel('Deadline').inputValue()
-    assert(/^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline > new Date().toISOString().slice(0, 10), `deadline: ${deadline}`)
+    await start.getByText(p.title, { exact: true }).waitFor()
     await s.shot('p-06b-new-video-from-proposal')
-    await page.getByRole('button', { name: 'Continue' }).click()
-    await page.getByRole('button', { name: 'Create project' }).click()
-    await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
+    await start.getByRole('button', { name: 'Wide', exact: true }).click()
+    await fullEditor(page)
     const projects = await s.call('projects.list')
     const made = projects.find((x) => x.name === p.title)
-    assert(made && made.price === 1200 && made.deadline === deadline && made.clientId === p.clientId, `project: ${JSON.stringify(made).slice(0, 300)}`)
+    assert(made?.brief.includes('Revision rounds included: 3') && made.brief.includes('Five 15s cutdowns'), `brief: ${made?.brief.slice(0, 200)}`)
+    assert(made.price === 1200 && /^\d{4}-\d{2}-\d{2}$/.test(made.deadline) && made.deadline > new Date().toISOString().slice(0, 10) && made.clientId === p.clientId && made.width === 1920, `project: ${JSON.stringify(made).slice(0, 300)}`)
     const [linked] = await list('proposals')
     assert(linked.projectId === made.id, 'proposal not linked to the project')
     if (!(await main.getByRole('button', { name: 'Outreach', exact: true }).count())) await main.getByRole('button', { name: 'Business', exact: true }).click()

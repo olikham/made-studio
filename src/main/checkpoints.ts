@@ -73,13 +73,17 @@ export class Checkpoints {
     try { return (await this.git(projectId, dir, ['rev-parse', '--verify', 'HEAD'])).trim() } catch { return null }
   }
 
-  /** Commit the current state. Returns the commit that represents it (new or existing). */
-  async save(projectId: string, dir: string, label: string): Promise<string> {
+  /**
+   * Commit the current state. Returns the commit that represents it (new or existing). `taken` is called once the
+   * state is captured: what is written after that belongs to the next checkpoint, though this one is still being filed.
+   */
+  async save(projectId: string, dir: string, label: string, taken?: () => void): Promise<string> {
     await this.ensure(projectId, dir)
     const head = await this.head(projectId, dir)
     // The first checkpoint holds hundreds of skill files. One pack for all of them is two files to write.
     await this.git(projectId, dir, [...(head ? [] : ['-c', 'core.bigFileThreshold=1']), 'add', '--all'])
-    const dirty = (await this.git(projectId, dir, ['status', '--porcelain'])).trim()
+    taken?.()
+    const dirty = (await this.git(projectId, dir, ['diff', '--cached', '--name-only'])).trim()
     if (head && !dirty) return head
     const message = label.replace(/\s+/g, ' ').trim().slice(0, 140) || 'Checkpoint'
     await this.git(projectId, dir, ['commit', '--quiet', '--allow-empty', '-m', message])

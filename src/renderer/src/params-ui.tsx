@@ -1,4 +1,4 @@
-/** Editing composition parameters: one field per value, grouped. Used by the editor and New video. */
+/** Editing composition parameters: one field per value, grouped. Used by the editor. */
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { RotateCcw, SlidersHorizontal } from 'lucide-react'

@@ -6,7 +6,7 @@
 import { cpSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 const name = 'layout'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -29,7 +29,7 @@ const check = async (title, fn) => {
   catch (error) { results.push({ name: title, ok: false, error: error.message }); console.log(`FAIL ${title}: ${error.message.split('\n')[0]}`); await s.shot(`l-fail-${results.length}`); await page.keyboard.press('Escape') }
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
-const nav = (label) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label, exact: true }).click()
+const nav = (label) => goTo(page, label)
 const overlaps = (a, b) => a && b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
 try {

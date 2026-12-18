@@ -5,7 +5,7 @@
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, newVideo, work } from './harness.mjs'
 
 const live = process.argv.includes('--live')
 rmSync(join(work, 'phase3'), { recursive: true, force: true })
@@ -25,12 +25,7 @@ const check = async (name, fn) => {
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
 /** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
-const nav = async (name) => {
-  const main = page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(page, label)
 const dialog = () => page.getByRole('dialog')
 page.on('dialog', (d) => d.accept())
 
@@ -73,17 +68,11 @@ try {
   let project
   await check('a new video for the client starts from its brand kit', async () => {
     await page.getByTestId('client-detail').getByRole('button', { name: 'New video' }).first().click()
-    await dialog().getByLabel('Project name').fill('Northwind spring short')
-    await page.waitForTimeout(300)
-    await dialog().getByRole('combobox', { name: 'Client' }).click()
-    await page.getByRole('option', { name: 'Northwind › Aurora' }).click()
-    await dialog().getByLabel('Project type').fill('Product ad')
-    await dialog().getByRole('button', { name: 'Continue' }).click()
-    const brand = await dialog().getByLabel('Brand guidelines').inputValue()
-    assert(brand.includes('Navy and amber') && brand.includes('Brand: Aurora') && brand.includes('Calm, large type'), brand)
-    await dialog().getByLabel('Project price (£)').fill('450')
-    await dialog().getByRole('button', { name: 'Create project' }).click()
-    await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
+    project = await newVideo(page, { open: false, name: 'Northwind spring short', client: 'Northwind › Aurora' })
+    for (const words of ['Navy and amber', 'Brand: Aurora', 'Calm, large type']) assert(project.brand.includes(words), project.brand)
+    await call('projects.update', { id: project.id, patch: { price: 450, type: 'Product ad' } })
+    // Changed outside the window, which reads its projects again when it loads.
+    await page.reload(); await page.getByRole('navigation', { name: 'Main' }).waitFor(); await page.waitForTimeout(1500)
     project = (await call('projects.list')).find((p) => p.name === 'Northwind spring short')
     assert(project.clientId === client.id, 'project not linked to the client')
     assert(project.brand.includes('Navy and amber') && project.client === 'Northwind · Aurora', 'brand kit not saved on the project')
@@ -260,7 +249,7 @@ try {
     await page.getByRole('menuitem', { name: 'Import CSV' }).click()
     await page.getByText('Imported 1 prospects').waitFor()
     const list = await call('records.list', { kind: 'prospects' })
-    assert(list.length === 2 && list.find((p) => p.company === 'Acme Studios Ltd').notes === 'Keep this note', 'existing prospect changed')
+    assert(list.length === 2 && list.find((p) => p.company === 'Acme Studios Ltd').notes === 'Keep this note', `existing prospect changed: ${JSON.stringify(list.map((p) => [p.company, p.email, p.notes]))}`)
     const beta = list.find((p) => p.company === 'Beta Labs')
     assert(beta.value === 800 && beta.status === 'research', JSON.stringify(beta))
     await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }) }, csvOut)
@@ -285,6 +274,7 @@ try {
     await call('records.save', { kind: 'opportunities', id: listing.id, data: { ...listing, status: 'applied', followUp: new Date().toISOString().slice(0, 10) } })
     await nav('Finances')
     await nav('Home')
+    await page.getByRole('button', { name: /^Needs you/ }).click()
     await page.locator('[data-reminder="invoice"]').waitFor()
     await page.locator('[data-reminder="opportunity"]').waitFor()
     await page.locator('[data-reminder="opportunity"]').click()

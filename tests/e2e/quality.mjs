@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 const name = 'quality'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -68,7 +68,7 @@ const check = async (title, fn) => {
   catch (error) { results.push({ name: title, ok: false, error: error.message }); console.log(`FAIL ${title}: ${error.message.split('\n')[0]}`); await s.shot(`q-fail-${results.length}`); await page.keyboard.press('Escape') }
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
-const nav = (label) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label, exact: true }).click()
+const nav = (label) => goTo(page, label)
 
 try {
   await s.size(1600, 940)

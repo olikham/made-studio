@@ -1,4 +1,5 @@
 /** Types shared by the main process, preload and renderer. */
+import type { ComposeOp, ComposeView, Spot } from './compose'
 import type { PartsLibrary, PartsProgress, PartView, Piece, UploadView } from './parts'
 import type { AttachedFolder, FolderFile } from './attachments'
 import type { LibraryCategory, LibraryItem } from './library'
@@ -493,7 +494,7 @@ export interface Automation {
   checkAfterEdit: boolean
   /** Queue a draft render after an edit that passes the check. */
   draftRender: boolean
-  /** Write studio/BRIEF.md from the New video form. */
+  /** Write studio/BRIEF.md when a video is made, and keep it in step until someone edits it. */
   briefFile: boolean
   /** Daily desktop reminders for deadlines, unpaid invoices and follow-ups. */
   reminders: boolean
@@ -543,6 +544,8 @@ export type StudioEvent =
   | { type: 'parts-changed' }
   /** What the parts queue is doing now; null when it stops. */
   | { type: 'parts-progress'; progress: PartsProgress | null }
+  /** The scenes of a composed video changed, or one is further along. */
+  | { type: 'compose-changed'; projectId: string }
 
 export interface Api {
   'app.info': [void, { version: string; hyperframes: string; electron: string; dataDir: string }]
@@ -560,7 +563,9 @@ export interface Api {
   'dashboard.get': [void, DashboardData]
   'projects.list': [void, Project[]]
   'projects.get': [{ id: string }, ProjectDetail]
-  'projects.create': [ProjectInput & { templateId?: string; params?: Record<string, string> }, Project]
+  /** A still of the video for Home, or null when there is none. `make` takes a missing or outdated one first, which can take seconds. */
+  'projects.poster': [{ id: string; make?: boolean }, string | null]
+  'projects.create': [ProjectInput & { templateId?: string; params?: Record<string, string>; /** Starts empty in Compose, to be built from animations. */ compose?: boolean }, Project]
   'projects.import': [{ dir: string }, Project]
   'projects.update': [{ id: string; patch: Partial<ProjectInput> & { status?: ProjectStatus } }, Project]
   'projects.duplicate': [{ id: string }, Project]
@@ -721,6 +726,11 @@ export interface Api {
   'styles.reveal': [{ id: string }, void]
   /** The whole Parts library, with addresses for its videos. `parts-changed` says when to read it again. */
   'parts.list': [void, PartsLibrary]
+  /** The scenes a video is composed from; null for a video that is not composed. */
+  'compose.get': [{ projectId: string }, ComposeView | null]
+  'compose.do': [{ projectId: string; op: ComposeOp }, ComposeView]
+  /** Where the words on the picture are now, in the player that is open. */
+  'compose.spots': [{ projectId: string }, Spot[]]
   'parts.create': [{ name: string; category: string }, PartView]
   'parts.update': [{ id: string; patch: { name?: string; category?: string } }, PartView]
   /** To the recycle bin, with its examples. */

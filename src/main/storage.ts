@@ -258,14 +258,15 @@ export class Storage {
     // Paths recorded under the old folder (render outputs, for example) now point at the new one.
     const swap = (v: unknown) => {
       if (typeof v !== 'string' || meta.originalDir === dir) return v
-      const old = meta.originalDir, fresh = dir
-      return v.split(old).join(fresh).split(JSON.stringify(old).slice(1, -1)).join(JSON.stringify(fresh).slice(1, -1))
+      // Only the folder itself, not another whose name starts the same: "launch" is also the start of "launch-2".
+      const move = (text: string, old: string, fresh: string) => text.replace(new RegExp(`${old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\\\/"])`, 'g'), () => fresh)
+      return move(move(v, JSON.stringify(meta.originalDir).slice(1, -1), JSON.stringify(dir).slice(1, -1)), meta.originalDir, dir)
     }
     const columns = (t: string) => new Set(this.db.all<{ name: string }>(`PRAGMA table_info("${t}")`).map((c) => c.name))
     const insert = (t: string, row: Row) => {
       const have = columns(t)
       const keys = Object.keys(row).filter((k) => have.has(k))
-      this.db.run(`INSERT OR IGNORE INTO "${t}"(${keys.map((k) => `"${k}"`).join(',')}) VALUES(${keys.map(() => '?').join(',')})`, ...keys.map((k) => swap(row[k]) as never))
+      this.db.run(`INSERT OR IGNORE INTO "${t}"(${keys.map((k) => `"${k}"`).join(',')}) VALUES(${keys.map(() => '?').join(',')})`, ...keys.map((k) => (k === 'dir' && t === 'projects' ? row[k] : swap(row[k])) as never))
     }
     this.db.run('BEGIN')
     try {

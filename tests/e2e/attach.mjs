@@ -27,7 +27,9 @@ try {
   const project = await call('projects.create', { name: 'Letters ident', client: '', clientId: '', type: 'Ad', description: '', brief: 'Ident', direction: '', brand: '', platform: 'tiktok', width: 1080, height: 1920, fps: 30, duration: 6, deadline: '', price: 0 })
   await page.evaluate((id) => { localStorage.setItem('last-project', id); localStorage.setItem(`editor:${id}`, 'manual') }, project.id)
   await page.reload()
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Main' }).waitFor()
+  await page.waitForTimeout(800)
+  await page.keyboard.press('Control+3')
   await page.getByTestId('agent-panel').waitFor({ timeout: 60_000 })
 
   await check('the folder button attaches a whole folder as one chip', async () => {

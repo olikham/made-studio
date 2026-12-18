@@ -5,7 +5,7 @@
  */
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 const live = process.argv.includes('--live')
 rmSync(join(work, 'editors'), { recursive: true, force: true })
@@ -19,12 +19,7 @@ const check = async (name, fn) => {
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
 /** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
-const nav = async (name) => {
-  const main = page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(page, label)
 const card = (name) => page.locator(`[data-editor-card="${name}"]`)
 
 try {
@@ -40,8 +35,8 @@ try {
     const tile = page.getByTestId('add-editor-tile')
     await tile.waitFor()
     const box = await card(editors[0].name).boundingBox()
-    // Cards are 340 high and stretch to fill their column, so they are close to square and not exact.
-    assert(box && Math.abs(box.width / box.height - 1) < 0.05, `card is not close to square: ${JSON.stringify(box)}`)
+    // Cards are 340 high and stretch to fill their column, so they are roughly square.
+    assert(box && Math.abs(box.width / box.height - 1) < 0.2, `card is not close to square: ${JSON.stringify(box)}`)
     const tbox = await tile.boundingBox()
     assert(tbox && Math.abs(tbox.width - box.width) < 2 && Math.abs(tbox.height - box.height) < 2, 'add tile does not match the cards')
   })

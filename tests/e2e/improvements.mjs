@@ -5,7 +5,7 @@
  */
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 rmSync(join(work, 'improve'), { recursive: true, force: true })
 cpSync(join(work, 'smoke'), join(work, 'improve'), { recursive: true })
@@ -19,12 +19,7 @@ const check = async (name, fn) => {
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
 /** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
-const nav = async (name) => {
-  const main = page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(page, label)
 const wait = (ms) => page.waitForTimeout(ms)
 // Keep Explorer from opening on the desktop during the run.
 await app.evaluate(({ shell }) => { shell.showItemInFolder = () => {} })

@@ -108,7 +108,7 @@ export const useWork = create<Workspace>((set, get) => ({
   },
   onEvent(event) {
     const { projectId, sessions } = get()
-    if (event.type === 'render' || event.type === 'signin' || event.type === 'editors-changed' || event.type === 'library-changed' || event.type === 'style-training' || event.type === 'update-ready' || event.type === 'parts-changed' || event.type === 'parts-progress') return
+    if (event.type === 'render' || event.type === 'signin' || event.type === 'editors-changed' || event.type === 'library-changed' || event.type === 'style-training' || event.type === 'update-ready' || event.type === 'parts-changed' || event.type === 'parts-progress' || event.type === 'compose-changed') return
     if (event.projectId !== projectId) return
     if (event.type === 'busy') set({ busy: event.busy })
     if (event.type === 'footage') void api('footage.get', { projectId }).then((footage) => get().projectId === projectId && set({ footage: { ...footage, running: event.running || footage.running } }), () => {})
@@ -172,9 +172,13 @@ export function seek(time: number) {
   useWork.setState({ time: t, playing: false })
 }
 export const step = (frames: number) => seek((Math.round(now() * fps()) + frames) / fps())
+/** Choosing a scene shows its best moment; playing from there starts at the scene's beginning. */
+export const peek: { current: { at: number; from: number } | null } = { current: null }
 export function toggle() {
   const p = player.current
   if (!p || !useWork.getState().ready) return
+  if (p.paused && peek.current && Math.abs(now() - peek.current.at) < 0.02) p.seek(peek.current.from)
+  peek.current = null
   sought = { time: 0, at: 0 }
   if (p.paused) p.play()
   else p.pause()

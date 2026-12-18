@@ -6,7 +6,7 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 import { makeTalk } from './make-talk.mjs'
 
 const name = 'editing'
@@ -37,7 +37,7 @@ const check = async (title, fn) => {
   catch (error) { results.push({ name: title, ok: false, error: error.message }); console.log(`FAIL ${title}: ${error.message.split('\n')[0]}`); await s.shot(`e-fail-${results.length}`); await page.keyboard.press('Escape') }
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
-const nav = (label) => page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label, exact: true }).click()
+const nav = (label) => goTo(page, label)
 const composer = () => page.getByRole('textbox', { name: 'Instruction for the agent' })
 
 try {

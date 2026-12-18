@@ -34,7 +34,7 @@ export function assetMenu(a: Asset, path: string | null, reload: () => void): Me
 export function AssetsPage() {
   const folder = useApp((s) => s.settings?.libraryDir ?? '')
   return (
-    <Page title="Assets" actions={<>
+    <Page title="Media" actions={<>
       <IconButton label="Look for new files in the library folder" icon={RefreshCw} onClick={() => void attempt(() => api('library.scan'), 'Could not read the folder')} />
       <Button icon={FolderOpen} title={folder} onClick={() => void attempt(() => api('library.reveal', {}), 'Could not open the folder')}>Open folder</Button>
       <Button variant="primary" icon={FilePlus2} onClick={() => void addToLibrary()}>Add files</Button>

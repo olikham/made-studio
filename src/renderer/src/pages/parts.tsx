@@ -18,7 +18,7 @@ import { calm, count, LearnButton, NameDialog } from './parts-ui'
 const VIDEO = /\.(mp4|mov|webm|m4v)$/i
 
 /** The library as it is on disk now, read again whenever something changes. */
-function useParts() {
+export function useParts() {
   const [library, setLibrary] = useState<PartsLibrary | null>(null), [failed, setFailed] = useState(false)
   const load = useCallback(async () => { const next = await attempt(() => api('parts.list'), 'Could not load your parts'); if (next) setLibrary(next); setFailed(!next) }, [])
   useEffect(() => {
@@ -143,7 +143,7 @@ function UploadRow({ upload, onReview }: { upload: UploadView; onReview: () => v
 
 export function Parts({ query }: { query: string }) {
   const { library, failed, load } = useParts()
-  const [view, setView] = useState<string | null>(null), [reviewing, setReviewing] = useState<string | null>(null)
+  const [view, setView] = useState<string | null>(() => { const id = sessionStorage.getItem('open-part'); sessionStorage.removeItem('open-part'); return id }), [reviewing, setReviewing] = useState<string | null>(null)
   const [category, setCategory] = useState(''), [naming, setNaming] = useState<'add' | 'rename' | null>(null), [over, setOver] = useState(false), [adding, setAdding] = useState(false), [choosing, setChoosing] = useState(false)
   const split = useActionEditor('split'), learn = useActionEditor('learn')
   const back = useCallback(() => setView(null), []), part = library?.parts.find((p) => p.id === view)
@@ -186,7 +186,7 @@ export function Parts({ query }: { query: string }) {
       onDrop={(e) => { e.preventDefault(); setOver(false); drop(droppedPaths(e.dataTransfer.files)) }}>
       <QueueStrip library={library} />
       {!parts.length && !uploads.length ? (
-        <Empty big icon={Blend} title="Teach Made Studio an animation" action={<div className="flex flex-col items-center gap-3">{addButton}<ActionEditor choice={split} label="Split with" /></div>}>Add a few videos that do it well, keep the moments you like, and use it in any video.</Empty>
+        <Empty big icon={Blend} title="Teach Made Studio an animation" action={<div className="flex flex-col items-center gap-3">{addButton}<ActionEditor choice={split} label="Split with" /></div>} />
       ) : (
         <div className="flex flex-col gap-5 p-5">
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2">

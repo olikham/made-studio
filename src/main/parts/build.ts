@@ -11,7 +11,8 @@ import {
   type CorrectInput, type SampleInput
 } from '@shared/parts-prompts'
 import type { RunMode, Shown } from '../agents/editor-run'
-import { gsapFile, log } from '../env'
+import { LOOKS, scenePage, sceneFaults } from '@shared/compose'
+import { fontsDir, gsapFile, log } from '../env'
 import { renameWithRetry } from '../paths'
 
 export const CORRECTIONS = 3, FIXES = 2, REMAKES = 2
@@ -38,7 +39,7 @@ const sheetsOf = (folder: string) => existsSync(join(folder, 'study')) ? readdir
 const place = (from: string, to: string) => { try { linkSync(from, to) } catch { copyFileSync(from, to) } }
 
 /** A scene that never played. The editor answered, so this is not a limit or a stop. */
-class NoScene extends Error {}
+export class NoScene extends Error {}
 
 /** Trying again starts from nothing, so the rebuild an example already has is put aside until the new one is done. */
 const aside = (folder: string) => join(folder, 'before')
@@ -53,11 +54,14 @@ export function bringBack(folder: string): boolean {
   return true
 }
 
-function startScene(dir: string, size: { width: number; height: number; fps: number; duration: number }) {
+/** An empty folder with a page to start from, and the fonts it names. */
+export function startScene(dir: string, page: string) {
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(join(dir, 'assets'), { recursive: true })
   copyFileSync(gsapFile, join(dir, 'assets', 'gsap.min.js'))
-  writeFileSync(join(dir, 'index.html'), starterScene(size))
+  mkdirSync(join(dir, 'assets', 'fonts'), { recursive: true })
+  for (const f of readdirSync(fontsDir)) if (page.includes(`assets/fonts/${f}`)) copyFileSync(join(fontsDir, f), join(dir, 'assets', 'fonts', f))
+  writeFileSync(join(dir, 'index.html'), page)
 }
 
 /** Reads what the editor said about a rebuild. Runs that only look leave no record of their own, so an answer that cannot be read is logged whole. */
@@ -73,7 +77,7 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
   await t.track(folder, readTracks(await t.ask(tracksPrompt(e, sheets), { cwd: folder, mode: 'look', pictures: sheets, notes: ['study/details.md'] }), e))
 
   putAside(folder)
-  startScene(dir, e)
+  startScene(dir, starterScene(e))
   rmSync(compare, { recursive: true, force: true })
   mkdirSync(compare, { recursive: true })
   const frames = join(folder, 'study', 'frames'), original = join(dir, 'assets', 'original')
@@ -130,7 +134,7 @@ export async function rebuildExample(folder: string, e: PartExample, t: BuildToo
 export interface PartFolders { version: string; example: (id: string) => string }
 
 /** Puts the examples' sheets and code inside the version's own folder, which is all the editor is shown. */
-function layOut(part: Part, folders: PartFolders) {
+export function layOut(part: Part, folders: PartFolders) {
   const study = join(folders.version, 'study')
   rmSync(study, { recursive: true, force: true })
   return labelled(part.examples).map(({ label, example }) => {
@@ -164,6 +168,8 @@ export async function makeSamples(part: Part, learnt: Learnt, folders: PartFolde
   const shown = [...examples].sort((a, b) => Number(b.example.status === 'good') - Number(a.example.status === 'good')).slice(0, 4)
   const landscape = examples.filter((x) => x.example.width >= x.example.height).length * 2 >= examples.length
   const done: PartVersion['samples'] = []
+  // Different parts get different looks, and so do the two samples.
+  const tint = [...part.name].reduce((sum, c) => sum + c.charCodeAt(0), 0)
 
   for (const n of [1, 2]) {
     const dir = join(folders.version, 'samples', String(n)), earlier = join(folders.version, `earlier-${n}`), video = join(dir, 'sample.mp4')
@@ -177,10 +183,10 @@ export async function makeSamples(part: Part, learnt: Learnt, folders: PartFolde
       on(n, make ? 'Making it again, less like an example' : 'Making a new one')
       const had = { told, close }
       if (make) renameWithRetry(dir, earlier)
-      startScene(dir, { width: landscape ? 1920 : 1080, height: landscape ? 1080 : 1920, fps: 30, duration: 6 })
+      startScene(dir, scenePage({ width: landscape ? 1920 : 1080, height: landscape ? 1080 : 1920, fps: 30, duration: 6, look: LOOKS[(tint + n * 3) % LOOKS.length].look }))
       const sheets = shown.flatMap((x) => x.sheets.slice(0, 2))
       await ask(samplePrompt({ part, learnt, n, sheets, code: shown.flatMap((x) => x.code ?? []), other: done[0] ?? null, tooClose }), sheets)
-      try { await polish({ part, n, dir, video, ask, t, on }) } catch (error) {
+      try { await polish({ dir, video, fps: 30, shown: `samples/${n}/look`, faults: (html) => sceneFaults(html, learnt.slots.some((s) => s.kind === 'text')), ask: (sheets, errors) => ask(sampleFixPrompt({ part, n, sheets, errors }), sheets), t, on: (what) => on(n, what) }) } catch (error) {
         if (!make || !(error instanceof NoScene)) throw error
         // The one before it played, so it is kept and marked as close.
         rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
@@ -201,24 +207,30 @@ export async function makeSamples(part: Part, learnt: Learnt, folders: PartFolde
   return done
 }
 
-/** Checks and renders a sample and shows it back, for up to two corrections. Keeps the last version that played. */
-async function polish({ part, n, dir, video, ask, t, on }: { part: Part; n: number; dir: string; video: string; ask: (p: string, pictures: string[]) => Promise<string[]>; t: BuildTools; on: (n: number, what: string) => void }) {
+export interface Polish {
+  dir: string; video: string; fps: number; /** Its sheets' folder, from where the editor works. */ shown: string
+  /** Faults in its code, which only stop it while there is a correction left. */ faults: (html: string) => string[]
+  /** Shows it to the editor, who fixes it and says what was wrong. */ ask: (sheets: string[], errors: string[]) => Promise<string[]>
+  t: BuildTools; on: (what: string) => void
+}
+/** Checks and renders a new scene and shows it back, for up to two corrections. Keeps the last version that played. */
+export async function polish({ dir, video, fps, shown, faults: codeFaults, ask, t, on }: Polish) {
   const html = join(dir, 'index.html'), kept = join(dir, 'kept.html'), look = join(dir, 'look')
   let problem = ''
   for (let fix = 0; fix <= FIXES; fix++) {
     const last = fix === FIXES
-    on(n, fix ? 'Fixing what it found' : 'Checking it')
-    let errors = await t.check(dir, true)
+    on(fix ? 'Fixing what it found' : 'Checking it')
+    let errors = [...codeFaults(readFileSync(html, 'utf8')), ...await t.check(dir, true)]
     // The last version is shown even with a design fault left in it, as long as it plays.
     if (errors.length && last) errors = await t.check(dir, false)
-    if (!errors.length) try { await t.render(dir, video, 30); copyFileSync(html, kept) } catch (error) { errors = [(error as Error).message] }
+    if (!errors.length) try { await t.render(dir, video, fps); copyFileSync(html, kept) } catch (error) { errors = [(error as Error).message] }
     problem = errors[0] ?? ''
     if (last) break
-    const sheets = errors.length ? [] : (await t.sheet(video, look)).map((f) => f.startsWith('samples/') ? f : `samples/${n}/look/${f}`)
-    const faults = await ask(sampleFixPrompt({ part, n, sheets, errors }), sheets)
+    const sheets = errors.length ? [] : (await t.sheet(video, look)).map((f) => f.startsWith(`${shown}/`) ? f : `${shown}/${f}`)
+    const faults = await ask(sheets, errors)
     if (!errors.length && !faults.length) break
   }
-  if (!existsSync(kept)) throw new NoScene(`The editor could not finish a sample that plays. ${problem}`.trim().slice(0, 1000))
+  if (!existsSync(kept)) throw new NoScene(`The editor could not finish a version that plays. ${problem}`.trim().slice(0, 1000))
   copyFileSync(kept, html)
   rmSync(kept, { force: true })
   rmSync(look, { recursive: true, force: true })

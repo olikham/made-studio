@@ -7,7 +7,7 @@
 import { cpSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 const name = 'motion'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -30,12 +30,7 @@ const check = async (title, fn) => {
   catch (error) { results.push({ name: title, ok: false, error: error.message }); console.log(`FAIL ${title}: ${error.message.split('\n')[0]}`); await s.shot(`m-fail-${results.length}`) }
 }
 const assert = (cond, message) => { if (!cond) throw new Error(message) }
-const nav = async (label) => {
-  const main = page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name: label, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(page, label)
 const transitions = () => page.evaluate(() => document.getAnimations()
   .filter((a) => String(a.effect?.pseudoElement ?? '').startsWith('::view-transition'))
   .map((a) => Number(a.effect.getComputedTiming().endTime)))
@@ -47,7 +42,7 @@ try {
   await check('a click changes page with a crossfade of 250 ms or less', async () => {
     await nav('Home')
     await page.waitForTimeout(600)
-    await nav('Projects')
+    await nav('Media')
     // The transition starts a frame or two after the click.
     let ends = []
     for (let i = 0; i < 20 && !ends.length; i++) { ends = await transitions(); if (!ends.length) await page.waitForTimeout(10) }
@@ -65,7 +60,7 @@ try {
   })
 
   await check('page titles read as plain text straight away', async () => {
-    for (const label of ['Projects', 'Assets', 'Library', 'Finances', 'Settings']) {
+    for (const label of ['Projects', 'Media', 'Animations', 'Finances', 'Settings']) {
       const before = await page.getByRole('heading', { level: 1 }).first().textContent()
       await nav(label)
       // The first text the new page's title shows must already be the title (no scrambled letters).

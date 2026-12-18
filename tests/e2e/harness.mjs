@@ -5,9 +5,57 @@ import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export const root = resolve(import.meta.dirname, '../..')
-export const work = join(root, '.e2e')
+/** Kept beside the app, or wherever MADE_STUDIO_E2E_DIR says, such as a quicker disk. */
+export const work = process.env.MADE_STUDIO_E2E_DIR || join(root, '.e2e')
 export const shots = join(work, 'shots')
 const electron = createRequire(import.meta.url)('electron')
+
+const BUSINESS = ['Clients', 'Opportunities', 'Outreach', 'Portfolio', 'Finances']
+/** Opens a page as a person would: from the sidebar when it is there, else from the command menu. 'Editor' is the open video. */
+export async function goTo(page, label) {
+  const main = page.getByRole('navigation', { name: 'Main' })
+  if (label === 'Editor') return page.keyboard.press('Control+3')
+  const item = main.getByRole('button', { name: label, exact: true })
+  if (BUSINESS.includes(label) && !(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
+  if (BUSINESS.includes(label) || await item.count()) return item.click()
+  await page.keyboard.press('Control+k')
+  await page.locator(`[cmdk-item][data-value="go ${label}" i]`).click()
+}
+/** The full editor of the video that is open. A plain video opens in Compose, with the editor behind Fine-tune. */
+export async function fullEditor(page) {
+  await page.getByTestId('compose').or(page.getByTestId('agent-panel')).first().waitFor({ timeout: 180_000 })
+  if (await page.getByTestId('compose').count()) await page.getByRole('button', { name: 'Fine-tune' }).click()
+  await page.getByTestId('agent-panel').waitFor({ timeout: 60_000 })
+}
+/** Makes a video through the Start screen. Anything left out keeps its default. The brief is saved to it afterwards. */
+export async function newVideo(page, { name, seconds, editor, client, shape = 'Tall', footage = false, brief, open = true, look, compose = false } = {}) {
+  if (open) await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New video' }).click()
+  const start = page.getByTestId('start')
+  await start.waitFor()
+  if (footage) await start.getByRole('button', { name: 'Add footage' }).click()
+  if (name || seconds || editor || client) {
+    await start.getByRole('button', { name: 'Options' }).click()
+    const options = page.getByTestId('start-options')
+    if (name) await options.getByLabel('Name', { exact: true }).fill(name)
+    for (const [label, choice] of [['Client', client], ['Editor', editor]]) if (choice) {
+      await options.getByRole('combobox', { name: label }).click()
+      await page.getByRole('option', { name: choice }).click()
+    }
+    if (seconds) await options.getByLabel('Seconds').fill(String(seconds))
+    if (look) await look('options')
+    await start.getByRole('button', { name: 'Options' }).click()
+    await options.waitFor({ state: 'detached' })
+  }
+  if (look) await look('shapes')
+  await start.getByRole('button', { name: shape, exact: true }).click()
+  // A plain video opens in Compose. Most checks are of the full editor, behind Fine-tune.
+  if (compose) await page.getByTestId('compose').waitFor({ timeout: 180_000 })
+  else await fullEditor(page)
+  await start.waitFor({ state: 'detached' })
+  const project = (await page.evaluate(() => window.studio.invoke('projects.list')))[0]
+  if (brief) await page.evaluate(([id, brief]) => window.studio.invoke('projects.update', { id, patch: { brief } }), [project.id, brief])
+  return project
+}
 
 /** Most checks cover the whole app, so a new install starts with business on; `asNew` leaves it as a first-time user sees it. */
 export async function launch(name = 'main', env = {}, { asNew = false } = {}) {

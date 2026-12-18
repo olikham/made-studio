@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { cp } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
@@ -121,7 +121,7 @@ export class Projects {
   }
 
   /** `template` copies a saved template's files over the new project before the first checkpoint. */
-  async create(raw: ProjectInput, template?: (dir: string) => Promise<void>): Promise<Project> {
+  async create(raw: ProjectInput, template?: (dir: string) => Promise<void>, label = template ? 'Project created from a template' : 'Project created'): Promise<Project> {
     const input = projectInput.parse(raw)
     const root = this.settings.get().projectsRoot
     mkdirSync(root, { recursive: true })
@@ -147,7 +147,7 @@ export class Projects {
     writeFileAtomic(join(dir, 'AGENTS.md'), AGENT_INSTRUCTIONS)
     await this.equip(dir)
     const project = this.insert(dir, input, 'brief')
-    await this.checkpoints.save(project.id, dir, template ? 'Project created from a template' : 'Project created')
+    await this.checkpoints.save(project.id, dir, label)
     return project
   }
 
@@ -184,7 +184,20 @@ export class Projects {
     this.db.run('UPDATE projects SET data = ?, status = ?, updatedAt = ? WHERE id = ?', JSON.stringify(next), nextStatus, new Date().toISOString(), id)
     const project = this.get(id)
     this.writeManifest(project)
+    this.followBrief(current, project)
     return project
+  }
+
+  /** A brief filled in after the video was made still reaches studio/BRIEF.md, unless someone has edited that file. */
+  private followBrief(before: Project, after: Project): void {
+    const file = join(after.dir, 'studio', 'BRIEF.md')
+    let text: string
+    try { text = readFileSync(file, 'utf8') } catch { return }
+    for (const business of [true, false]) if (text === briefFile(before, business)) {
+      const next = briefFile(after, this.settings.get().businessTools)
+      if (next !== text) writeFileAtomic(file, next)
+      return
+    }
   }
 
   touch(id: string): void {
@@ -215,6 +228,8 @@ export class Projects {
       name: versionName(original.name, aspect), versionOf: original.id, ...to,
       platform: info.platform === 'custom' || FORMATS[info.platform].width === to.width ? info.platform : 'custom'
     }, `${info.label} version of ${original.name}`, (dir) => {
+      // Its scenes are rearranged for the new shape by an editor, so it opens there and not in Compose.
+      rmSync(join(dir, 'studio', 'compose.json'), { force: true })
       const files = [join(dir, 'index.html'), ...htmlFiles(join(dir, 'compositions'))]
       for (const file of files) if (existsSync(file)) writeFileAtomic(file, resizeComposition(readFileSync(file, 'utf8'), from, to))
     })
