@@ -1,18 +1,13 @@
 ﻿/** Design review captures: both themes, small window, dialogs, keyboard focus. No agent usage. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 const { projectId } = JSON.parse(readFileSync(join(work, 'accept-state.json'), 'utf8'))
 const s = await launch('accept')
 const { page } = s
 /** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
-const nav = async (name) => {
-  const main = page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(page, label)
 const ready = () => page.locator('button[aria-label="Play"]:not([disabled])').waitFor({ timeout: 120_000 })
 const wait = (ms) => page.waitForTimeout(ms)
 const findings = []
@@ -24,7 +19,7 @@ try {
   await page.getByRole('radio', { name: 'Board' }).click(); await wait(300); await s.shot('d-projects-board')
   await page.getByRole('radio', { name: 'List' }).click()
   await nav('Home'); await wait(1200); await s.shot('d-home')
-  await nav('Assets'); await wait(700); await s.shot('d-assets')
+  await nav('Media'); await wait(700); await s.shot('d-assets')
   await nav('Editor'); await ready(); await wait(1500)
   await page.getByTestId('timecode').click(); await page.keyboard.press('Home')
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight')

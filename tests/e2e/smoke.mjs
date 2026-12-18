@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, newVideo, work } from './harness.mjs'
 
 rmSync(join(work, 'smoke'), { recursive: true, force: true })
 mkdirSync(join(work, 'media'), { recursive: true })
@@ -15,25 +15,14 @@ try {
   await s.size(1600, 940)
   await s.shot('01-home-empty')
   await s.chooses([image])
-  await page.getByRole('button', { name: 'New video' }).first().click()
-  await page.getByLabel('Project name').fill('Aurora launch short')
-  await page.getByLabel('Client name', { exact: true }).fill('Northwind Audio')
-  await page.getByLabel('Target length (seconds)').fill('6')
-  await s.shot('02-new-video')
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByLabel('Client brief and script').fill('Six second vertical teaser for the Aurora speaker. Headline: Hear the room.')
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('button', { name: 'Choose files' }).click()
-  await page.getByRole('button', { name: 'Create project' }).click()
-  await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
+  await newVideo(page, { name: 'Aurora launch short', seconds: 6, footage: true, look: () => s.shot('02-new-video'),
+    brief: 'Six second vertical teaser for the Aurora speaker. Headline: Hear the room.' })
   await page.getByRole('button', { name: 'Play', exact: true }).and(page.locator(':not([disabled])')).waitFor({ timeout: 90_000 })
   await page.getByTestId('timeline').waitFor({ timeout: 60_000 })
   await page.waitForTimeout(2500)
   await s.shot('03-workspace')
-  for (const [name, file] of [['Home', '04-home'], ['Projects', '05-projects'], ['Assets', '06-assets'], ['Render queue', '07-renders'], ['Finances', '08-unavailable'], ['Settings', '09-settings']]) {
-    const main = page.getByRole('navigation', { name: 'Main' })
-    if (!(await main.getByRole('button', { name, exact: true }).count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-    await main.getByRole('button', { name, exact: true }).click()
+  for (const [name, file] of [['Home', '04-home'], ['Projects', '05-projects'], ['Media', '06-assets'], ['Render queue', '07-renders'], ['Finances', '08-unavailable'], ['Settings', '09-settings']]) {
+    await goTo(page, name)
     await page.waitForTimeout(name === 'Settings' ? 15_000 : 700)
     await s.shot(file)
   }

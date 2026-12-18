@@ -5,7 +5,7 @@ import { ContextMenu as BaseContext } from '@base-ui/react/context-menu'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
-import { Bot, Briefcase, Check, ChevronDown, FolderKanban, Images, LayoutTemplate, ListVideo, LoaderCircle, Palette, PoundSterling, Radar, Send, Settings, Users, X, type LucideIcon } from 'lucide-react'
+import { Bot, Briefcase, Check, ChevronDown, FolderKanban, Images, ListVideo, LoaderCircle, Palette, PoundSterling, Radar, Send, Settings, Shapes, Users, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import { statusLabel } from '@shared/mode'
 import { STATUS_LABELS, type ProjectStatus } from '@shared/types'
@@ -284,22 +284,6 @@ export const Progress = ({ value, label }: { value: number; label: string }) => 
   </div>
 )
 
-/** One line under each page title saying what the page is for. */
-const PAGE_LINES: Record<string, string> = {
-  Projects: 'Every video you are making, from brief to delivery.',
-  Styles: 'Show an editor videos you love. It learns the style and keeps it.',
-  Assets: 'Fonts, reference videos, images, music and sound effects for every project.',
-  Library: 'Animations learnt from your references, templates and saved pieces.',
-  Editors: 'The Claude and ChatGPT accounts that do the work.',
-  'Render queue': 'Videos being made into files, and the ones already done.',
-  Clients: 'The people and brands you make videos for.',
-  Opportunities: 'Job listings worth a reply.',
-  Outreach: 'People you are reaching out to.',
-  Portfolio: 'The work you show off.',
-  Finances: 'Invoices, payments, expenses and time.',
-  Settings: 'How Made Studio looks and works.'
-}
-
 const GLYPHS = 'ABCDEFGHJKLMNOPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz#%&*+<>/'
 
 /** Text that decodes itself: each letter cycles through glyphs, then locks in, left to right. */
@@ -322,7 +306,7 @@ export function Scramble({ text, ms = 650 }: { text: string; ms?: number }) {
 }
 
 const PAGE_ICONS: Record<string, LucideIcon> = {
-  Projects: FolderKanban, Styles: Palette, Assets: Images, Library: LayoutTemplate, Editors: Bot, 'Render queue': ListVideo,
+  Projects: FolderKanban, Styles: Palette, Media: Images, Animations: Shapes, Editors: Bot, 'Render queue': ListVideo,
   Clients: Users, Opportunities: Radar, Outreach: Send, Portfolio: Briefcase, Finances: PoundSterling, Settings
 }
 
@@ -330,7 +314,7 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
  * A page: its title set large on the open sky, and its content on one floating glass card below.
  * Pages whose content is already made of cards pass bare, so cards never sit inside cards.
  */
-export function Page({ title, actions, children, subtitle = PAGE_LINES[title], bare }: { title: string; actions?: ReactNode; children: ReactNode; subtitle?: string; bare?: boolean }) {
+export function Page({ title, actions, children, subtitle, bare }: { title: string; actions?: ReactNode; children: ReactNode; subtitle?: string; bare?: boolean }) {
   const Icon = PAGE_ICONS[title]
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -343,7 +327,7 @@ export function Page({ title, actions, children, subtitle = PAGE_LINES[title], b
             </span>
           )}
           <div className="min-w-0">
-            <h1 className="truncate font-display text-[56px] leading-[0.9] tracking-[-0.02em]">{title}</h1>
+            <h1 className="-mb-2 truncate pb-2 font-display text-[56px] leading-[1.05] tracking-[-0.02em]">{title}</h1>
             {subtitle && <p className="mt-2 truncate text-[14px] text-fg-2/80">{subtitle}</p>}
           </div>
         </div>

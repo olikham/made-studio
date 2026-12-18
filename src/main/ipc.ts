@@ -14,6 +14,9 @@ import { readParams, writeParams } from './parameters'
 import { Business } from './business'
 import { StyleTrainer } from './style-training'
 import { askOn } from './agents/editor-run'
+import { COMPOSE_OPS, type ComposeOp } from '@shared/compose'
+import { Composer } from './compose/composer'
+import { wordSpots } from './compose/spots'
 import { Intake } from './parts/intake'
 import { measureClip, measured } from './parts/measure'
 import { sourceTools } from './parts/source'
@@ -44,7 +47,8 @@ import { searchSpoken } from './transcript-search'
 import { coverCandidates, saveCover } from './covers'
 import { cachedFootage, footageRunning, loggable } from './footage'
 import { health } from './health'
-import { PreviewServers, snapshot, timeline, validate } from './hyperframes'
+import { framesAt, PreviewServers, snapshot, timeline, validate } from './hyperframes'
+import { Posters } from './posters'
 import { Locks } from './locks'
 import { probe, waveform } from './media'
 import { isInside, mediaUrl, slugify, within } from './paths'
@@ -100,13 +104,16 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const parts = new PartsStore((path) => shell.trashItem(path), () => send({ type: 'parts-changed' }))
   const partsTrainer = new PartsTrainer(parts, async (editorId, onSpawn) => realTools(await ask(editorId), onSpawn), { done: measured, clip: measureClip }, send)
   const intake = new Intake(parts, ask, sourceTools)
-  editors.busyWith = (id) => partsTrainer.using() === id ? 'learning a part' : trainer.using().includes(id) ? 'training a style' : intake.using().includes(id) ? 'splitting a reference' : null
+  const composer = new Composer({ projects, parts, checkpoints, locks, send, frames: framesAt, style: (project) => { try { return business.prepareStyle(project) ? readFileSync(join(project.dir, 'studio', 'STYLE.md'), 'utf8') : '' } catch (error) { log('error', 'compose style', error); return '' } }, check: (project) => validate(project.dir, project.platform), tools: async (editorId, onSpawn) => realTools(await ask(editorId), onSpawn) })
+  editors.busyWith = (id) => composer.using() === id ? 'making a scene' : partsTrainer.using() === id ? 'learning a part' : trainer.using().includes(id) ? 'training a style' : intake.using().includes(id) ? 'splitting a reference' : null
   /** Carries on with what was running when the app closed. */
   const recoverParts = async () => {
     try { const claude = await editors!.signedIn('claude'); if (claude) parts.adopt(claude.id) } catch (error) { log('error', 'parts editors', error) }
     intake.recover()
     partsTrainer.recover()
+    composer.recover()
   }
+  const posters = new Posters(() => locks.any())
   const hooks = new HookVariants(projects, checkpoints, agents, locks, (projectId) => studio.storyboard(projectId), send)
   renders.swapVariant = (projectId, dir, name) => hooks.swapIn(projectId, dir, name)
 
@@ -139,7 +146,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
     settings.set({ remindedOn: { ...kept, ...Object.fromEntries(fresh.map((r) => [`${r.kind}:${r.id}`, today])) } })
   }
 
-  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, trainer, parts, partsTrainer, intake, recoverParts, hooks, remind }
+  return { db, settings, checkpoints, projects, assets, assetLibrary, locks, renders, agents, previews, editors, library, studio, business, storage, asker, trainer, parts, partsTrainer, intake, composer, recoverParts, hooks, posters, remind }
 }
 export type Services = ReturnType<typeof createServices>
 
@@ -152,7 +159,12 @@ export function createHandlers(
   s: Services, window: () => BrowserWindow | null, themed: (theme: 'dark' | 'light') => void,
   signInWindow: (url: string, title: string, onClosed: () => void) => BrowserWindow
 ) {
-  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker, trainer, parts, partsTrainer, intake, hooks } = s
+  const { db, projects, assets, assetLibrary, checkpoints, locks, renders, agents, previews, settings, editors, library, studio, business, storage, asker, trainer, parts, partsTrainer, intake, composer, hooks, posters } = s
+  /** Stills and scenes are made in the background. Written a moment after its folder has gone, they would bring the folder back. */
+  const leaveAlone = async <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
+    if (locks.get(projectId)) return work()
+    try { await Promise.all([posters.leave(projectId), composer.leave(projectId)]); return await work() } finally { posters.back(projectId); composer.back(projectId) }
+  }
   const kind = z.enum(Object.keys(RECORDS) as [RecordKind, ...RecordKind[]])
   const businessInfo = () => ({ name: settings.get().businessName, website: settings.get().businessWebsite })
   const caseBusiness = () => ({ name: settings.get().businessName, email: settings.get().businessEmail, website: settings.get().businessWebsite })
@@ -288,8 +300,9 @@ export function createHandlers(
     }),
     'projects.list': () => projects.list(),
     'projects.get': ({ id: pid }) => ({ project: projects.get(pid), busy: locks.get(pid) }),
-    'projects.create': async ({ templateId, params, ...input }) => {
-      if (!templateId) return projects.create(input)
+    'projects.poster': ({ id: pid, make }) => posters.get(projects.require(id.parse(pid)), make === true),
+    'projects.create': async ({ templateId, params, compose, ...input }) => {
+      if (!templateId) return projects.create(input, compose === true ? async (dir) => composer.begin(dir, input) : undefined, compose === true ? 'Project created' : undefined)
       // A template fixes the canvas: its compositions are built for that size and length.
       const t = library.getTemplate(id.parse(templateId))
       const project = await projects.create({ ...input, width: t.width, height: t.height, fps: t.fps, duration: t.duration, platform: t.platform },
@@ -318,12 +331,15 @@ export function createHandlers(
     'projects.version': ({ id: pid, aspect }) => projects.makeVersion(id.parse(pid), z.enum(VERSION_ASPECTS).parse(aspect)),
     'projects.remove': async ({ id: pid, deleteFiles }) => {
       const project = projects.get(pid)
+      await leaveAlone(pid, async () => {
       const release = locks.acquire(pid, 'checkpoint')
       try {
         previews.stopFor(project.dir)
         if (deleteFiles && existsSync(project.dir)) await shell.trashItem(project.dir)
         projects.forget(pid)
+        posters.forget(pid)
       } finally { release() }
+      })
     },
     'assets.list': ({ projectId }) => assets.list(projectId, true),
     'assets.import': async ({ projectId, paths }) => {
@@ -412,7 +428,7 @@ export function createHandlers(
       writeFileSync(join(dir, relPath), Buffer.from(match[1], 'base64'))
       return { relPath, url: mediaUrl(join(dir, relPath)) }
     },
-    'checkpoints.list': ({ projectId }) => checkpoints.list(projectId, projects.require(projectId).dir),
+    'checkpoints.list': async ({ projectId }) => { await composer.settled(projectId); return checkpoints.list(projectId, projects.require(projectId).dir) },
     'checkpoints.create': async ({ projectId, label }) => {
       const dir = projects.require(projectId).dir
       const release = locks.acquire(projectId, 'checkpoint')
@@ -422,6 +438,7 @@ export function createHandlers(
       } finally { release() }
     },
     'checkpoints.restore': async ({ projectId, sha }) => {
+      await composer.settled(projectId)
       const dir = projects.require(projectId).dir
       const release = locks.acquire(projectId, 'checkpoint')
       try { await checkpoints.restore(projectId, dir, sha) } finally {
@@ -465,7 +482,8 @@ export function createHandlers(
       return preset
     },
     'presets.remove': ({ id: pid }) => db.run('DELETE FROM presets WHERE id = ?', pid),
-    'render.enqueue': ({ projectId, settings: s2 }) => renders.enqueue(projectId, s2),
+    // A composed video's newest length reaches its record a moment after the change.
+    'render.enqueue': async ({ projectId, settings: s2 }) => { await composer.settled(projectId); return renders.enqueue(projectId, s2) },
     'render.list': () => renders.list(),
     'render.cancel': ({ id: rid }) => renders.cancel(rid),
     'render.retry': ({ id: rid }) => renders.retry(rid),
@@ -675,7 +693,7 @@ export function createHandlers(
     },
     'storage.tidyPlan': ({ days }) => storage.tidyPlan(z.number().int().min(1).max(3650).parse(days)),
     'storage.tidy': ({ days, keys }) => storage.tidy(z.number().int().min(1).max(3650).parse(days), z.array(z.string().max(2000)).max(5000).parse(keys)),
-    'storage.archive': ({ id: pid }) => storage.archive(id.parse(pid)),
+    'storage.archive': ({ id: pid }) => leaveAlone(id.parse(pid), () => storage.archive(pid)),
     'storage.archives': () => storage.archives(),
     'storage.restore': ({ path }) => storage.restore(z.string().min(3).max(1000).parse(path)),
     'records.restore': ({ kind: k, id: rid }) => business.restore(kind.parse(k), id.parse(rid)),
@@ -711,6 +729,9 @@ export function createHandlers(
     'styles.reveal': ({ id: sid }) => shell.showItemInFolder(join(business.styleFolder(id.parse(sid)), 'STYLE.md')),
     'styles.restore': ({ id: sid, versionId }) => business.restoreStyleVersion(id.parse(sid), z.string().max(60).parse(versionId)),
     'parts.list': () => ({ parts: parts.list().map((p) => parts.view(p)), uploads: parts.uploads().map((u) => parts.uploadView(u)), categories: parts.categories(), queue: parts.queue(), progress: partsTrainer.running() }),
+    'compose.get': ({ projectId }) => { const pid = id.parse(projectId); return composer.has(pid) ? composer.open(pid) : null },
+    'compose.do': ({ projectId, op }) => composer.do(id.parse(projectId), z.looseObject({ do: z.enum(COMPOSE_OPS) }).parse(op) as ComposeOp),
+    'compose.spots': ({ projectId }) => composer.has(id.parse(projectId)) ? wordSpots(window(), (url) => previews.owns(url)) : [],
     'parts.create': ({ name, category }) => parts.view(parts.create(name, category)),
     'parts.update': ({ id: pid, patch }) => parts.view(parts.update(id.parse(pid), z.object({ name: z.string().optional(), category: z.string().optional() }).parse(patch))),
     'parts.remove': async ({ id: pid }) => { const part = id.parse(pid); await partsTrainer.change(part, null, () => parts.remove(part)) },

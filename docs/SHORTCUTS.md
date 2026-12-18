@@ -33,6 +33,18 @@ command menu show your keys.
 
 Single-key shortcuts are ignored while you type or a dialog or menu is open.
 
+## Compose, on a scene in the row
+| Keys | Action |
+|---|---|
+| `←` / `→` | Scene before / after |
+| `Alt+←` / `Alt+→` | Move the scene |
+| `Shift+←` / `Shift+→` | Shorter / longer |
+| `Enter` | Select the scene |
+| `Delete` | Remove it |
+| `Esc` | Select nothing |
+
+`Space`, `F`, `Ctrl+Z` and `Ctrl+R` work as in the editor.
+
 ## Agent composer
 | Keys | Action |
 |---|---|

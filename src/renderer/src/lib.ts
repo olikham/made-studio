@@ -47,6 +47,8 @@ interface AppState {
   proposalChoice: string | null
   /** A quick-add dialog for business records, with optional preset fields. */
   businessDialog: { kind: BusinessDialog; preset?: Record<string, unknown> } | null
+  /** The open video is in Compose, not in the full editor. */
+  composing: boolean
   /** A record to select when its page opens. */
   focus: string | null
   navCollapsed: boolean
@@ -83,6 +85,7 @@ export const useApp = create<AppState>((set, get) => ({
   styleChoice: null,
   proposalChoice: null,
   businessDialog: null,
+  composing: false,
   focus: null,
   navCollapsed: localStorage.getItem('nav-collapsed') === '1',
   updateReady: false,

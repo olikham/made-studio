@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, work } from './harness.mjs'
 
 // A short name: Windows cannot recycle paths over 260 characters.
 rmSync(join(work, 'p'), { recursive: true, force: true })
@@ -20,7 +20,7 @@ const list = () => s.call('parts.list')
 const until = async (what, test, ms = 240_000) => { const end = Date.now() + ms; for (;;) { const l = await list(); if (test(l)) return l; if (Date.now() > end) throw new Error(`${what} never happened: ${JSON.stringify(l).slice(0, 700)}`); await new Promise((r) => setTimeout(r, 300)) } }
 const assert = (ok, why) => { if (!ok) throw new Error(why) }
 const check = async (name, run) => { try { await run(); console.log(`ok   ${name}`) } catch (e) { fail.push(name); console.log(`FAIL ${name}: ${e.message.split('\n').slice(0, 3).join(' ')}`); await s.shot(`parts-fail-${fail.length}`) } }
-const open = async () => { await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Library', exact: true }).click(); await page.getByTestId('parts').or(page.getByTestId('part-detail')).waitFor() }
+const open = async () => { await goTo(page, 'Animations'); await page.getByTestId('parts').or(page.getByTestId('part-detail')).waitFor() }
 const errors = []
 let claude, chatgpt
 /** Picks an editor for one action, and answers with what the picker then says. */

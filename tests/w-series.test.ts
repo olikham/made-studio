@@ -190,6 +190,16 @@ describe('W4 storage', async () => {
     await expect(storage.restore(join(base, 'elsewhere.zip'))).rejects.toThrow('archive folder')
   })
 
+  it('restores beside a folder that has taken the old name, and finds its files there', async () => {
+    const { base, db, storage } = setup()
+    const dir = join(base, 'projects', 'spring-launch'), id = addProject(db, dir), info = await storage.archive(id)
+    mkdirSync(join(dir, 'someone-elses'), { recursive: true })
+    const back = await storage.restore(info.path)
+    expect(back.dir).not.toBe(dir)
+    expect(readFileSync(join(back.dir, 'assets', 'clip.mp4'), 'utf8')).toBe('footage')
+    expect(db.get<{ dir: string }>('SELECT dir FROM projects WHERE id = ?', id)!.dir).toBe(back.dir)
+  })
+
   it('a tidy moves only what the plan lists, and keeps the newest render', async () => {
     const { base, db, trashed, storage } = setup()
     const dir = join(base, 'projects', 'p')

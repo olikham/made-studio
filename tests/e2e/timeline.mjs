@@ -49,7 +49,10 @@ const clipBox = (label) => page.locator(`[data-clip="${label}"]`).first().boundi
 try {
   await s.size(1280, 800)
   await page.evaluate((id) => localStorage.setItem('last-project', id), project.id)
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.reload()
+  await page.getByRole('navigation', { name: 'Main' }).waitFor()
+  await page.waitForTimeout(800)
+  await page.keyboard.press('Control+3')
   await page.getByTestId('timeline').waitFor({ timeout: 30_000 })
   await page.locator('[data-clip="flash"], [data-clip="Flash"]').first().waitFor({ timeout: 30_000 })
   // The preview loads this composition too (Play becomes available).

@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { fullEditor, goTo, launch, work } from './harness.mjs'
 
 rmSync(join(work, 'styles'), { recursive: true, force: true })
 const media = join(work, 'media-styles')
@@ -30,15 +30,16 @@ try {
   await s.size(1600, 940)
   await s.call('settings.set', { claudePath: fake, consent: { claude: false, codex: false } })
 
-  await check('sidebar shows the making pages with words, business tucked away', async () => {
-    for (const name of ['Home', 'Projects', 'Editor', 'Styles', 'Assets', 'Library', 'Editors', 'Render queue', 'Settings']) {
-      if (!(await main.getByRole('button', { name, exact: true }).count())) throw new Error(`${name} missing`)
-    }
-    if (await main.getByRole('button', { name: 'Finances', exact: true }).count()) throw new Error('business pages should start hidden')
-    if (await page.getByRole('tablist', { name: 'Open tabs' }).count()) throw new Error('tab bar still shown')
+  await check('the sidebar shows three places and Settings, business tucked away, and the rest in the command menu', async () => {
+    const names = () => main.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
+    const shown = await names()
+    if (shown.join() !== 'New video,Home,Animations,Media,Business,Settings') throw new Error(shown.join())
     await main.getByRole('button', { name: 'Business', exact: true }).click()
-    for (const name of ['Clients', 'Opportunities', 'Outreach', 'Portfolio', 'Finances', 'Graph']) await main.getByRole('button', { name, exact: true }).waitFor()
+    for (const name of ['Clients', 'Opportunities', 'Outreach', 'Portfolio', 'Finances']) await main.getByRole('button', { name, exact: true }).waitFor()
     await main.getByRole('button', { name: 'Business', exact: true }).click()
+    await page.keyboard.press('Control+k')
+    for (const name of ['Projects', 'Styles', 'Editors', 'Render queue', 'Graph']) await page.locator(`[cmdk-item][data-value="go ${name}" i]`).waitFor()
+    await page.keyboard.press('Escape')
     await s.shot('s-01-home')
   })
 
@@ -48,7 +49,7 @@ try {
   const standing = (text) => detail.getByTestId('style-standing').getByText(text).waitFor({ timeout: 120_000 })
 
   await check('make a style and add references', async () => {
-    await main.getByRole('button', { name: 'Styles', exact: true }).click()
+    await goTo(page, 'Styles')
     await page.getByRole('heading', { name: 'Styles', level: 1 }).waitFor()
     await s.shot('s-02-none')
     await page.getByRole('button', { name: 'New style' }).first().click()
@@ -98,7 +99,7 @@ try {
 
   await check('questions are still there after a reload, then answered and skipped', async () => {
     await page.reload(); await main.waitFor()
-    await main.getByRole('button', { name: 'Styles', exact: true }).click()
+    await goTo(page, 'Styles')
     const q = page.getByTestId('style-questions')
     await q.getByText('What music should these videos use?').waitFor()
     await page.waitForTimeout(3500)
@@ -168,39 +169,41 @@ try {
     if (!given.length || given.some((f) => f.endsWith('.mp4')) || given.some((f) => !text.includes(`studio/style/${f}`))) throw new Error(`given ${given}`)
     if (!readFileSync(join(project.dir, 'PROJECT_CONTEXT.md'), 'utf8').includes('studio/STYLE.md')) throw new Error('context does not point at the style')
     await page.reload(); await main.waitFor()
-    await main.getByRole('button', { name: 'Styles', exact: true }).click()
+    await goTo(page, 'Styles')
     await detail.getByRole('button', { name: 'Styled teaser' }).waitFor()
     await s.call('settings.set', { theme: 'light' })
     await page.reload(); await main.waitFor()
-    await main.getByRole('button', { name: 'Styles', exact: true }).click()
+    await goTo(page, 'Styles')
     await detail.getByText('Cut every').first().waitFor()
     await page.waitForTimeout(3500)
     await s.shot('s-10-light')
     await s.call('settings.set', { theme: 'dark' })
     await page.reload(); await main.waitFor()
-    await main.getByRole('button', { name: 'Styles', exact: true }).click()
+    await goTo(page, 'Styles')
     await detail.waitFor()
   })
 
-  await check('the New video dialog offers saved styles', async () => {
-    // Let the opening animation after the reload finish, so the picture shows the dialog.
+  await check('Start uses the chosen style, and can drop it', async () => {
+    // Let the opening animation after the reload finish, so the picture shows the screen.
     await page.waitForTimeout(3500)
     await page.getByTestId('style-detail').getByRole('button', { name: 'New video in this style' }).click()
-    const dialog = page.getByRole('dialog', { name: 'New video' })
-    const card = dialog.getByRole('button', { name: 'Kinetic SaaS ad style' })
-    if (await card.getAttribute('aria-pressed') !== 'true') throw new Error('the style is not chosen')
-    await dialog.getByRole('button', { name: 'No style' }).click()
-    if (await card.getAttribute('aria-pressed') !== 'false') throw new Error('still chosen')
-    await card.click()
-    await dialog.getByLabel('Project name').fill('Second styled video')
-    await page.waitForTimeout(400)
+    const start = page.getByTestId('start'), chip = start.getByRole('button', { name: 'Do not use Kinetic SaaS ad' })
+    await chip.click()
+    await chip.waitFor({ state: 'detached' })
+    await start.getByRole('button', { name: 'Options' }).click()
+    const options = page.getByTestId('start-options')
+    await options.getByRole('combobox', { name: 'Style' }).click()
+    await page.getByRole('option', { name: 'Kinetic SaaS ad' }).click()
+    await chip.waitFor()
+    await options.getByLabel('Name', { exact: true }).fill('Second styled video')
     await s.shot('s-03-new-video')
-    await dialog.getByRole('button', { name: 'Create project' }).click()
-    await page.getByTestId('start-edit').waitFor({ timeout: 60_000 })
+    await start.getByRole('button', { name: 'Options' }).click()
+    await start.getByRole('button', { name: 'Tall', exact: true }).click()
+    await fullEditor(page)
     const made = (await s.call('projects.list')).find((p) => p.name === 'Second styled video')
     if (made.styleId !== styleId) throw new Error('the project was made without the style')
     await s.shot('s-03-editor')
-    await main.getByRole('button', { name: 'Styles', exact: true }).click()
+    await goTo(page, 'Styles')
   })
 
   await check('a style studied before motion was measured offers to train again', async () => {
@@ -208,7 +211,7 @@ try {
     const now = await style()
     await s.call('records.save', { kind: 'styles', id: styleId, data: { ...now, examples: now.examples.map((e) => ({ ...e, motion: null })) } })
     await page.reload(); await main.waitFor()
-    await main.getByRole('button', { name: 'Styles', exact: true }).click()
+    await goTo(page, 'Styles')
     await detail.getByTestId('style-relearn').getByRole('button', { name: 'Train again' }).waitFor()
     await page.waitForTimeout(3500)
     await s.shot('s-11-relearn')
@@ -219,21 +222,19 @@ try {
     if (await detail.getByTestId('style-relearn').count()) throw new Error('still offered')
   })
 
-  await check('the graph still opens from Business', async () => {
-    await main.getByRole('button', { name: 'Business', exact: true }).click()
-    await main.getByRole('button', { name: 'Graph', exact: true }).click()
+  await check('the graph still opens from the command menu', async () => {
+    await goTo(page, 'Graph')
     await page.getByTestId('graph-view').waitFor()
     await page.waitForTimeout(1500)
     await s.shot('s-04-graph')
   })
-  await check('Home shows projects, styles and editors, not money', async () => {
+  await check('Home shows every video as a cover, and no money', async () => {
     await main.getByRole('button', { name: 'Home', exact: true }).click()
     await page.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/, level: 1 }).waitFor()
-    for (const name of ['Needs you', 'Active projects', 'Styles', 'Editors']) await page.getByRole('heading', { name: new RegExp(`^${name}`), level: 2 }).waitFor()
-    if (await page.getByText('Profit before tax').count()) throw new Error('money still on Home')
-    await page.getByRole('button', { name: /Kinetic SaaS ad/ }).click()
-    await page.getByTestId('style-detail').getByLabel('Style name').waitFor()
-    await main.getByRole('button', { name: 'Home', exact: true }).click()
+    const open = (await s.call('projects.list')).filter((p) => p.status !== 'archived')
+    const covers = await page.locator('[data-cover]').count()
+    if (covers !== open.length) throw new Error(`${covers} covers for ${open.length} videos`)
+    if (await page.getByText('Profit before tax').count()) throw new Error('money on Home')
     await page.waitForTimeout(800)
     await s.shot('s-05-home')
   })

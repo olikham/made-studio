@@ -4,13 +4,15 @@ import { useApp } from './lib'
 
 /**
  * The window's light layer: a comet trail behind the pointer and a shockwave where you click. Off in
- * the editor and the graph, where the pointer is a precision tool, and off entirely for reduced motion.
+ * the full editor and the graph, where the pointer is a precision tool, and off entirely for reduced motion.
  */
 type Spark = { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number }
 type Wave = { x: number; y: number; t: number; dur: number; reach: number; width: number }
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-const quiet = () => ['workspace', 'graph'].includes(useApp.getState().page)
+const quiet = () => { const s = useApp.getState(); return !s.newProject && (s.page === 'graph' || (s.page === 'workspace' && !s.composing)) }
+/** How long the comet's tail lasts, in milliseconds. */
+const TAIL = 340
 const last = { x: innerWidth / 2, y: innerHeight / 2, at: 0, key: 0 }
 
 /**
@@ -26,7 +28,9 @@ export function installTransitions() {
       const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
       const byKey = last.key > last.at
       if (page === useApp.getState().page || !doc.startViewTransition || still() || byKey) return go(page, projectId)
-      doc.startViewTransition(() => flushSync(() => go(page, projectId)))
+      // The page changes a moment later. A search opened in between stays open.
+      useApp.setState({ palette: false })
+      doc.startViewTransition(() => { const { palette } = useApp.getState(); flushSync(() => { go(page, projectId); useApp.setState({ palette }) }) })
     }
   })
 }
@@ -73,13 +77,17 @@ export function Fx() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, innerWidth, innerHeight)
       ctx.globalCompositeOperation = 'lighter'
-      // The comet's tail: a tapering line through the last few pointer positions.
-      while (trail.length && now - trail[0].t > 180) trail.shift()
-      for (let i = 1; i < trail.length; i++) {
-        const k = 1 - (now - trail[i].t) / 180
-        ctx.strokeStyle = accent; ctx.globalAlpha = k * 0.5; ctx.lineWidth = k * 3.5; ctx.lineCap = 'round'
-        ctx.shadowColor = accent; ctx.shadowBlur = 12
-        ctx.beginPath(); ctx.moveTo(trail[i - 1].x, trail[i - 1].y); ctx.lineTo(trail[i].x, trail[i].y); ctx.stroke()
+      // The comet's tail: one curve through the last pointer positions, wide and soft underneath, thin and bright on top.
+      while (trail.length && now - trail[0].t > TAIL) trail.shift()
+      ctx.lineCap = 'round'
+      for (const [width, strength, colour] of [[16, 0.1, accent], [6, 0.35, accent], [2, 0.8, '#fff']] as const) {
+        ctx.strokeStyle = colour
+        for (let i = 1; i < trail.length - 1; i++) {
+          const a = trail[i - 1], b = trail[i], c = trail[i + 1]
+          const age = 1 - (now - b.t) / TAIL, k = age * age * (3 - 2 * age)
+          ctx.globalAlpha = k * strength; ctx.lineWidth = Math.max(0.4, k * width)
+          ctx.beginPath(); ctx.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2); ctx.quadraticCurveTo(b.x, b.y, (b.x + c.x) / 2, (b.y + c.y) / 2); ctx.stroke()
+        }
       }
       ctx.shadowBlur = 0
       for (let i = sparks.length - 1; i >= 0; i--) {

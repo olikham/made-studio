@@ -33,7 +33,7 @@ export function SaveTemplateDialog({ open, project, onClose, onSaved }: { open: 
     toast.dismiss(id)
     setBusy(false)
     if (!saved) return
-    toast.success(`Saved “${saved.name}”`, { description: `${saved.files} files. Use it from New video.` })
+    toast.success(`Saved “${saved.name}”`, { description: `${saved.files} files. It is on the New screen.` })
     onClose(); onSaved?.()
   }
   return (

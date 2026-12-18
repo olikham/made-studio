@@ -11,7 +11,7 @@ import { Intro } from './intro'
 import { Fx, installTransitions } from './fx'
 import { Home } from './pages/home'
 import { Projects } from './pages/projects'
-import { NewProject } from './pages/new-project'
+import { Start } from './pages/start'
 import { AssetsPage } from './pages/assets'
 import { Workspace } from './workspace'
 import { EditorsDialog } from './editors'
@@ -57,7 +57,7 @@ class Boundary extends Component<{ children: ReactNode; page: string }, { error:
 }
 
 function App() {
-  const { page, projectId, settings } = useApp()
+  const { page, projectId, settings, composing } = useApp(), flat = page === 'workspace' && !composing
 
   useEffect(() => {
     const app = useApp.getState()
@@ -129,11 +129,11 @@ function App() {
   if (!settings) return <Spinner label="Opening Made Studio" />
   return (
     <div className="flex h-full flex-col">
-      {/* The sky is for Home. Behind other pages it is dimmed so text stays readable, and the editor sits on
+      {/* The sky is for Home. Behind other pages it is dimmed so text stays readable, and the full editor sits on
           flat neutral grey so it never tints the footage being judged (and costs no GPU). */}
-      {page !== 'workspace' && <Aurora theme={settings.theme} accent={settings.accent} />}
-      {page !== 'home' && <div aria-hidden data-testid="backdrop" data-flat={page === 'workspace'} className="pointer-events-none fixed inset-0 -z-10"
-        style={{ background: page === 'workspace' ? 'var(--chrome)' : 'color-mix(in oklab, var(--chrome) 62%, transparent)' }} />}
+      {!flat && <Aurora theme={settings.theme} accent={settings.accent} />}
+      {page !== 'home' && <div aria-hidden data-testid="backdrop" data-flat={flat} className="pointer-events-none fixed inset-0 -z-10"
+        style={{ background: flat ? 'var(--chrome)' : 'color-mix(in oklab, var(--chrome) 62%, transparent)' }} />}
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
@@ -144,7 +144,7 @@ function App() {
               {page === 'home' && <Home />}
               {page === 'graph' && <GraphView />}
               {page === 'projects' && <Projects />}
-              {page === 'workspace' && (projectId ? <Workspace key={projectId} projectId={projectId} /> : <Projects />)}
+              {page === 'workspace' && (projectId ? <Workspace key={projectId} projectId={projectId} /> : <Home />)}
               {page === 'assets' && <AssetsPage />}
               {page === 'renders' && <Renders />}
               {page === 'settings' && <SettingsPage />}
@@ -162,7 +162,7 @@ function App() {
         </main>
       </div>
       <CommandMenu />
-      <NewProject />
+      <Start />
       <EditorsDialog />
       {settings.businessTools && <BusinessDialogs />}
       <Welcome />

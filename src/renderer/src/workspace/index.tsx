@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { ProjectName } from './project-name'
 import { remainingLabel, renderRemaining } from '@shared/render-time'
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels'
 import { toast } from 'sonner'
-import { ArrowLeft, Copy, Redo2, Sparkles, Wand, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Images, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Copy, Redo2, Sparkles, Wand, Undo2, CircleAlert, CircleCheck, CircleX, Clapperboard, Component, Ellipsis, Film, FolderSearch, Images, Info, LayoutTemplate, ListChecks, Captions, Subtitles, PanelBottom, PanelLeft, PanelRight, ShieldCheck, Shapes } from 'lucide-react'
 import { FORMATS, type FormatId, type Project, type RenderSettings } from '@shared/types'
 import { keyLabel } from '@shared/shortcuts'
 import { CAPTION_LOOKS, captionBrand, onAccent, type CaptionLook } from '@shared/caption-track'
@@ -12,6 +13,8 @@ import { ActionEditor, preferredEditor, useActionEditor } from '../editors'
 import { api, attempt, cx, shortcutFor, timecode, useApp, useBusiness, useShortcuts } from '../lib'
 import { Button, Dialog, Empty, Field, IconButton, Menu, Select, Spinner, StatusDot, Switch, Textarea, statusOptions } from '../ui'
 import { SaveComponentDialog, SaveTemplateDialog } from '../pages/library-dialogs'
+import { Composer } from '../compose'
+import { useComposition } from '../compose/use-compose'
 import { AgentPanel } from './agent'
 import { LeftPanel } from './left'
 import { Preview } from './preview'
@@ -294,6 +297,10 @@ export function Workspace({ projectId }: { projectId: string }) {
   useEffect(() => { const on = () => setBurning(true); window.addEventListener('studio:captions', on); return () => window.removeEventListener('studio:captions', on) }, [])
   const [saving, setSaving] = useState<'template' | 'component' | null>(null)
   const [collapsed, setCollapsed] = useState({ left: false, right: false, bottom: false })
+  const [composition, setComposition] = useComposition(projectId)
+  /** A composed video can be opened in the full editor too. It stays there until it is sent back. */
+  const [fine, setFine] = useState(() => localStorage.getItem(`fine-tune:${projectId}`) === '1')
+  const tune = (on: boolean) => { if (on) localStorage.setItem(`fine-tune:${projectId}`, '1'); else localStorage.removeItem(`fine-tune:${projectId}`); player.current?.pause(); useWork.setState({ ready: false }); setFine(on) }
   const left = useRef<ImperativePanelHandle>(null)
   const right = useRef<ImperativePanelHandle>(null)
   const bottom = useRef<ImperativePanelHandle>(null)
@@ -340,8 +347,13 @@ export function Workspace({ projectId }: { projectId: string }) {
     return () => window.removeEventListener('keydown', keys)
   }, [project?.fps])
 
-  if (!project) return <Empty icon={Film} title="Project not found" action={<Button onClick={() => useApp.getState().go('projects')}>Back to projects</Button>} />
-  if (open !== projectId) return <Spinner label="Opening project" />
+  if (!project) return <Empty icon={Film} title="Project not found" action={<Button onClick={() => useApp.getState().go('home')}>Home</Button>} />
+  if (open !== projectId || composition === undefined) return <Spinner label="Opening project" />
+  if (composition && !fine) return (
+    <Composer project={project} view={composition} setView={setComposition} onFineTune={() => tune(true)} onExport={() => setRender(true)}>
+      <RenderDialog project={project} open={render} onClose={() => setRender(false)} />
+    </Composer>
+  )
 
   // A landscape video needs a wider side than a vertical one; each shape remembers its own width.
   const shape = project.width > project.height ? 'wide' : project.width === project.height ? 'square' : 'tall'
@@ -350,8 +362,8 @@ export function Workspace({ projectId }: { projectId: string }) {
     <div className="flex h-full min-h-0 flex-col pl-2">
       {/* The header sits on the sky like every other page; the work sits in four cards below it. */}
       <header className="flex h-12 shrink-0 items-center gap-2.5 pr-0.5 pl-0.5">
-        <IconButton label="Back to projects" icon={ArrowLeft} onClick={() => useApp.getState().go('projects')} />
-        <h1 title={`${business && project.client ? `${project.client} · ` : ''}${project.width}×${project.height} · ${project.fps} fps · ${project.duration}s`} className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em]">{project.name}</h1>
+        <IconButton label="Back to Home" icon={ArrowLeft} onClick={() => useApp.getState().go('home')} />
+        <ProjectName project={project} title={`${business && project.client ? `${project.client} · ` : ''}${project.width}×${project.height} · ${project.fps} fps · ${project.duration}s`} />
         <div className="relative flex shrink-0 items-center">
           <span className="pointer-events-none absolute left-2.5 z-10 flex"><StatusDot status={project.status} /></span>
           <Select label="Project status" className="w-fit !h-6.5 !rounded-full !border-transparent !bg-transparent !pr-2 !pl-6 !text-xs !text-fg-3 !shadow-none !backdrop-blur-none hover:!bg-hover hover:!text-fg" value={project.status} options={statusOptions(business)}
@@ -363,6 +375,7 @@ export function Workspace({ projectId }: { projectId: string }) {
           onClick={() => { setValidate(true); if (!validation) void useWork.getState().check() }}>
           {validation ? (validation.ok ? 'Check passed' : `Check · ${validation.errorCount || 'some'} ${validation.errorCount === 1 ? 'problem' : 'problems'}`) : 'Check'}
         </Button>
+        {composition && <Button variant="ghost" icon={Shapes} onClick={() => tune(false)}>Compose</Button>}
         <VersionsMenu project={project} onMake={setVersioning} />
         <Button variant="primary" icon={Film} onClick={() => setRender(true)} title="Ctrl+R">Render</Button>
         <Menu trigger={<button type="button" aria-label="Project actions" className="inline-flex size-7 items-center justify-center rounded-full text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={15} /></button>}

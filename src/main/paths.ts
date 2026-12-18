@@ -1,5 +1,5 @@
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 
 /** True when `target` is `root` or lives inside it (symlinks resolved when the file exists). */
 export function isInside(root: string, target: string): boolean {
@@ -69,6 +69,16 @@ export function writeFileAtomic(path: string, data: string | Uint8Array): void {
     rmSync(temp, { force: true })
     throw error
   }
+}
+
+/**
+ * The same replacement for files changed while someone is clicking: skipped when nothing changed, and left to Windows to
+ * flush, which on a hard disk is the difference between milliseconds and seconds. Use it where the history holds a copy.
+ */
+export function replaceFile(path: string, data: string): void {
+  if (existsSync(path) && readFileSync(path, 'utf8') === data) return
+  const temp = `${path}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
+  try { writeFileSync(temp, data); renameWithRetry(temp, path) } catch (error) { rmSync(temp, { force: true }); throw error }
 }
 
 /** Windows refuses a rename for a moment while a virus scanner or indexer has the target open. */

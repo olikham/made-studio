@@ -13,13 +13,42 @@
 Parts of this guide marked *Business tools* need it on.
 
 ## Make a video
-1. **New video** (`Ctrl+N`). Choose the **style** it follows, the platform and length, paste the brief, add footage.
+**New** (`Ctrl+N`), then click a shape: tall, wide or square. The video opens in **Compose**. The small pictures
+underneath start from a template instead. Drop footage anywhere on the screen, or use the paperclip. The options button
+holds the name, style, editor, size, length and frame rate, all of which have defaults. Footage and templates open in the
+full editor.
+
+## Compose
+- **Add a scene.** Click an animation on the left, or **Describe** one in your own words. It shows at once, and the
+  editor at the top right makes this video's own version while you carry on. The ring on the scene is its progress.
+- **What's it about?** is optional. The editor writes the words from it.
+- **Words.** Click a scene, then click a word on the picture or in the bar under it. This does not use an editor.
+- **Another version** makes a new one, and the small numbered dots go back to earlier ones. **Change it** takes one
+  request, such as "slower". Both use your plan.
+- **Order and length.** Drag a scene along the row, or drag its right edge.
+- **Look**, on the right: ready-made looks, four colours, two fonts and your logo. Every scene changes with it.
+- **A dot on a scene** means something is wrong with it. Click the scene, then the warning, to read it.
+- **Undo** with `Ctrl+Z`.
+- **Fine-tune** (the sliders button) opens the full editor with the conversation, tracks and checks. **Compose** there
+  brings you back, with what you changed kept.
+
+An animation marked with a tick has samples waiting for you to approve. Greyed ones have not been learnt yet; click one to
+open it. Samples made before 17 December 2026 keep their own words and colours in a video until its own version is made.
+
+## The full editor
+1. Open a video that was not composed, or press **Fine-tune**. The brief is in the **Brief** tab.
 2. In the editor, pick **Claude** or **Codex**. The **path** under the editor picker shows six steps
    (analyse, direction, storyboard, first cut, review, fix) and how far the video has come; its
    button loads the next step into the composer. Click any step to load that one instead. Analysis,
    direction and storyboard are saved as Markdown in the project's `studio` folder.
 3. Send. The first time for each provider you are asked to allow project content to be sent to it.
 4. Watch the tool activity. When files change, the preview reloads and the composition is checked.
+
+## Finding your way
+**Home** is your videos, newest first. Click one to open it; point at one to play its latest render. Right-click it, or
+use its ⋯, to rename, duplicate, archive or delete it. Home's own ⋯ holds **Import**, **Archived** and **List and board**.
+**Animations** and **Media** are in the sidebar; **Styles** is a button on Animations. The rings at the top right are
+your renders and your editors' plan limits. `Ctrl+K` finds everything else.
 
 ## The editor's layout
 Your files are on the left, the conversation is in the middle and the video has the whole right side.
@@ -98,7 +127,7 @@ and keeps it as a written guide.
 2. Choose an editor and press **Train**. Made Studio measures the references on this computer, then the
    editor studies the frames and writes the guide. It may ask up to five questions. Pick an answer, type your own, or skip.
    Videos can use the style straight away; your answers finish it.
-3. Choose the style on the first step of **New video**, or in the editor: click its card before the first
+3. Choose the style in the options of **New**, or in the editor: click its card before the first
    message, or use the style button above the message box afterwards. It is saved as soon as you click.
 
 - **Rename:** type in **Style name** at the top. It saves as you type.
@@ -118,7 +147,7 @@ you press Train or answer the last question.
 ## Parts
 A part is one kind of animation, such as a request being typed into an AI prompt. Made Studio learns
 it from several examples that you choose, and then makes new ones. It never hands back a copy of your reference.
-Parts are in **Library**. Putting them in a video comes in a later update.
+Parts are in **Animations**. Approved ones are ready to click in [Compose](#compose).
 
 1. Press **Add references** and choose whole edits from your **Reference videos**, the same folder the asset
    library uses. Point at one to play it. **From computer** picks any other file, and you can drop videos on the
@@ -240,7 +269,7 @@ compositions you trust.
 *Business tools*
 
 **Clients** holds contact details, socials, pricing, retainer, notes and testimonials. Add a brand kit
-per brand; choosing that client and brand in **New video** copies the kit into the brief. A client's
+per brand; choosing that client and brand in the options of **New** copies the kit into the brief. A client's
 page lists its projects, invoices and payments.
 
 ## Deleting and the bin
@@ -333,7 +362,7 @@ three case studies, which print after its options.
 ## Your weeks (capacity)
 *Business tools*
 
-Home and Finances show the next six weeks as bars: the hours your booked projects still need, against
+The bell on Home, and Finances, show the next six weeks as bars: the hours your booked projects still need, against
 **Hours a week for client work** (Settings → Business; 30 to start). Each project counts what its kind
 of video usually takes (the median of your last ten finished ones, from logged time, or the editors'
 time when nothing was logged; **Hours a new kind of job takes** until three are measured), less the
@@ -363,9 +392,9 @@ saved before and after, so **Revisions** can take you back. To expose more value
 timings in CSS variables. You can ask an editor to do this.
 
 ## Templates with parameters
-Saving a project as a template records its parameters. In **Library › Template details** rename them,
-choose which ones New video asks for, and set a category. Starting a new video from the template
-shows those values on the Brief step and writes them into the new project's files.
+Saving a project as a template records its parameters. In **Animations › Templates › Edit details** rename them
+and set a category. A video started from the template opens straight away; change its values in the editor's
+**Parameters** tab.
 
 ## Frame notes
 Press the pencil over the preview. Choose **Note** (N) and click the frame to place a numbered note,
@@ -391,7 +420,7 @@ you pick that were never delivered (the newest render of each project always sta
 rebuild themselves, and review pages of projects that are gone, with their sizes. Untick anything to
 keep; the rest moves to the **Recycle Bin**.
 
-A delivered project's menu on **Projects** has **Archive to a zip…**: its files, checkpoint history,
+A delivered project's menu on **Home** has **Archive to a zip…**: its files, checkpoint history,
 conversations and render list go into one zip in the archive folder (Settings → Folders). The zip is
 read back and checked before the project folder moves to the Recycle Bin. **Settings → Storage →
 Restore** unpacks it into the projects folder and puts everything back. Archives are limited to 4 GB.

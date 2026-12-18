@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { goTo, launch, newVideo, work } from './harness.mjs'
 
 const live = process.argv.includes('--live')
 rmSync(join(work, 'phase2'), { recursive: true, force: true })
@@ -35,12 +35,7 @@ const s = await launch('phase2')
 const { page, app, call } = s
 page.on('response', (r) => r.status() >= 400 && console.log('      HTTP', r.status(), r.url().slice(0, 140)))
 /** Click a page in the sidebar, opening the Business group first when the page sits inside it. */
-const nav = async (name) => {
-  const main = page.getByRole('navigation', { name: 'Main' })
-  const item = main.getByRole('button', { name, exact: true })
-  if (!(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
-  await item.click()
-}
+const nav = (label) => goTo(page, label)
 const openProject = async (name) => {
   await page.keyboard.press('Control+k')
   await page.getByPlaceholder(/^Search projects, commands/).fill(name)
@@ -118,18 +113,7 @@ try {
 
   await check('New video lets you pick the editor, and the edit starts with “Who edits”', async () => {
     await s.chooses([image])
-    await page.getByRole('button', { name: 'New video' }).first().click()
-    await page.getByLabel('Project name').fill('Aurora teaser')
-    await page.getByLabel('Target length (seconds)').fill('6')
-    const editorSelect = page.getByRole('combobox', { name: 'Editor' })
-    await editorSelect.click()
-    await page.getByRole('option', { name: /Claude second account/ }).click()
-    await page.getByRole('button', { name: 'Continue' }).click()
-    await page.getByLabel('Client brief and script').fill('Six second vertical teaser. Headline: Hear the room.')
-    await page.getByRole('button', { name: 'Continue' }).click()
-    await page.getByRole('button', { name: 'Choose files' }).click()
-    await page.getByRole('button', { name: 'Create project' }).click()
-    await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
+    await newVideo(page, { name: 'Aurora teaser', seconds: 6, editor: /Claude second account/, footage: true, brief: 'Six second vertical teaser. Headline: Hear the room.' })
     project = (await call('projects.list')).find((p) => p.name === 'Aurora teaser')
     await page.getByTestId('start-edit').waitFor()
     const picker = await page.getByTestId('editor-picker').textContent()
@@ -174,7 +158,7 @@ try {
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.locator('[data-issue="open"]').waitFor()
     assert(readFileSync(join(project.dir, 'studio', 'QA.md'), 'utf8').match(/- \[ \] \d\d:\d\d\.\d{3} Headline sits/), 'QA.md not written')
-    await page.getByRole('checkbox', { name: /Resolved: Headline/ }).check()
+    await page.getByRole('checkbox', { name: /Resolved: Headline/ }).click()
     await page.locator('[data-issue="done"]').waitFor()
     for (const item of (await call('qa.get', { projectId: project.id })).manual) {
       await page.getByRole('radiogroup', { name: item.item }).getByRole('radio', { name: 'Pass' }).click()
@@ -220,16 +204,14 @@ try {
     await page.getByLabel('Template name').fill('Vertical teaser')
     await page.getByRole('button', { name: 'Save template' }).click()
     await page.waitForFunction(() => document.body.innerText.includes('Saved “Vertical teaser”'), null, { timeout: 180_000 })
-    await nav('Library')
+    await nav('Animations')
     await page.getByRole('radio', { name: 'Templates' }).click()
     await page.locator('[data-template="Vertical teaser"]').waitFor()
     await s.shot('p2-07-templates')
     await page.locator('[data-template="Vertical teaser"]').getByRole('button', { name: 'New video from this' }).click()
-    await page.getByLabel('Project name').fill('Second teaser')
-    assert(await page.getByLabel('Target length (seconds)').isDisabled(), 'template should fix the length')
-    await page.getByRole('button', { name: 'Create project' }).click()
+    // A template fixes the shape, so nothing is asked: the video is made and opens.
     await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
-    const second = (await call('projects.list')).find((p) => p.name === 'Second teaser')
+    const second = (await call('projects.list')).find((p) => p.name === 'Untitled')
     assert(existsSync(join(second.dir, 'compositions', 'end-card.html')), 'template files not copied')
     assert(existsSync(join(second.dir, 'studio', 'STORYBOARD.md')), 'template storyboard not copied')
     assert(!readFileSync(join(second.dir, 'studio', 'NOTES.md'), 'utf8').includes('Headline'), 'notes must start fresh')
@@ -241,7 +223,7 @@ try {
   })
 
   await check('insert a saved component into another project', async () => {
-    await nav('Library')
+    await nav('Animations')
     await page.getByRole('radio', { name: 'Components' }).click()
     await page.locator('[data-component="Logo end card"]').getByRole('button', { name: 'Add to project' }).click()
     await page.getByRole('combobox', { name: 'Project' }).click()
@@ -255,7 +237,7 @@ try {
   })
 
   await check('HyperFrames registry lists and installs an item', async () => {
-    await nav('Library')
+    await nav('Animations')
     await page.getByRole('radio', { name: 'HyperFrames registry' }).click()
     await page.getByTestId('registry-list').waitFor({ timeout: 90_000 })
     await page.getByLabel('Search the library').fill('directional wipe')
@@ -271,7 +253,7 @@ try {
     const logo = all.find((a) => a.projectId === project.id && a.name === 'logo.png')
     assert(logo && logo.usedIn.includes('compositions/end-card.html'), `usage ${JSON.stringify(logo?.usedIn)}`)
     // The library folder set in Settings is indexed in place; files already there are browsable at once.
-    await nav('Assets')
+    await nav('Media')
     await page.locator('[data-library-card="sting.wav"]').waitFor({ timeout: 15_000 })
     const sting = (await call('library.list')).find((i) => i.name === 'sting.wav')
     await call('library.update', { id: sting.id, tags: ['brand kit'] })

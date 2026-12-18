@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, root, work } from './harness.mjs'
+import { goTo, launch, newVideo, root, work } from './harness.mjs'
 
 for (const name of ['mode', 'mode-skip']) rmSync(join(work, name), { recursive: true, force: true })
 mkdirSync(join(work, 'media'), { recursive: true })
@@ -25,7 +25,7 @@ const check = async (title, fn) => {
   catch (error) { failed++; console.log(`FAIL ${title}: ${error.message.split('\n').slice(0, 3).join(' | ')}`); await s.shot(`mode-fail-${failed}`); await page.keyboard.press('Escape').catch(() => {}) }
 }
 const main = () => page.getByRole('navigation', { name: 'Main' })
-const nav = async (label) => { await main().getByRole('button', { name: label, exact: true }).click(); await page.waitForTimeout(600) }
+const nav = async (label) => { await goTo(page, label); await page.waitForTimeout(600) }
 const settings = () => s.call('settings.get')
 const businessSwitch = () => page.getByRole('switch', { name: /Business tools/ })
 
@@ -76,7 +76,7 @@ const both = async (file, label) => {
   await s.size(1600, 940)
 }
 const reload = async () => { await page.reload(); await main().waitFor(); await page.waitForTimeout(1500) }
-const PAGES = ['Home', 'Projects', 'Assets', 'Styles', 'Library', 'Editors', 'Render queue', 'Graph', 'Settings']
+const PAGES = ['Home', 'Projects', 'Media', 'Styles', 'Animations', 'Editors', 'Render queue', 'Graph', 'Settings']
 
 try {
   await s.size(1600, 940)
@@ -103,19 +103,7 @@ try {
 
   await check('a video is made with no client or price', async () => {
     await s.chooses([images[0]])
-    await page.getByRole('button', { name: 'New video' }).first().click()
-    await page.getByLabel('Project name').fill('Harbour teaser')
-    await page.getByLabel('Target length (seconds)').fill('2')
-    await scan('New video, format')
-    await s.shot('mode-new-video')
-    await page.getByRole('button', { name: 'Continue' }).click()
-    await page.getByLabel('Brief and script').fill('Two second teaser. Headline: Out to sea.')
-    await scan('New video, brief')
-    await page.getByRole('button', { name: 'Continue' }).click()
-    await page.getByRole('button', { name: 'Choose files' }).click()
-    await scan('New video, footage')
-    await page.getByRole('button', { name: 'Create project' }).click()
-    await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
+    await newVideo(page, { name: 'Harbour teaser', seconds: 2, footage: true, brief: 'Two second teaser. Headline: Out to sea.', look: async (what) => { await page.waitForTimeout(700); await scan(`Start, ${what}`); await s.shot(`mode-start-${what}`) } })
     await page.getByRole('button', { name: 'Play', exact: true }).and(page.locator(':not([disabled])')).waitFor({ timeout: 90_000 })
   })
   const [project] = await s.call('projects.list')
@@ -189,9 +177,9 @@ try {
   await reload()
 
   await check('Home with business off is about the videos', async () => {
-    await page.getByText('Recent projects').waitFor()
-    await page.getByText('1 video due this week.').waitFor()
-    for (const gone of ['Needs you', 'Your weeks', 'Open the graph', 'On the go', 'Editors ready']) assert(!(await page.locator('main').getByText(gone).count()), `${gone} is on Home`)
+    assert(await page.locator('[data-cover]').count() === 4, 'a cover for each video')
+    await page.getByLabel('Due in 2d').waitFor()
+    assert(!(await page.getByRole('button', { name: /needs you/i }).count()), 'the bell is on Home')
     await scan('Home')
     await both('home-off', 'Home')
   })
@@ -217,7 +205,7 @@ try {
     await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Business', exact: true }).waitFor({ timeout: 3000 })
     await both('settings-on', 'Settings')
     await nav('Home')
-    for (const back of ['Needs you', 'Your weeks', 'On the go', 'Editors ready', 'Open the graph']) await page.locator('main').getByText(back).first().waitFor({ timeout: 3000 })
+    await page.getByRole('button', { name: /needs you/i }).waitFor({ timeout: 3000 })
     assert((await search('new client')).some((t) => /Create a client/.test(t)), 'no Create a client command')
   })
 
@@ -230,7 +218,10 @@ try {
     await s.call('projects.update', { id: project.id, patch: { client: 'Northwind Audio', clientId: client.id, price: 500 } })
     before = await saved()
     await reload()
-    await page.getByText('Northwind Audio').first().waitFor()
+    await page.getByRole('button', { name: /^Needs you/ }).click()
+    for (const kind of ['invoice', 'prospect', 'deadline']) await page.locator(`[data-reminder="${kind}"]`).first().waitFor()
+    await page.getByText('Your weeks').waitFor()
+    await page.keyboard.press('Escape')
     await both('home-on', 'Home')
     const kinds = (await s.call('business.reminders', { days: 7 })).map((r) => r.kind)
     assert(kinds.includes('invoice') && kinds.includes('prospect') && kinds.includes('deadline'), kinds.join())

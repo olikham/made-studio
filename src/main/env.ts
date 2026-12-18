@@ -42,6 +42,8 @@ export const hyperframesCli = join(appRoot, 'node_modules', 'hyperframes', 'bin'
 /** Node options for every HyperFrames run: wait for files a virus scanner holds for a moment. */
 export const hyperframesNodeArgs = ['--import', pathToFileURL(join(appRoot, 'resources', 'retry-locks.mjs')).href]
 export const gsapFile = join(appRoot, 'node_modules', 'gsap', 'dist', 'gsap.min.js')
+/** The fonts videos can use: see src/shared/fonts.ts. */
+export const fontsDir = join(appRoot, 'resources', 'fonts')
 export const hyperframesSkills = join(appRoot, 'node_modules', 'hyperframes', 'dist', 'skills')
 
 export function log(level: 'info' | 'error', message: string, detail?: unknown): void {

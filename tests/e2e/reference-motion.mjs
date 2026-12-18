@@ -31,7 +31,9 @@ try {
   await call('references.add', { projectId: project.id, paths: clips })
   await page.evaluate((id) => localStorage.setItem('last-project', id), project.id)
   await page.reload()
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Main' }).waitFor()
+  await page.waitForTimeout(800)
+  await page.keyboard.press('Control+3')
   await page.getByTestId('agent-panel').waitFor({ timeout: 60_000 })
   // Sent straight away, while the references are still being studied.
   await page.getByPlaceholder('Tell the editor what to do').fill('Make the first cut like my references')

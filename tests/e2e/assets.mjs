@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
-import { launch, root, work } from './harness.mjs'
+import { goTo, launch, root, work } from './harness.mjs'
 
 const name = 'assets'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -45,8 +45,8 @@ try {
     BrowserWindow.getAllWindows()[0].webContents.startDrag = (item) => globalThis.__dragged.push(item.file)
   })
   const project = await call('projects.create', { ...base, name: 'Library teaser' })
-  await main().getByRole('button', { name: 'Assets', exact: true }).click()
-  await page.getByRole('heading', { name: 'Assets', level: 1 }).waitFor()
+  await goTo(page, 'Media')
+  await page.getByRole('heading', { name: 'Media', level: 1 }).waitFor()
 
   await check('an empty library explains itself and makes the category folders', async () => {
     await page.getByText('Your asset library').waitFor()
@@ -144,7 +144,7 @@ try {
   })
 
   await check('dragging a card hands the real file to Windows', async () => {
-    await card('logo.png').dragTo(page.getByRole('heading', { name: 'Assets', level: 1 }))
+    await card('logo.png').dragTo(page.getByRole('heading', { name: 'Media', level: 1 }))
     const dragged = await until(() => app.evaluate(() => globalThis.__dragged.at(-1)), 'native drag')
     assert(dragged.endsWith(join('Images', 'logo.png')), dragged)
   })
@@ -160,7 +160,7 @@ try {
   })
 
   await check('the editor has the library beside the project', async () => {
-    await main().getByRole('button', { name: 'Projects', exact: true }).click()
+    await goTo(page, 'Projects')
     await page.getByText('Library teaser').first().click()
     await page.getByRole('radio', { name: 'Library' }).click()
     const panel = page.getByTestId('library-compact')

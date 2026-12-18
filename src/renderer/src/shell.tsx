@@ -1,19 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { SpokenHit } from '@shared/transcript-search'
 import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
 import {
-  AudioLines, Bot, Briefcase, ChevronRight, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, Network, Palette,
-  PanelLeft, Clock, FileText, Plus, PoundSterling, Radar, Receipt, RotateCw, Scan, Scissors, Search, Send, Settings, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
+  AudioLines, Bot, Briefcase, ChevronDown, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, Network, Palette,
+  Clock, FileText, Plus, PoundSterling, Radar, Receipt, RotateCw, Scan, Scissors, Search, Send, Settings, Shapes, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
 import { keyLabel } from '@shared/shortcuts'
 import { api, attempt, cx, restart, roughAssembly, useApp, useBusiness, useShortcuts, type Page } from './lib'
-import { Button, IconButton, Kbd, Tip } from './ui'
+import { NEAR_LIMIT, peakUse } from '@shared/limits'
+import { Button, Tip } from './ui'
+import { preferredEditor } from './editors'
 import { startNewStyle } from './style-choice'
 import { importFootage } from './pages/actions'
 import { zoomToSelection } from './workspace/timeline'
 import { FOOTAGE_FOCUS, footageFocus } from './workspace/footage'
 import { openDialog } from './pages/money'
+import { importProject } from './pages/project-actions'
 import { useRecords } from './pages/business-ui'
 
 export const Mark = () => (
@@ -23,58 +26,91 @@ export const Mark = () => (
   </svg>
 )
 
-export function TitleBar() {
+/** A small arc of light round an icon: how far along, or how much is used. */
+function Arc({ value, tone = 'var(--accent)', children }: { value: number | null; tone?: string; children: ReactNode }) {
+  const r = 12.5, c = 2 * Math.PI * r
+  return (
+    <span className="relative flex size-7 items-center justify-center">
+      <svg width="28" height="28" aria-hidden className="absolute inset-0 -rotate-90">
+        <circle cx="14" cy="14" r={r} fill="none" stroke="var(--line)" strokeWidth="2" />
+        {value !== null && <circle cx="14" cy="14" r={r} fill="none" stroke={tone} strokeWidth="2" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.02, Math.min(1, value)))}
+          style={{ filter: `drop-shadow(0 0 4px ${tone})`, transition: 'stroke-dashoffset 600ms var(--ease-out-strong)' }} />}
+      </svg>
+      {children}
+    </span>
+  )
+}
+const corner = 'no-drag inline-flex size-8 items-center justify-center rounded-full text-fg-3 transition-colors duration-100 hover:bg-hover hover:text-fg aria-[current=page]:text-accent'
+
+/** What is happening now, at a glance: files being made, and how much AI allowance is used. */
+function Corner() {
+  const { page, renders, editors, settings } = useApp()
   const sc = useShortcuts()
-  const { projects, projectId, page, updateReady } = useApp()
-  const project = projects.find((p) => p.id === projectId)
+  const go = useApp.getState().go
+  const active = renders.filter((r) => r.status === 'queued' || r.status === 'rendering')
+  const now = active.find((r) => r.status === 'rendering')
+  const editor = editors?.find((e) => e.id === preferredEditor(editors, null, settings?.defaultEditor ?? ''))
+  const used = editor?.signedIn ? peakUse(editor.usage, Date.now()) : null
+  const rendering = now ? `Rendering ${now.projectName}, ${Math.round(now.progress)}%` : active.length ? `${active.length} waiting to render` : 'Render queue'
+  const allowance = !editor ? 'Editors' : !editor.signedIn ? `${editor.name} is not signed in` : used === null ? editor.name : `${editor.name}, ${Math.round(used * 100)}% used`
+  return (
+    <div className="flex items-center gap-1">
+      <Tip label="Search" keys={keyLabel(sc.palette)}>
+        <button type="button" aria-label="Search" className={corner} onClick={() => useApp.setState({ palette: true })}><Search size={15} /></button>
+      </Tip>
+      {renders.length > 0 && <Tip label={rendering}>
+        <button type="button" aria-label="Render queue" aria-current={page === 'renders' ? 'page' : undefined} className={cx(corner, active.length > 0 && '!text-accent')} onClick={() => go('renders')}>
+          <Arc value={now ? now.progress / 100 : null}><Film size={13} /></Arc>
+        </button>
+      </Tip>}
+      <Tip label={allowance}>
+        <button type="button" aria-label="Editors" aria-current={page === 'editors' ? 'page' : undefined} className={corner} onClick={() => go('editors')}>
+          <Arc value={used} tone={used !== null && used >= NEAR_LIMIT ? 'var(--bad)' : used !== null && used >= 0.8 ? 'var(--warn)' : undefined}>
+            <Bot size={14} />
+            {editor && !editor.signedIn && <span className="absolute -right-px -bottom-px size-2 rounded-full bg-warn" />}
+          </Arc>
+        </button>
+      </Tip>
+    </div>
+  )
+}
+
+export function TitleBar() {
+  const updateReady = useApp((s) => s.updateReady)
   return (
     // Right padding leaves room for the native window controls.
     <header className="drag flex h-11 shrink-0 items-center gap-2.5 pr-36 pl-4">
       <span className="drop-shadow-[0_0_10px_var(--accent)]"><Mark /></span>
       <span className="font-display text-[21px] leading-none tracking-[-0.01em]">Made <em className="text-fg-2">Studio</em></span>
-      <button
-        type="button" onClick={() => useApp.setState({ palette: true })}
-        className="glass no-drag absolute left-1/2 flex h-8 w-[min(420px,32vw)] -translate-x-1/2 items-center gap-2 rounded-full px-3.5 text-xs text-fg-3 transition-colors duration-100 hover:text-fg-2">
-        <Search size={13} /><span className="flex-1 text-left">Search or run a command</span><Kbd>{keyLabel(sc.palette)}</Kbd>
-      </button>
-      {updateReady && <Button size="sm" icon={RotateCw} className="no-drag ml-auto" onClick={restart}>Restart to update</Button>}
+      <span className="flex-1" />
+      {updateReady && <Button size="sm" icon={RotateCw} className="no-drag" onClick={restart}>Restart to update</Button>}
+      <Corner />
     </header>
   )
 }
 
-interface NavItem { page: Page; label: string; icon: LucideIcon }
-interface NavGroup { title: string | null; items: NavItem[] }
+interface NavItem { page: Page; label: string; icon: LucideIcon; /** Pages that belong to this one, so it stays lit on them. */ within?: Page[] }
 
-const GRAPH: NavItem = { page: 'graph', label: 'Graph', icon: Network }
-
-/** The making side of the app. Business pages sit in their own group below, closed until needed. */
-const GROUPS: NavGroup[] = [
-  { title: null, items: [
-    { page: 'home', label: 'Home', icon: House },
-    { page: 'projects', label: 'Projects', icon: FolderKanban },
-    { page: 'workspace', label: 'Editor', icon: Clapperboard }
-  ] },
-  { title: 'Make', items: [
-    { page: 'styles', label: 'Styles', icon: Palette },
-    { page: 'assets', label: 'Assets', icon: Images },
-    { page: 'templates', label: 'Library', icon: LayoutTemplate }
-  ] },
-  { title: 'Team', items: [
-    { page: 'editors', label: 'Editors', icon: Bot },
-    { page: 'renders', label: 'Render queue', icon: ListVideo }
-  ] }
+/** The three places you need. Everything else is one press of Ctrl+K away, or opens from what it belongs to. */
+const RAIL: NavItem[] = [
+  { page: 'home', label: 'Home', icon: House, within: ['projects'] },
+  { page: 'templates', label: 'Animations', icon: Shapes, within: ['styles'] },
+  { page: 'assets', label: 'Media', icon: Images }
 ]
+const SETTINGS: NavItem = { page: 'settings', label: 'Settings', icon: Settings }
 const BUSINESS: NavItem[] = [
   { page: 'clients', label: 'Clients', icon: Users },
   { page: 'opportunities', label: 'Opportunities', icon: Radar },
   { page: 'outreach', label: 'Outreach', icon: Send },
   { page: 'portfolio', label: 'Portfolio', icon: Briefcase },
-  { page: 'finances', label: 'Finances', icon: PoundSterling },
-  GRAPH
+  { page: 'finances', label: 'Finances', icon: PoundSterling }
 ]
-/** With business off its group is gone, and the graph, which every editor has, sits under Make. */
-const groupsFor = (business: boolean): NavGroup[] => business ? GROUPS : GROUPS.map((g) => (g.title === 'Make' ? { ...g, items: [...g.items, GRAPH] } : g))
-const navFor = (business: boolean): NavItem[] => [...groupsFor(business).flatMap((g) => g.items), ...(business ? BUSINESS : [])]
+/** Every page, for the command menu. */
+const pagesFor = (business: boolean): NavItem[] => [
+  RAIL[0], { page: 'projects', label: 'Projects', icon: FolderKanban }, ...RAIL.slice(1), { page: 'styles', label: 'Styles', icon: Palette },
+  { page: 'editors', label: 'Editors', icon: Bot }, { page: 'renders', label: 'Render queue', icon: ListVideo }, { page: 'graph', label: 'Graph', icon: Network },
+  ...(business ? BUSINESS : []), SETTINGS
+]
 
 export const toggleSidebar = () => {
   const collapsed = !useApp.getState().navCollapsed
@@ -84,80 +120,55 @@ export const toggleSidebar = () => {
 
 export function Sidebar() {
   const sc = useShortcuts()
-  const { page, navCollapsed, renders, projectId } = useApp()
-  // The editor needs every pixel: the nav shrinks to its icon rail there.
-  const forced = page === 'workspace'
-  const collapsed = navCollapsed || forced
+  const { page, navCollapsed } = useApp()
+  // The editor needs every pixel: the labels go there.
+  const bare = navCollapsed || page === 'workspace'
   const business = useBusiness()
   const onBusiness = BUSINESS.some((b) => b.page === page)
   const [businessOpen, setBusinessOpen] = useState(() => localStorage.getItem('business-open') === '1')
   const showBusiness = business && (businessOpen || onBusiness)
-  const active = renders.filter((r) => r.status === 'queued' || r.status === 'rendering').length
-  const keys: Partial<Record<Page, string>> = { home: sc.home, projects: sc.projects, workspace: sc.editor, graph: sc.graph, settings: sc.settings }
+  const keys: Partial<Record<Page, string>> = { home: sc.home, settings: sc.settings }
 
-  const row = (item: NavItem, indent = false) => {
-    const disabled = item.page === 'workspace' && !projectId
-    const current = page === item.page
+  const look = (current: boolean) => cx('group relative flex w-full flex-col items-center justify-center gap-1 rounded-xl text-[10.5px] leading-none font-medium transition-colors duration-150', bare ? 'h-10' : 'h-14',
+    current ? 'text-accent [background:radial-gradient(90%_120%_at_50%_0%,color-mix(in_oklab,var(--accent)_24%,transparent),transparent_75%)]' : 'text-fg-3 hover:bg-raised/60 hover:text-fg')
+  const icon = (Icon: LucideIcon, current: boolean) => (
+    <Icon size={19} strokeWidth={1.6} className={cx('transition-transform duration-300 ease-out-strong group-hover:-translate-y-0.5 group-hover:scale-110', current && 'drop-shadow-[0_0_8px_var(--accent)]')} />
+  )
+  const row = (item: NavItem) => {
+    const current = page === item.page || !!item.within?.includes(page)
     const button = (
-      <button
-        type="button" disabled={disabled} aria-label={item.label} aria-current={current ? 'page' : undefined}
-        onClick={() => useApp.getState().go(item.page)}
-        className={cx('relative flex h-8.5 w-full items-center gap-3 rounded-lg px-2.5 text-[13.5px] transition-colors duration-150 disabled:opacity-35',
-          collapsed ? 'justify-center' : indent && 'pl-3',
-          current
-            ? 'font-medium text-fg [background:linear-gradient(90deg,color-mix(in_oklab,var(--accent)_17%,transparent),color-mix(in_oklab,var(--accent)_3%,transparent))] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_18%,transparent)] before:absolute before:top-2 before:bottom-2 before:-left-2 before:w-[3px] before:rounded-r-full before:bg-accent before:shadow-[0_0_14px_2px_var(--accent)]'
-            : 'text-fg-2 hover:bg-raised/70 hover:text-fg')}>
-        <item.icon size={16} strokeWidth={current ? 2 : 1.75} className={current ? 'text-accent drop-shadow-[0_0_6px_var(--accent)]' : 'text-fg-3'} />
-        {!collapsed && <span className="flex-1 truncate text-left">{item.label}</span>}
-        {item.page === 'renders' && active > 0 && (collapsed
-          ? <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-accent" />
-          : <span className="tnum rounded-full bg-accent-soft px-1.5 text-2xs text-accent">{active}</span>)}
+      <button type="button" aria-label={item.label} aria-current={page === item.page ? 'page' : undefined} onClick={() => useApp.getState().go(item.page)} className={look(current)}>
+        {current && <span aria-hidden className="absolute top-1/2 -left-2 h-6 w-[3px] -translate-y-1/2 rounded-r-full bg-accent shadow-[0_0_14px_2px_var(--accent)]" />}
+        {icon(item.icon, current)}
+        {!bare && <span className="max-w-full truncate">{item.label}</span>}
       </button>
     )
-    return (
-      <li key={item.page} className="relative">
-        {collapsed ? <Tip label={item.label} keys={keys[item.page] && keyLabel(keys[item.page]!)} side="right">{button}</Tip> : button}
-      </li>
-    )
+    return <li key={item.page}>{bare ? <Tip label={item.label} keys={keys[item.page] && keyLabel(keys[item.page]!)} side="right">{button}</Tip> : button}</li>
   }
-  const heading = (title: string) => collapsed
-    ? <li key={title} aria-hidden className="mx-2 my-2 h-px bg-line" />
-    : <li key={title} className="flex items-center gap-2 px-2.5 pt-5 pb-2 text-2xs font-medium tracking-[0.06em] text-fg-4 uppercase">{title}<span className="h-px flex-1 bg-gradient-to-r from-line to-transparent" /></li>
 
   return (
-    <nav aria-label="Main" className={cx('glass mb-2 ml-2 flex shrink-0 flex-col overflow-hidden rounded-[20px] p-2.5', collapsed ? 'w-16' : 'w-60')}>
-      <button type="button" onClick={() => useApp.setState({ newProject: true })} aria-label="New video"
-        className={cx('halo group relative mb-4 flex h-10 shrink-0 items-center gap-2.5 rounded-xl bg-accent font-semibold text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_8px_28px_-8px_var(--accent)] transition-[transform,box-shadow] duration-200 ease-out-strong hover:shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_10px_36px_-6px_var(--accent)] active:scale-[0.98]',
-          collapsed ? 'justify-center' : 'px-3')}>
-        {/* A slow sheen crosses the button on hover. */}
-        <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
-          <span className="absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-[linear-gradient(90deg,transparent,oklch(1_0_0/35%),transparent)] opacity-0 transition-[transform,opacity] duration-700 ease-out-strong group-hover:translate-x-[320%] group-hover:opacity-100" />
-        </span>
-        <Plus size={17} strokeWidth={2.5} />
-        {!collapsed && <><span className="flex-1 text-left">New video</span><kbd className="rounded-sm bg-on-accent/12 px-1 font-sans text-2xs font-medium">{keyLabel(sc.newProject)}</kbd></>}
-      </button>
+    <nav aria-label="Main" className={cx('glass mb-2 ml-2 flex shrink-0 flex-col overflow-hidden rounded-[20px] p-2', bare ? 'w-14' : 'w-[84px]')}>
+      <Tip label="New video" keys={keyLabel(sc.newProject)} side="right">
+        <button type="button" onClick={() => useApp.setState({ newProject: true })} aria-label="New video"
+          className="halo group mx-auto mt-1 mb-3 flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_8px_28px_-8px_var(--accent)] transition-[transform,box-shadow] duration-200 ease-out-strong hover:shadow-[inset_0_1px_0_oklch(1_0_0/30%),0_10px_36px_-4px_var(--accent)] active:scale-[0.96]">
+          <Plus size={19} strokeWidth={2.4} className="transition-transform duration-500 ease-out-strong group-hover:rotate-90" />
+        </button>
+      </Tip>
       {/* Only the page list scrolls: New video and Settings stay in view in a short window. */}
-      <div className="no-scrollbar -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-      <ul className="flex flex-col gap-px">
-        {groupsFor(business).map((g) => [g.title && heading(g.title), ...g.items.map((i) => row(i))])}
-        {business && collapsed && <li aria-hidden className="mx-2 my-2 h-px bg-line" />}
-        {business && <li className={collapsed ? '' : 'pt-3'}>
-          <button type="button" aria-expanded={showBusiness} onClick={() => { localStorage.setItem('business-open', businessOpen ? '0' : '1'); setBusinessOpen(!businessOpen) }}
-            aria-label="Business" disabled={onBusiness}
-            className={cx('group flex w-full items-center gap-1 rounded-md transition-colors duration-100 disabled:hover:bg-transparent',
-              collapsed ? 'h-8.5 justify-center hover:bg-raised/70' : 'h-7 px-2.5 text-2xs font-medium tracking-[0.06em] text-fg-4 uppercase hover:text-fg-2')}>
-            {collapsed
-              ? <Briefcase size={16} strokeWidth={1.75} className="text-fg-3" />
-              : <><span className="text-left">Business</span><ChevronRight size={12} className={cx('opacity-70 transition-[transform,opacity] duration-150 ease-out-strong group-hover:opacity-100', showBusiness && 'rotate-90')} /><span className="h-px flex-1 bg-gradient-to-r from-line to-transparent" /></>}
-          </button>
-        </li>}
-        {showBusiness && BUSINESS.map((i) => row(i))}
-      </ul>
+      <div className="no-scrollbar -mx-2 min-h-0 flex-1 overflow-y-auto px-2">
+        <ul className="flex flex-col gap-1">
+          {RAIL.map(row)}
+          {business && <li>
+            <button type="button" aria-expanded={showBusiness} aria-label="Business" disabled={onBusiness} className={look(false)}
+              onClick={() => { localStorage.setItem('business-open', businessOpen ? '0' : '1'); setBusinessOpen(!businessOpen) }}>
+              {icon(Briefcase, false)}
+              {!bare && <span className="flex items-center gap-0.5">Business<ChevronDown size={10} className={cx('transition-transform duration-150 ease-out-strong', showBusiness && 'rotate-180')} /></span>}
+            </button>
+          </li>}
+          {showBusiness && BUSINESS.map(row)}
+        </ul>
       </div>
-      <ul className="shrink-0 pt-1">{row({ page: 'settings', label: 'Settings', icon: Settings })}</ul>
-      <div className={cx('mt-1 flex', collapsed ? 'justify-center' : 'justify-end', forced && 'hidden')}>
-        <IconButton label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} keys={keyLabel(sc.toggleNav)} icon={PanelLeft} side="right" onClick={toggleSidebar} />
-      </div>
+      <ul className="shrink-0 pt-1">{row(SETTINGS)}</ul>
     </nav>
   )
 }
@@ -214,12 +225,7 @@ export function CommandMenu() {
                 {current && entry(`Import footage into ${current.name}`, Upload, () => importFootage(current.id))}
                 {current && entry('Zoom the timeline to the selection', Scan, () => { app().go('workspace', current.id); setTimeout(zoomToSelection, 50) }, keyLabel(sc.zoomSelection), 'zoom timeline fit selection range clip')}
                 {current && entry(`Rough assembly of ${current.name}`, Scissors, () => roughAssembly(current.id), undefined, 'rough assembly cut silences pauses fillers talking head first cut')}
-                {entry('Import an existing HyperFrames project', FolderOpen, async () => {
-                  const dir = await api('dialog.folder', { title: 'Choose a HyperFrames project folder' })
-                  if (!dir) return
-                  const project = await attempt(() => api('projects.import', { dir }), 'Import failed')
-                  if (project) { await app().loadProjects(); app().go('workspace', project.id) }
-                })}
+                {entry('Import an existing HyperFrames project', FolderOpen, importProject)}
                 {entry('Make a new style', Palette, startNewStyle, undefined, 'style new create editing look examples training')}
                 {entry('Add or manage editors', Users, () => app().go('editors'), undefined, 'editors accounts sign in claude chatgpt codex usage limits')}
                 {business && <>
@@ -261,8 +267,7 @@ export function CommandMenu() {
                 </Command.Group>
               )}
               <Command.Group heading="Go to">
-                {[...navFor(business).filter((n) => n.page !== 'workspace'), { page: 'settings' as Page, label: 'Settings', icon: Settings }]
-                  .map((n) => entry(n.label, n.icon, () => app().go(n.page), undefined, `go ${n.label}`))}
+                {pagesFor(business).map((n) => entry(n.label, n.icon, () => app().go(n.page), undefined, `go ${n.label}`))}
               </Command.Group>
             </Command.List>
           </Command>

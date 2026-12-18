@@ -499,14 +499,12 @@ export function LibraryBrowser({ compact, projectId: fixedProject, onAdded }: { 
         </div>
       ) : !all.length ? (
         compact ? (
-          <Empty icon={Library} title="The library is empty" action={<Button size="sm" icon={FolderOpen} onClick={() => useApp.getState().go('assets')}>Open Assets</Button>}>
+          <Empty icon={Library} title="The library is empty" action={<Button size="sm" icon={FolderOpen} onClick={() => useApp.getState().go('assets')}>Open Media</Button>}>
             Add fonts, music, sound effects and reference videos once, then use them in any project.
           </Empty>
         ) : (
           <Empty big icon={Library} title="Your asset library"
-            action={<><Button variant="primary" icon={FilePlus2} onClick={() => void addToLibrary()}>Add files</Button><Button icon={FolderOpen} onClick={() => void attempt(() => api('library.reveal', {}))}>Open the library folder</Button></>}>
-            Drop fonts, reference videos, images, music and sound effects here. They are filed by type in one folder and every project can use them.
-          </Empty>
+            action={<><Button variant="primary" icon={FilePlus2} onClick={() => void addToLibrary()}>Add files</Button><Button icon={FolderOpen} onClick={() => void attempt(() => api('library.reveal', {}))}>Open the library folder</Button></>} />
         )
       ) : !shown.length ? (
         <Empty icon={Library} title="Nothing matches" action={<Button size="sm" onClick={() => { setQuery(''); setFolder(null); setTag(null); setScope('all') }}>Show everything</Button>}>

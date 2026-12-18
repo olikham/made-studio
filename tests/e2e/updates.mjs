@@ -8,7 +8,7 @@ import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { launch, root, work } from './harness.mjs'
+import { goTo, launch, root, work } from './harness.mjs'
 
 const name = 'updates'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -49,8 +49,8 @@ await check('a new build is announced, with a button that stays', async () => {
 await check('the title bar still fits at the smallest window', async () => {
   await s.size(1100, 700)
   await page.waitForTimeout(400)
-  const b = await button.boundingBox(), search = await page.getByRole('button', { name: /Search or run a command/ }).boundingBox()
-  assert(b.x > search.x + search.width && b.x + b.width <= 1100 - 136, JSON.stringify({ b, search }))
+  const b = await button.boundingBox(), search = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox()
+  assert((b.x >= search.x + search.width || search.x >= b.x + b.width) && Math.max(b.x + b.width, search.x + search.width) <= 1100 - 136, JSON.stringify({ b, search }))
   await s.shot('u-02-small')
 })
 await check('it is said once, not on every check', async () => {
@@ -75,7 +75,7 @@ await check('with a render going it asks first, and Not yet keeps working', asyn
 await check('a page replaced by the new build offers a restart instead of an error', async () => {
   // Playwright cannot block file: pages, so the app's own session refuses this one.
   await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest({ urls: ['file:///*'] }, (d, done) => done({ cancel: /renders-[^/]*\.js$/.test(d.url) })))
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Render queue' }).click()
+  await goTo(page, 'Render queue')
   await page.getByText('Made Studio was updated while it was open.').waitFor({ timeout: 10_000 })
   await s.shot('u-03-page')
   await page.getByRole('button', { name: 'Restart', exact: true }).click()

@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
-import { toast } from 'sonner'
-import { Archive, Columns3, FileArchive, Copy, Ellipsis, FolderOpen, LayoutGrid, List, Pencil, Plus, Trash2, FolderInput, Clapperboard } from 'lucide-react'
+import { Columns3, Ellipsis, LayoutGrid, List, Plus, FolderInput, Clapperboard } from 'lucide-react'
 import { statusLabel } from '@shared/mode'
 import { PROJECT_STATUSES, type Project, type ProjectStatus } from '@shared/types'
-import { ago, api, attempt, cx, deadlineText, money, useApp, useBusiness } from '../lib'
-import { Button, ContextMenu, Dialog, Empty, Input, Menu, Page, Segmented, Select, Status, StatusDot, statusOptions, type MenuEntry } from '../ui'
+import { ago, cx, deadlineText, money, useApp, useBusiness } from '../lib'
+import { Button, ContextMenu, Empty, Input, Menu, Page, Segmented, Select, Status, StatusDot, statusOptions } from '../ui'
 import { useAssets } from './assets'
-import { ARCHIVABLE, formatBytes } from '@shared/storage'
+import { importProject, setStatus, useProjectActions } from './project-actions'
 
 type View = 'list' | 'grid' | 'board'
 
@@ -50,33 +49,12 @@ export function Projects() {
   const [view, setView] = useState<View>((localStorage.getItem('project-view') as View) || 'grid')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'open' | 'all' | ProjectStatus>('open')
-  const [renaming, setRenaming] = useState<Project | null>(null)
-  const [removing, setRemoving] = useState<Project | null>(null)
-  const [zipping, setZipping] = useState<Project | null>(null)
-  const [zipBusy, setZipBusy] = useState(false)
-  const [name, setName] = useState('')
-  const reload = () => useApp.getState().loadProjects()
+  const { menu, dialogs } = useProjectActions()
 
   const shown = useMemo(() => projects.filter((p) =>
     (filter === 'all' || (filter === 'open' ? p.status !== 'archived' : p.status === filter)) &&
     `${p.name} ${business ? p.client : ''} ${p.type}`.toLowerCase().includes(query.trim().toLowerCase())), [projects, query, filter, business])
 
-  const setStatus = async (p: Project, status: ProjectStatus) => {
-    await attempt(() => api('projects.update', { id: p.id, patch: { status } }), 'Status not changed')
-    await reload()
-  }
-  const menu = (p: Project): MenuEntry[] => [
-    { label: 'Open in editor', icon: Clapperboard, onSelect: () => useApp.getState().go('workspace', p.id) },
-    { label: 'Rename', icon: Pencil, onSelect: () => { setName(p.name); setRenaming(p) } },
-    { label: 'Duplicate', icon: Copy, onSelect: async () => { if (await attempt(() => api('projects.duplicate', { id: p.id }), 'Could not duplicate')) { toast.success('Project duplicated'); await reload() } } },
-    { label: 'Show folder', icon: FolderOpen, onSelect: () => void attempt(() => api('shell.openPath', { path: p.dir })) },
-    p.status === 'archived'
-      ? { label: 'Unarchive', icon: Archive, onSelect: () => void setStatus(p, 'editing') }
-      : { label: 'Archive', icon: Archive, onSelect: () => void setStatus(p, 'archived') },
-    ...(ARCHIVABLE.includes(p.status) ? [{ label: 'Archive to a zip…', icon: FileArchive, onSelect: () => setZipping(p) } as MenuEntry] : []),
-    'separator',
-    { label: 'Delete', icon: Trash2, danger: true, onSelect: () => setRemoving(p) }
-  ]
   const more = (p: Project) => <span onClick={(e) => e.stopPropagation()}><Menu items={menu(p)} trigger={<button type="button" aria-label={`Actions for ${p.name}`} className="inline-flex size-6 items-center justify-center rounded-sm text-fg-3 hover:bg-raised hover:text-fg"><Ellipsis size={15} /></button>} /></span>
   const open = (p: Project) => ({
     role: 'button', tabIndex: 0, onClick: () => useApp.getState().go('workspace', p.id),
@@ -115,12 +93,7 @@ export function Projects() {
         options={[{ value: 'open', label: 'Not archived' }, { value: 'all', label: 'All projects' }, ...statusOptions(business)]} />
       <Segmented label="View" value={view} onChange={(v) => { setView(v); localStorage.setItem('project-view', v) }}
         options={[{ value: 'list', label: 'List', icon: List }, { value: 'grid', label: 'Grid', icon: LayoutGrid }, { value: 'board', label: 'Board', icon: Columns3 }]} />
-      <Button icon={FolderInput} onClick={async () => {
-        const dir = await api('dialog.folder', { title: 'Choose a HyperFrames project folder' })
-        if (!dir) return
-        const project = await attempt(() => api('projects.import', { dir }), 'Import failed')
-        if (project) { await reload(); useApp.getState().go('workspace', project.id) }
-      }}>Import</Button>
+      <Button icon={FolderInput} onClick={() => void importProject()}>Import</Button>
       <Button variant="primary" icon={Plus} onClick={() => useApp.setState({ newProject: true })}>New video</Button>
     </>}>
       {!shown.length ? (
@@ -162,43 +135,7 @@ export function Projects() {
         </div>
       )}
 
-      <Dialog open={!!renaming} onClose={() => setRenaming(null)} title="Rename project" description="The folder name stays the same."
-        footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={async () => {
-          await attempt(() => api('projects.update', { id: renaming!.id, patch: { name } }), 'Not renamed'); setRenaming(null); await reload()
-        }}>Rename</Button></>}>
-        <Input autoFocus aria-label="Project name" value={name} onChange={(e) => setName(e.target.value)} />
-      </Dialog>
-      <Dialog open={!!removing} onClose={() => setRemoving(null)} title={`Delete ${removing?.name ?? 'project'}?`}
-        description="Removing it from Made Studio deletes its conversation, markers and render history."
-        footer={<>
-          <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
-          {[false, true].map((deleteFiles) => (
-            <Button key={String(deleteFiles)} variant="danger" onClick={async () => {
-              await attempt(() => api('projects.remove', { id: removing!.id, deleteFiles }), 'Not deleted'); setRemoving(null); await reload()
-              if (useApp.getState().projectId === removing!.id) useApp.setState({ projectId: null })
-            }}>{deleteFiles ? 'Delete and move files to Recycle Bin' : 'Remove, keep files'}</Button>
-          ))}
-        </>}>
-        <p className="selectable font-mono text-xs break-all text-fg-3">{removing?.dir}</p>
-      </Dialog>
-      <Dialog open={!!zipping} onClose={() => { if (!zipBusy) setZipping(null) }} title={`Archive ${zipping?.name ?? 'project'} to a zip?`}
-        description="Its files, checkpoint history, conversations and render list go into one zip in the archive folder. The zip is checked, then the project folder moves to the Recycle Bin and the project leaves this list. Restore it any time from Settings → Storage."
-        footer={<>
-          <Button variant="ghost" disabled={zipBusy} onClick={() => setZipping(null)}>Cancel</Button>
-          <Button variant="primary" busy={zipBusy} onClick={async () => {
-            const p = zipping!
-            setZipBusy(true)
-            const info = await attempt(() => api('storage.archive', { id: p.id }), 'Not archived')
-            setZipBusy(false)
-            if (!info) return
-            setZipping(null)
-            if (useApp.getState().projectId === p.id) useApp.setState({ projectId: null })
-            await reload()
-            toast.success(`${p.name} archived`, { description: `${formatBytes(info.size)} · ${info.path}` })
-          }}>Archive</Button>
-        </>}>
-        <p className="text-xs text-fg-3">Installed packages and caches are left out; they are rebuilt when the project is restored.</p>
-      </Dialog>
+      {dialogs}
     </Page>
   )
 }
