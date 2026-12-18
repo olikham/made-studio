@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { Project } from '@shared/types'
 import { api, attempt, useApp } from '../lib'
-import { Button, Dialog, Field, Input, Select, Switch, Textarea } from '../ui'
+import { Button, Dialog, Field, Input, Quiet, Select, Switch, Textarea } from '../ui'
 
 export const parseTags = (text: string) => [...new Set(text.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 12)
 
@@ -33,20 +33,19 @@ export function SaveTemplateDialog({ open, project, onClose, onSaved }: { open: 
     toast.dismiss(id)
     setBusy(false)
     if (!saved) return
-    toast.success(`Saved “${saved.name}”`, { description: `${saved.files} files. It is on the New screen.` })
+    toast.success(`Saved “${saved.name}”`, { description: 'Find it in the Library, under Templates.' })
     onClose(); onSaved?.()
   }
   return (
-    <Dialog open={open} onClose={onClose} title="Save as template" description="Copies the compositions, styles and notes so new videos can start from them. Revisions, renders and agent files stay behind."
+    <Dialog open={open} onClose={onClose} title="Save as template"
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!name.trim() || !source} onClick={save}>Save template</Button></>}>
-      <div className="flex flex-col gap-3">
+      <Quiet value={true}><div className="flex flex-col gap-3">
         {!project && <ProjectSelect value={projectId} onChange={setProjectId} />}
-        <Field label="Template name"><Input autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Name"><Input autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="What it is for"><Textarea rows={2} value={description} maxLength={2000} placeholder="Vertical product teaser with kinetic headline and end card" onChange={(e) => setDescription(e.target.value)} /></Field>
         <Field label="Tags" hint="Separate with commas."><Input value={tags} placeholder="product, vertical, kinetic type" onChange={(e) => setTags(e.target.value)} /></Field>
         <Switch checked={media} onChange={setMedia} label="Include images, audio, fonts and short video" hint="Video files over 100 MB are always left out. Turn off for footage you must not reuse." />
-        {source && <p className="tnum text-2xs text-fg-3">{source.width}×{source.height} · {source.fps} fps · {source.duration}s. Videos made from it keep this size and length.</p>}
-      </div>
+      </div></Quiet>
     </Dialog>
   )
 }
@@ -79,15 +78,15 @@ export function SaveComponentDialog({ open, project, onClose, onSaved }: { open:
     onClose(); onSaved?.()
   }
   return (
-    <Dialog open={open} onClose={onClose} title="Save a component" description="Saves a sub-composition (a file in compositions/) and the assets it uses, to reuse in other videos."
+    <Dialog open={open} onClose={onClose} title="Save a component"
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!file || !name.trim()} onClick={save}>Save component</Button></>}>
       <div className="flex flex-col gap-3">
         {!project && <ProjectSelect value={projectId} onChange={setProjectId} />}
-        {files?.length === 0 ? <p className="text-xs text-fg-3">This project has no files in compositions/. Ask the editor to split a scene into its own sub-composition first, for example “Move the end card into compositions/end-card.html”.</p> : (
-          <Field label="Composition file"><Select label="Composition file" value={file} onChange={setFile} options={(files ?? []).map((f) => ({ value: f, label: f }))} disabled={!files} /></Field>
+        {files?.length === 0 ? <p className="text-xs text-fg-3">Nothing here can be saved yet. Ask the editor to put a scene in a file of its own first, for example “Move the end card into its own file”.</p> : (
+          <Field label="Scene"><Select label="Scene" value={file} onChange={setFile} options={(files ?? []).map((f) => ({ value: f, label: f }))} disabled={!files} /></Field>
         )}
         <Field label="Name"><Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Description"><Textarea rows={2} value={description} maxLength={2000} placeholder="Logo end card with tagline, 3 seconds" onChange={(e) => setDescription(e.target.value)} /></Field>
+        <Field label="What it is for"><Textarea rows={2} value={description} maxLength={2000} placeholder="Logo end card with tagline, 3 seconds" onChange={(e) => setDescription(e.target.value)} /></Field>
         <Field label="Tags" hint="Separate with commas."><Input value={tags} onChange={(e) => setTags(e.target.value)} /></Field>
       </div>
     </Dialog>

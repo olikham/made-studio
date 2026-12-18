@@ -1,7 +1,7 @@
 # Visual first: composing a video from animations
 
 **2026-12-17. Ollie approved the look and asked for stage 1, keeping the living background, the mouse trail and the
-animations, then stages 2, 3 and 4. Stages 1 to 4 are built. Stages 5 and 6 are not.**
+animations, then stages 2, 3, 4 and 5. Stages 1 to 5 are built. Stage 6 is not.**
 Lines marked *(my call)* are proposals Ollie has not discussed.
 
 ## Why
@@ -162,6 +162,21 @@ building *(my calls)*:
   whose words are missing or cut off is never used; the scene stays shown whole and the shape says why.
 - The full editor keeps its own render box, for GPU, 4K and hook variants.
 - **Not built:** an editor that watches the whole video and adjusts its joins and pace by itself.
+
+**Stage 5 as built:** every remaining row of the table above except Business tools. Measured words:
+Media 3, Animations 11, Templates 11, Styles 6, Exports 4, the accounts list 7, Settings 7, and at most 39 in any place
+inside it (Shortcuts). The first open shows under 20. Choices made while building
+*(my calls)*:
+- Nothing is asked on first open. The name is a box in Settings › You.
+- With no videos yet and an approved animation in the library, Home plays up to four of them, one of each kind first.
+  One press makes a wide video of them in Compose. The scenes are the approved samples, so no editor is asked.
+- **No animations are included yet:** only Ollie adds them. Once some are approved,
+  `node scripts/include-animations.mjs` lists them and `node scripts/include-animations.mjs "Name"` puts one in
+  `resources/animations`, which every copy of the app adds to its library once. References, their names and notes are
+  never copied, and a sample that was flagged as too close to a reference is left out.
+- Help that was a sentence under a setting now shows when its name is pointed at, and is still read by screen readers.
+- The lists of what is always automatic and what is always left to the user are in the guide, not in Settings.
+- Components and the registry are **Blocks** in the full editor.
 
 1. **Start, Home and the sidebar,** plus the word-limit test. Until stage 2, Start opens today's editor.
 2. **Compose:** the animation tray, scenes, the shared look, editing words, other takes. This is the product.

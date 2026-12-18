@@ -17,7 +17,6 @@ import { Workspace } from './workspace'
 import { EditorsDialog } from './editors'
 import { Clients } from './pages/clients'
 import { BusinessDialogs } from './pages/money'
-import { Welcome } from './pages/welcome'
 
 // Pages used less often load on first visit, so the editor and Home open sooner.
 const lazyPage = <K extends string>(load: () => Promise<Record<K, () => ReactNode>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })))
@@ -28,7 +27,6 @@ const Opportunities = lazyPage(() => import('./pages/opportunities'), 'Opportuni
 const Outreach = lazyPage(() => import('./pages/outreach'), 'Outreach')
 const Portfolio = lazyPage(() => import('./pages/portfolio'), 'Portfolio')
 const Finances = lazyPage(() => import('./pages/finances'), 'Finances')
-const EditorsPage = lazyPage(() => import('./pages/editors'), 'EditorsPage')
 const Styles = lazyPage(() => import('./pages/styles'), 'Styles')
 const GraphView = lazyPage(() => import('./graph'), 'GraphView')
 
@@ -146,7 +144,6 @@ function App() {
               {page === 'projects' && <Projects />}
               {page === 'workspace' && (projectId ? <Workspace key={projectId} projectId={projectId} /> : <Home />)}
               {page === 'assets' && <AssetsPage />}
-              {page === 'renders' && <Renders />}
               {page === 'settings' && <SettingsPage />}
               {page === 'templates' && <Templates />}
               {page === 'clients' && <Clients />}
@@ -154,7 +151,6 @@ function App() {
               {page === 'outreach' && <Outreach />}
               {page === 'portfolio' && <Portfolio />}
               {page === 'finances' && <Finances />}
-              {page === 'editors' && <EditorsPage />}
               {page === 'styles' && <Styles />}
               </div>
               </Suspense>
@@ -163,9 +159,9 @@ function App() {
       </div>
       <CommandMenu />
       <Start />
+      <Boundary page={page}><Suspense fallback={null}><Renders /></Suspense></Boundary>
       <EditorsDialog />
       {settings.businessTools && <BusinessDialogs />}
-      <Welcome />
     </div>
   )
 }

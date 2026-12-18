@@ -2,15 +2,17 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { SpokenHit } from '@shared/transcript-search'
 import { Command } from 'cmdk'
 import { Dialog } from '@base-ui/react/dialog'
+import { Popover } from '@base-ui/react/popover'
 import {
-  AudioLines, Bot, Briefcase, ChevronDown, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, ListVideo, Moon, Network, Palette,
+  AudioLines, Bot, Briefcase, ChevronDown, Clapperboard, Film, FolderKanban, FolderOpen, House, Images, LayoutTemplate, Moon, Network, Palette,
   Clock, FileText, Plus, PoundSterling, Radar, Receipt, RotateCw, Scan, Scissors, Search, Send, Settings, Shapes, ShieldCheck, Sun, Upload, UserPlus, Users, type LucideIcon
 } from 'lucide-react'
 import { keyLabel } from '@shared/shortcuts'
-import { api, attempt, cx, restart, roughAssembly, useApp, useBusiness, useShortcuts, type Page } from './lib'
+import { ago, api, attempt, cx, openSettings, openTemplates, restart, roughAssembly, useApp, useBusiness, useShortcuts, type Page } from './lib'
 import { NEAR_LIMIT, peakUse } from '@shared/limits'
 import { Button, Tip } from './ui'
-import { preferredEditor } from './editors'
+import { Monogram, preferredEditor } from './editors'
+import { Ring, SOURCE, useFreshLimits, useNow } from './pages/editor-usage'
 import { startNewStyle } from './style-choice'
 import { importFootage } from './pages/actions'
 import { zoomToSelection } from './workspace/timeline'
@@ -42,35 +44,64 @@ function Arc({ value, tone = 'var(--accent)', children }: { value: number | null
 }
 const corner = 'no-drag inline-flex size-8 items-center justify-center rounded-full text-fg-3 transition-colors duration-100 hover:bg-hover hover:text-fg aria-[current=page]:text-accent'
 
+/** Every account with what is left of its 5-hour and weekly limits. */
+function Allowance() {
+  const editors = useApp((s) => s.editors) ?? [], now = useNow()
+  useFreshLimits()
+  return (
+    <div data-testid="allowance" className="flex flex-col gap-1 p-2">
+      {editors.map((e) => {
+        const read = e.usage.checkedAt ? `Read ${ago(e.usage.checkedAt)} ${e.usage.source ? SOURCE[e.usage.source] : ''}`.trim() : ''
+        return (
+          <div key={e.id} className="flex items-center gap-3 rounded-xl p-2">
+            <Monogram editor={e} size={30} />
+            <span data-own className="min-w-0 flex-1 truncate font-medium">{e.name}</span>
+            {e.signedIn ? <><Ring size={62} label="5-hour" window={e.usage.fiveHour} now={now} editor={e.name} read={read} /><Ring size={62} label="Weekly" window={e.usage.week} now={now} editor={e.name} read={read} /></>
+              : <Button size="sm" onClick={() => openSettings('AI')}>Sign in</Button>}
+          </div>
+        )
+      })}
+      <Popover.Close render={<Button variant="ghost" icon={editors.length ? Settings : Plus} onClick={() => openSettings('AI')}>{editors.length ? 'Manage' : 'Add account'}</Button>} />
+    </div>
+  )
+}
+
 /** What is happening now, at a glance: files being made, and how much AI allowance is used. */
 function Corner() {
-  const { page, renders, editors, settings } = useApp()
+  const { renders, exportsOpen, editors, settings } = useApp()
   const sc = useShortcuts()
-  const go = useApp.getState().go
+  const [limits, setLimits] = useState(false)
   const active = renders.filter((r) => r.status === 'queued' || r.status === 'rendering')
   const now = active.find((r) => r.status === 'rendering')
   const editor = editors?.find((e) => e.id === preferredEditor(editors, null, settings?.defaultEditor ?? ''))
   const used = editor?.signedIn ? peakUse(editor.usage, Date.now()) : null
-  const rendering = now ? `Rendering ${now.projectName}, ${Math.round(now.progress)}%` : active.length ? `${active.length} waiting to render` : 'Render queue'
-  const allowance = !editor ? 'Editors' : !editor.signedIn ? `${editor.name} is not signed in` : used === null ? editor.name : `${editor.name}, ${Math.round(used * 100)}% used`
+  const exporting = now ? `Exporting ${now.projectName}, ${Math.round(now.progress)}%` : active.length ? `${active.length} waiting` : 'Exports'
+  const allowance = !editor ? 'AI accounts' : !editor.signedIn ? `${editor.name} is not signed in` : used === null ? editor.name : `${editor.name}, ${Math.round(used * 100)}% used`
   return (
     <div className="flex items-center gap-1">
       <Tip label="Search" keys={keyLabel(sc.palette)}>
         <button type="button" aria-label="Search" className={corner} onClick={() => useApp.setState({ palette: true })}><Search size={15} /></button>
       </Tip>
-      {renders.length > 0 && <Tip label={rendering}>
-        <button type="button" aria-label="Render queue" aria-current={page === 'renders' ? 'page' : undefined} className={cx(corner, active.length > 0 && '!text-accent')} onClick={() => go('renders')}>
+      {renders.length > 0 && <Tip label={exporting}>
+        <button type="button" aria-label="Exports" aria-expanded={exportsOpen} className={cx(corner, active.length > 0 && '!text-accent')} onClick={() => useApp.setState({ exportsOpen: true })}>
           <Arc value={now ? now.progress / 100 : null}><Film size={13} /></Arc>
         </button>
       </Tip>}
-      <Tip label={allowance}>
-        <button type="button" aria-label="Editors" aria-current={page === 'editors' ? 'page' : undefined} className={corner} onClick={() => go('editors')}>
-          <Arc value={used} tone={used !== null && used >= NEAR_LIMIT ? 'var(--bad)' : used !== null && used >= 0.8 ? 'var(--warn)' : undefined}>
-            <Bot size={14} />
-            {editor && !editor.signedIn && <span className="absolute -right-px -bottom-px size-2 rounded-full bg-warn" />}
-          </Arc>
-        </button>
-      </Tip>
+      <Popover.Root open={limits} onOpenChange={setLimits}>
+        <Tip label={allowance}>
+          <Popover.Trigger aria-label="AI accounts" className={corner}>
+            <Arc value={used} tone={used !== null && used >= NEAR_LIMIT ? 'var(--bad)' : used !== null && used >= 0.8 ? 'var(--warn)' : undefined}>
+              <Bot size={14} />
+              {editor && !editor.signedIn && <span className="absolute -right-px -bottom-px size-2 rounded-full bg-warn" />}
+            </Arc>
+          </Popover.Trigger>
+        </Tip>
+        <Popover.Portal>
+          <Popover.Positioner sideOffset={8} align="end" className="z-50">
+            <Popover.Popup aria-label="AI accounts" className="pop w-[340px] rounded-2xl border border-[var(--glass-edge)] bg-panel shadow-(--shadow) outline-none"><Allowance /></Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
   )
 }
@@ -89,7 +120,7 @@ export function TitleBar() {
   )
 }
 
-interface NavItem { page: Page; label: string; icon: LucideIcon; /** Pages that belong to this one, so it stays lit on them. */ within?: Page[] }
+interface NavItem { page: Page; label: string; icon: LucideIcon; /** Pages that belong to this one, so it stays lit on them. */ within?: Page[]; /** Other words that find it. */ find?: string[] }
 
 /** The three places you need. Everything else is one press of Ctrl+K away, or opens from what it belongs to. */
 const RAIL: NavItem[] = [
@@ -108,7 +139,7 @@ const BUSINESS: NavItem[] = [
 /** Every page, for the command menu. */
 const pagesFor = (business: boolean): NavItem[] => [
   RAIL[0], { page: 'projects', label: 'Projects', icon: FolderKanban }, ...RAIL.slice(1), { page: 'styles', label: 'Styles', icon: Palette },
-  { page: 'editors', label: 'Editors', icon: Bot }, { page: 'renders', label: 'Render queue', icon: ListVideo }, { page: 'graph', label: 'Graph', icon: Network },
+  { page: 'editors', label: 'AI accounts', icon: Bot, find: ['editors', 'claude', 'chatgpt', 'limits'] }, { page: 'renders', label: 'Exports', icon: Film, find: ['render queue'] }, { page: 'graph', label: 'Graph', icon: Network },
   ...(business ? BUSINESS : []), SETTINGS
 ]
 
@@ -198,10 +229,10 @@ export function CommandMenu() {
     app().go('workspace', hit.projectId)
     setTimeout(() => window.dispatchEvent(new Event(FOOTAGE_FOCUS)), 60)
   }
-  const entry = (label: string, icon: LucideIcon, work: () => unknown, hint?: string, value = label) => {
+  const entry = (label: string, icon: LucideIcon, work: () => unknown, hint?: string, value = label, find?: string[]) => {
     const Icon = icon
     return (
-      <Command.Item key={value} value={value} onSelect={run(work)}>
+      <Command.Item key={value} value={value} keywords={find} onSelect={run(work)}>
         <Icon size={14} strokeWidth={1.75} className="text-fg-3" /><span className="flex-1 truncate">{label}</span>
         {hint && <span className="text-2xs text-fg-3">{hint}</span>}
       </Command.Item>
@@ -221,13 +252,13 @@ export function CommandMenu() {
                 {entry('Create a video', Plus, () => useApp.setState({ newProject: true }), 'Ctrl N')}
                 {current && entry(`Continue ${current.name}`, Clapperboard, () => app().go('workspace', current.id), 'Ctrl 3')}
                 {current && entry('References and style', Images, () => { sessionStorage.setItem('open-references', current.id); app().go('workspace', current.id); window.dispatchEvent(new Event('studio:references')) }, undefined, 'look inspiration')}
-                {current && entry(`Render ${current.name}`, Film, () => { app().go('workspace', current.id); setTimeout(() => window.dispatchEvent(new Event('studio:render')), 50) }, undefined, 'render start export')}
+                {current && entry(`Export ${current.name}`, Film, () => { app().go('workspace', current.id); setTimeout(() => window.dispatchEvent(new Event('studio:render')), 50) }, undefined, 'render start export')}
                 {current && entry(`Import footage into ${current.name}`, Upload, () => importFootage(current.id))}
                 {current && entry('Zoom the timeline to the selection', Scan, () => { app().go('workspace', current.id); setTimeout(zoomToSelection, 50) }, keyLabel(sc.zoomSelection), 'zoom timeline fit selection range clip')}
                 {current && entry(`Rough assembly of ${current.name}`, Scissors, () => roughAssembly(current.id), undefined, 'rough assembly cut silences pauses fillers talking head first cut')}
                 {entry('Import an existing HyperFrames project', FolderOpen, importProject)}
                 {entry('Make a new style', Palette, startNewStyle, undefined, 'style new create editing look examples training')}
-                {entry('Add or manage editors', Users, () => app().go('editors'), undefined, 'editors accounts sign in claude chatgpt codex usage limits')}
+                {entry('Add or manage AI accounts', Users, () => app().go('editors'), undefined, 'editors accounts sign in claude chatgpt codex usage limits')}
                 {business && <>
                 {entry('Create a client', UserPlus, () => openDialog('client'), undefined, 'new client customer')}
                 {entry('Add a job listing', Radar, () => openDialog('opportunity'), undefined, 'add opportunity discord job listing')}
@@ -237,8 +268,8 @@ export function CommandMenu() {
                 {entry('Record an expense', Receipt, () => openDialog('expense'), undefined, 'expense cost subscription')}
                 {entry('Log time', Clock, () => openDialog('time', current ? { projectId: current.id } : undefined), undefined, 'log time hours tracking')}
                 </>}
-                {entry('Start a video from a template', LayoutTemplate, () => { localStorage.setItem('library-tab', 'templates'); app().go('templates') })}
-                {entry('Run system health check', ShieldCheck, () => app().go('settings'))}
+                {entry('Start a video from a template', LayoutTemplate, openTemplates)}
+                {entry('Run system health check', ShieldCheck, () => openSettings('Health'))}
                 {entry(settings?.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', settings?.theme === 'dark' ? Sun : Moon,
                   () => app().saveSettings({ theme: settings?.theme === 'dark' ? 'light' : 'dark' }))}
               </Command.Group>
@@ -267,7 +298,7 @@ export function CommandMenu() {
                 </Command.Group>
               )}
               <Command.Group heading="Go to">
-                {pagesFor(business).map((n) => entry(n.label, n.icon, () => app().go(n.page), undefined, `go ${n.label}`))}
+                {pagesFor(business).map((n) => entry(n.label, n.icon, () => app().go(n.page), undefined, `go ${n.label}`, n.find))}
               </Command.Group>
             </Command.List>
           </Command>

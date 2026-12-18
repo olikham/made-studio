@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FileText, Film, FilePlus2, FolderOpen, Images, Music, RefreshCw, Star, Trash2, Type } from 'lucide-react'
+import { FileText, Film, FolderOpen, Images, Music, Plus, RefreshCw, Star, Trash2, Type } from 'lucide-react'
 import type { Asset, AssetKind } from '@shared/types'
 import { api, attempt, useApp } from '../lib'
 import { Button, IconButton, Page, type MenuEntry } from '../ui'
@@ -34,10 +34,10 @@ export function assetMenu(a: Asset, path: string | null, reload: () => void): Me
 export function AssetsPage() {
   const folder = useApp((s) => s.settings?.libraryDir ?? '')
   return (
-    <Page title="Media" actions={<>
-      <IconButton label="Look for new files in the library folder" icon={RefreshCw} onClick={() => void attempt(() => api('library.scan'), 'Could not read the folder')} />
-      <Button icon={FolderOpen} title={folder} onClick={() => void attempt(() => api('library.reveal', {}), 'Could not open the folder')}>Open folder</Button>
-      <Button variant="primary" icon={FilePlus2} onClick={() => void addToLibrary()}>Add files</Button>
+    <Page title="Media" bare actions={<>
+      <IconButton label="Look for new files" icon={RefreshCw} className="size-9" onClick={() => void attempt(() => api('library.scan'), 'Could not read the folder')} />
+      <IconButton label="Open the library folder" icon={FolderOpen} title={folder} className="size-9" onClick={() => void attempt(() => api('library.reveal', {}), 'Could not open the folder')} />
+      <Button variant="primary" icon={Plus} aria-label="Add files" onClick={() => void addToLibrary()}>Add</Button>
     </>}>
       <LibraryBrowser />
     </Page>

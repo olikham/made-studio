@@ -1,5 +1,5 @@
 /**
- * The Editors page against the built app. Uses this computer's own Claude and ChatGPT sign-ins.
+ * The AI accounts in Settings against the built app. Uses this computer's own Claude and ChatGPT sign-ins.
  * Reading ChatGPT limits uses no allowance. With --live it also presses Check on the Claude card,
  * which sends one tiny Haiku prompt.
  */
@@ -28,17 +28,15 @@ try {
   const codex = editors.find((e) => e.provider === 'codex' && e.signedIn)
   const claude = editors.find((e) => e.provider === 'claude' && e.signedIn)
 
-  await check('Editors is in the navigation and shows one square per editor plus an add tile', async () => {
-    await nav('Editors')
-    await page.getByTestId('editors-page').waitFor()
+  await check('the accounts are in Settings, one card each plus an add tile', async () => {
+    await nav('AI accounts')
+    await page.getByTestId('accounts').waitFor()
     for (const e of editors) await card(e.name).waitFor()
-    const tile = page.getByTestId('add-editor-tile')
+    const tile = page.getByRole('button', { name: 'Add account' })
     await tile.waitFor()
     const box = await card(editors[0].name).boundingBox()
-    // Cards are 340 high and stretch to fill their column, so they are roughly square.
-    assert(box && Math.abs(box.width / box.height - 1) < 0.2, `card is not close to square: ${JSON.stringify(box)}`)
     const tbox = await tile.boundingBox()
-    assert(tbox && Math.abs(tbox.width - box.width) < 2 && Math.abs(tbox.height - box.height) < 2, 'add tile does not match the cards')
+    assert(box && tbox && Math.abs(tbox.width - box.width) < 2 && Math.abs(tbox.height - box.height) < 2, 'add tile does not match the cards')
   })
 
   await check('ChatGPT limits load by themselves (5-hour and weekly)', async () => {
@@ -49,8 +47,7 @@ try {
       return ms.length === 2 && [...ms].every((m) => m.getAttribute('aria-valuenow') !== null)
     }, codex.name, { timeout: 40_000 })
     assert(await meters.count() === 2, 'expected two meters')
-    await card(codex.name).getByText(/from ChatGPT/).waitFor()
-    await card(codex.name).getByText(/Resets/).first().waitFor()
+    assert(/Resets .* from ChatGPT/.test(await card(codex.name).locator('[title*="Resets"]').first().getAttribute('title')), 'when it resets is not on hover')
     const stored = (await call('editors.list')).find((e) => e.id === codex.id).usage
     assert(stored.fiveHour && stored.week && stored.source === 'live', `not stored: ${JSON.stringify(stored)}`)
     await s.shot('ed-01-page')
@@ -59,36 +56,47 @@ try {
   if (live) {
     await check('Check on a Claude editor reads both windows (one tiny Haiku prompt)', async () => {
       assert(claude, 'no signed-in Claude editor on this computer')
-      await card(claude.name).getByRole('button', { name: `Check ${claude.name} limits` }).click()
-      await card(claude.name).getByText(/via Check/).waitFor({ timeout: 90_000 })
+      await page.getByRole('button', { name: `${claude.name} options` }).click(); await page.getByRole('menuitem', { name: /Check limits/ }).click()
+      await card(claude.name).locator('[title*="via Check"]').first().waitFor({ timeout: 90_000 })
       const usage = (await call('editors.list')).find((e) => e.id === claude.id).usage
       assert(usage.fiveHour && usage.week && usage.source === 'check', `not stored: ${JSON.stringify(usage)}`)
       await s.shot('ed-02-claude-checked')
     })
   }
 
-  await check('the plus tile opens Add an editor', async () => {
-    await page.getByTestId('add-editor-tile').click()
+  await check('the plus tile adds an account', async () => {
+    await page.getByRole('button', { name: 'Add account' }).click()
     await page.getByRole('dialog', { name: 'Add an editor' }).waitFor()
     await s.shot('ed-03-add')
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.getByRole('dialog').waitFor({ state: 'detached' })
   })
 
-  await check('the card menu opens editor settings', async () => {
+  await check('the card menu opens its settings', async () => {
     const name = editors[0].name
     await page.getByRole('button', { name: `${name} options` }).click()
-    await page.getByRole('menuitem', { name: 'Editor settings' }).click()
+    await page.getByRole('menuitem', { name: 'Account settings' }).click()
     await page.getByRole('dialog', { name: `${name} settings` }).waitFor()
     await page.getByLabel(`${name} model`).waitFor()
     await page.keyboard.press('Escape')
     await page.getByRole('dialog').waitFor({ state: 'detached' })
   })
 
+  await check('the ring in the title bar shows every account, and leads to them', async () => {
+    await nav('Home')
+    await page.getByRole('button', { name: 'AI accounts' }).click()
+    const list = page.getByTestId('allowance')
+    for (const e of editors) await list.getByText(e.name, { exact: true }).waitFor()
+    assert(await list.getByRole('meter').count() === editors.filter((e) => e.signedIn).length * 2, 'a ring is missing')
+    await page.waitForTimeout(700); await s.shot('ed-06-ring')
+    await list.getByRole('button', { name: 'Manage' }).click()
+    await page.getByTestId('accounts').waitFor()
+  })
+
   await check('narrow window and light theme', async () => {
     await s.size(900, 800)
     await page.waitForTimeout(400)
-    const overflow = await page.getByTestId('editors-page').evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+    const overflow = await page.getByTestId('accounts').evaluate((el) => el.scrollWidth > el.clientWidth + 1)
     assert(!overflow, 'page scrolls sideways')
     await s.shot('ed-04-narrow')
     await call('settings.set', { theme: 'light' })

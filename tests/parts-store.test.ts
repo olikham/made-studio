@@ -155,3 +155,37 @@ describe('records saved before an editor could be chosen', () => {
     expect([asked, idle, chosen].map((id) => store.get(id).editorId)).toEqual(['claude-1', '', 'g']); expect(store.queue().stuck[0].editorId).toBe('claude-1')
   })
 })
+
+describe('animations that come with the app', () => {
+  const from = join(sandbox, 'included')
+  const include = (name: string, category: string, id = crypto.randomUUID()) => {
+    const v = { ...version(), samples: [{ name: 'One', idea: 'Words rise', close: null }] }, at = join(from, name)
+    mkdirSync(join(at, 'samples', '1'), { recursive: true })
+    writeFileSync(join(at, 'samples', '1', 'index.html'), '<div></div>')
+    writeFileSync(join(at, 'part.json'), JSON.stringify({ id, name, category, approved: v, examples: [example()], notes: [{ at: '', text: 'private' }], editorId: 'e' }))
+    return { id, version: v.id }
+  }
+  beforeEach(() => rmSync(from, { recursive: true, force: true }))
+  it('are ready to use, with their category and nothing of what they were learnt from', () => {
+    const a = include('Words', 'Counters')
+    expect(store.seedIncluded(from)).toEqual([a.id])
+    expect(store.get(a.id)).toMatchObject({ name: 'Words', category: 'Counters', examples: [], notes: [], draft: null, editorId: '', approved: { id: a.version } })
+    expect(store.categories()).toContain('Counters')
+    expect(existsSync(join(store.versionFolder(a.id, a.version), 'samples', '1', 'index.html'))).toBe(true)
+  })
+  it('come once: a deleted one stays deleted, a changed one stays changed, and a new one still arrives', async () => {
+    const a = include('Words', 'Text'), b = include('Numbers', 'Text')
+    store.seedIncluded(from)
+    await store.remove(a.id); store.update(b.id, { name: 'Mine' })
+    const c = include('Logo', 'Text')
+    expect(store.seedIncluded(from)).toEqual([c.id])
+    expect(store.list().map((p) => p.name).sort()).toEqual(['Logo', 'Mine'])
+  })
+  it('one with no sample or a bad record is left out, and the rest still come', () => {
+    const bad = include('Broken', 'Text'); rmSync(join(from, 'Broken', 'samples'), { recursive: true })
+    mkdirSync(join(from, 'Odd')); writeFileSync(join(from, 'Odd', 'part.json'), '{'); writeFileSync(join(from, 'readme.txt'), '')
+    const good = include('Good', 'Text')
+    expect(store.seedIncluded(from)).toEqual([good.id]); expect(() => store.get(bad.id)).toThrow()
+  })
+  it('is nothing when none are included', () => { expect(store.seedIncluded(join(sandbox, 'nowhere'))).toEqual([]); expect(store.list()).toEqual([]) })
+})

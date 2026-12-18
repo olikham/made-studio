@@ -14,12 +14,22 @@ const BUSINESS = ['Clients', 'Opportunities', 'Outreach', 'Portfolio', 'Finances
 /** Opens a page as a person would: from the sidebar when it is there, else from the command menu. 'Editor' is the open video. */
 export async function goTo(page, label) {
   const main = page.getByRole('navigation', { name: 'Main' })
+  if (await page.getByTestId('exports').count()) { await page.keyboard.press('Escape'); await page.getByTestId('exports').waitFor({ state: 'detached' }) }
   if (label === 'Editor') return page.keyboard.press('Control+3')
   const item = main.getByRole('button', { name: label, exact: true })
   if (BUSINESS.includes(label) && !(await item.count())) await main.getByRole('button', { name: 'Business', exact: true }).click()
   if (BUSINESS.includes(label) || await item.count()) return item.click()
   await page.keyboard.press('Control+k')
   await page.locator(`[cmdk-item][data-value="go ${label}" i]`).click()
+}
+/** One place in Settings, opened as a person would: its tile, or the tile it sits behind first. */
+export async function openSettings(page, place) {
+  await goTo(page, 'Settings')
+  await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor()
+  const tile = (name) => page.getByRole('list', { name: 'Settings sections' }).getByRole('button', { name, exact: true })
+  if (!['You', 'Look', 'AI', 'Export', 'Business'].includes(place)) await tile('Advanced').click()
+  if (place === 'Business') { await tile('You').click(); await page.getByRole('button', { name: 'Business details' }).click() } else await tile(place).click()
+  await page.getByRole('heading', { name: place, level: 1 }).waitFor()
 }
 /** The full editor of the video that is open. A plain video opens in Compose, with the editor behind Fine-tune. */
 export async function fullEditor(page) {
@@ -101,8 +111,8 @@ export async function launch(name = 'main', env = {}, { asNew = false } = {}) {
   const ready = () => page.locator('nav[aria-label="Main"]').waitFor({ timeout: 30_000 })
   await ready()
   if (!asNew && await page.evaluate(async () => {
-    if ((await window.studio.invoke('settings.get')).nameAsked) return false
-    await window.studio.invoke('settings.set', { nameAsked: true, businessTools: true })
+    if ((await window.studio.invoke('settings.get')).businessTools) return false
+    await window.studio.invoke('settings.set', { businessTools: true })
     return true
   })) { await page.reload(); await ready() }
   return {

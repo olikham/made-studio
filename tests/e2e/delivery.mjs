@@ -89,7 +89,7 @@ try {
   })
 
   await check('V3 cover: the picker offers frames and saves the chosen one', async () => {
-    await nav('Render queue')
+    await nav('Exports')
     await page.getByTestId('render-more').first().click()
     await page.getByRole('menuitem', { name: /Choose cover/ }).click()
     const options = page.getByTestId('cover-option')
@@ -116,7 +116,7 @@ try {
   })
 
   await check('V5 review page: notes made in a browser come back as timed QA issues', async () => {
-    await nav('Render queue')
+    await nav('Exports')
     await page.getByTestId('render-more').first().click()
     await page.getByRole('menuitem', { name: /review page/ }).click()
     await page.getByRole('button', { name: 'Make review page' }).click()
@@ -171,7 +171,7 @@ try {
   await check('V6 compare: two renders play as one, side by side and with a wipe', async () => {
     second = await renderOf({ quality: 'draft', loudness: 'off' })
     assert(!second.qa.some((q) => q.label === 'Loudness finish'), 'finish ran with loudness off')
-    await nav('Render queue')
+    await nav('Exports')
     await page.getByTestId('render-more').first().click()
     await page.getByRole('menuitem', { name: /Compare with/ }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Compare versions' })
@@ -220,7 +220,7 @@ try {
 
   await check('the Renders row holds at 1100×700', async () => {
     await s.size(1100, 700)
-    await nav('Render queue')
+    await nav('Exports')
     await page.waitForTimeout(400)
     const more = await page.getByTestId('render-more').first().boundingBox()
     assert(more && more.x + more.width <= 1100, `More button at ${JSON.stringify(more)}`)

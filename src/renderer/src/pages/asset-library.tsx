@@ -3,12 +3,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import {
-  AudioLines, Check, Clapperboard, File, FilePlus2, Film, Folder, FolderOpen, Hash, Images, LayoutGrid, Library, List, Music, Pause, Play,
-  Plus, Star, Trash2, Type, Video, X, type LucideIcon
+  AudioLines, Check, ChevronDown, Clapperboard, File, FilePlus2, Film, Folder, FolderOpen, Hash, Images, LayoutGrid, Library, List, Music, Pause, Play,
+  Plus, SlidersHorizontal, Star, Trash2, Type, Video, X, type LucideIcon
 } from 'lucide-react'
 import { CATEGORIES, categoryOf, filterItems, fits, folderList, tagCounts, type LibraryCategory, type LibraryFilter, type LibraryItem } from '@shared/library'
 import { api, attempt, bytes, cx, timecode, useApp } from '../lib'
-import { Button, ContextMenu, Empty, Field, IconButton, Input, Segmented, Select, type MenuEntry } from '../ui'
+import { Button, ContextMenu, Empty, Field, IconButton, Input, Quiet, Segmented, Select, Tip, type MenuEntry } from '../ui'
 import { droppedPaths } from './actions'
 import { parseTags } from './library-dialogs'
 
@@ -195,7 +195,7 @@ function FontSample({ item, className, text }: { item: LibraryItem; className?: 
   const family = useFontFamily(item)
   const sample = useSample((s) => s.text)
   return (
-    <span className={cx('block truncate leading-tight', !family && 'text-fg-4', className)} style={family ? { fontFamily: `"${family}"` } : undefined}>
+    <span data-own className={cx('block truncate leading-tight', !family && 'text-fg-4', className)} style={family ? { fontFamily: `"${family}"` } : undefined}>
       {family ? text ?? (sample || fontStem(item.name)) : item.missing ? 'Missing' : 'Loading font…'}
     </span>
   )
@@ -219,7 +219,7 @@ function Thumb({ item, small }: { item: LibraryItem; small?: boolean }) {
   return (
     <span className="flex flex-col items-center gap-1 text-fg-4">
       <Icon size={small ? 14 : 20} strokeWidth={1.5} />
-      {!small && <span className="font-mono text-[10px] uppercase">{item.name.split('.').pop()}</span>}
+      {!small && <span data-own className="font-mono text-[10px] uppercase">{item.name.split('.').pop()}</span>}
     </span>
   )
 }
@@ -263,26 +263,25 @@ interface CardProps {
   onPick: (e: React.MouseEvent) => void; onToggle: () => void
 }
 
+/** How wide a card is for its height. Pictures keep their own shape, so a row of them fills the width. */
+const ratioOf = (i: LibraryItem) => i.kind === 'audio' ? 1.9 : i.kind === 'font' ? 1.7 : i.width && i.height ? Math.min(2.4, Math.max(0.56, i.width / i.height)) : 1
+
 const Card = memo(function Card({ item, on, active, menu, onPick, onToggle }: CardProps) {
-  const Icon = CATEGORY_ICON[item.category]
+  const ratio = ratioOf(item)
+  // A picture says what it is. A sound does not, so its name stays in view.
+  const named = !['video', 'image', 'font'].includes(item.kind) || item.missing
   return (
-    <ContextMenu items={menu}>
-      <div data-library-card={item.name} draggable={!item.missing} onDragStart={(e) => startDrag(e, item)}
-        className={cx('group relative overflow-hidden rounded-md border bg-raised [content-visibility:auto] [contain-intrinsic-size:auto_188px]',
-          active ? 'border-accent' : on ? 'border-accent/60' : 'border-line hover:border-line-strong')}>
+    <ContextMenu items={menu} className="min-w-0" style={{ flex: `${ratio} 1 ${Math.round(168 * ratio)}px` }}>
+      <div data-library-card={item.name} draggable={!item.missing} onDragStart={(e) => startDrag(e, item)} style={{ aspectRatio: ratio }}
+        className={cx('group relative overflow-hidden rounded-xl bg-stage transition-shadow duration-150', active ? 'shadow-[0_0_0_2px_var(--accent)]' : on ? 'shadow-[0_0_0_2px_color-mix(in_oklab,var(--accent)_60%,transparent)]' : 'hover:shadow-[0_0_0_1px_var(--line-strong),0_20px_50px_-24px_oklch(0_0_0/80%)]')}>
         <input type="checkbox" aria-label={`Select ${item.name}`} checked={on} onChange={onToggle}
-          className={cx('absolute top-2 left-2 z-2 accent-(--accent)', !on && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')} />
-        {item.favourite && <Star size={12} aria-label="Favourite" className="absolute top-2 right-2 z-2 fill-accent text-accent" />}
+          className={cx('absolute top-2.5 left-2.5 z-2 accent-(--accent)', !on && 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')} />
+        {item.favourite && <Star size={13} aria-label="Favourite" className="absolute top-2.5 right-2.5 z-2 fill-accent text-accent" />}
         {/* The picture is a mouse shortcut for the name button below, which is the keyboard way in. */}
-        <div className="flex h-32 items-center justify-center overflow-hidden bg-stage" onClick={onPick}>
-          <Thumb item={item} />
-        </div>
-        <button type="button" onClick={onPick} aria-label={`${item.name}, ${categoryOf(item.category).label}`} className="block w-full px-2.5 py-2 text-left">
-          <span className="block truncate text-xs" title={item.name}>{item.name}</span>
-          <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-fg-3">
-            <Icon size={11} className="shrink-0" />
-            <span className="tnum truncate">{meta(item)}</span>
-          </span>
+        <div className={cx('flex size-full items-center justify-center overflow-hidden', named && 'pb-6')} onClick={onPick}><Thumb item={item} /></div>
+        <button type="button" onClick={onPick} aria-label={`${item.name}, ${categoryOf(item.category).label}`} title={`${item.name} · ${meta(item)}`}
+          className={cx('absolute inset-x-0 bottom-0 z-1 block px-3 pt-7 pb-2.5 text-left', named ? 'text-fg-2' : 'pointer-events-none bg-[linear-gradient(transparent,oklch(0_0_0/75%))] text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-visible:opacity-100')}>
+          <span data-own className="block truncate text-xs">{item.name}</span>
         </button>
       </div>
     </ContextMenu>
@@ -332,14 +331,14 @@ function Detail({ item, projectId, setProjectId, onClose, reload }: {
   }
   const family = useFontFamily(item)
   return (
-    <aside aria-label="Asset details" data-testid="library-detail" className="flex w-80 shrink-0 flex-col border-l border-line">
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line pr-1.5 pl-3">
-        <span className="min-w-0 flex-1 truncate text-xs font-medium" title={item.name}>{item.name}</span>
+    <Quiet value={true}><aside aria-label="Asset details" data-testid="library-detail" className="glass mr-8 mb-6 flex w-80 shrink-0 flex-col overflow-hidden rounded-2xl">
+      <div className="flex h-11 shrink-0 items-center gap-1 pr-2 pl-4">
+        <span data-own className="min-w-0 flex-1 truncate font-medium" title={item.name}>{item.name}</span>
         <IconButton label={item.favourite ? 'Remove from favourites' : 'Add to favourites'} icon={Star} active={item.favourite} onClick={() => void update({ favourite: !item.favourite })} />
         <IconButton label="Close details" icon={X} onClick={onClose} />
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto p-3">
-        <div className="flex min-h-36 items-center justify-center overflow-hidden rounded-md bg-stage">
+      <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pb-4">
+        <div data-own className="flex min-h-36 items-center justify-center overflow-hidden rounded-xl bg-stage">
           {item.missing ? <p className="p-6 text-center text-xs text-bad">This file is missing from the library folder.</p>
             : item.kind === 'video' ? <video key={item.id} src={item.url!} controls className="max-h-64 w-full" />
             : item.kind === 'image' ? <img src={item.url!} alt={item.name} className="max-h-64" />
@@ -354,7 +353,7 @@ function Detail({ item, projectId, setProjectId, onClose, reload }: {
         </div>
 
         <section className="space-y-2" aria-label="Use in a project">
-          <Field label="Use in a project" hint="Copies it into the project's assets folder, so the video keeps working wherever the library goes.">
+          <Field label="Use in a project" hint="Copies it into the project. You can also drag it onto the editor, File Explorer or another app.">
             <div className="flex gap-1.5">
               <Select label="Project" className="min-w-0 flex-1" value={projectId ?? ''} onChange={setProjectId}
                 options={projects.length ? projects.map((p) => ({ value: p.id, label: p.name })) : [{ value: '', label: 'No projects yet' }]} disabled={!projects.length} />
@@ -362,9 +361,11 @@ function Detail({ item, projectId, setProjectId, onClose, reload }: {
                 onClick={async () => { setBusy(true); await copyToProject([item.id], projectId!); setBusy(false) }}>Use</Button>
             </div>
           </Field>
-          <p className="text-2xs text-fg-4">Or drag it onto the editor, File Explorer or another app.</p>
         </section>
 
+        <details className="group/more">
+          <summary className="flex cursor-default list-none items-center justify-between py-1 text-xs text-fg-2 hover:text-fg">Details<ChevronDown size={14} className="transition-transform duration-150 group-open/more:rotate-180" /></summary>
+          <div className="space-y-4 pt-3">
         <Field label="Category">
           <Select label="Category" value={item.category} onChange={(category) => void update({ category })}
             options={CATEGORIES.filter((c) => fits(item.kind, c.id)).map((c) => ({ value: c.id, label: c.label }))} />
@@ -385,13 +386,14 @@ function Detail({ item, projectId, setProjectId, onClose, reload }: {
             <div key={k} className="contents"><dt className="text-fg-3">{k}</dt><dd className="tnum break-all text-fg-2">{v}</dd></div>
           ))}
         </dl>
+          </div>
+        </details>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 border-t border-line p-2">
-        <Button size="sm" icon={FolderOpen} disabled={item.missing} onClick={() => void attempt(() => api('library.reveal', { id: item.id }))}>Reveal in File Explorer</Button>
-        <span className="flex-1" />
+      <div className="flex shrink-0 items-center justify-end gap-1 p-2">
+        <IconButton label="Reveal in File Explorer" icon={FolderOpen} disabled={item.missing} onClick={() => void attempt(() => api('library.reveal', { id: item.id }))} />
         <IconButton label="Move to Recycle Bin" icon={Trash2} onClick={() => void removeItems([item.id], () => { onClose(); reload() })} />
       </div>
-    </aside>
+    </aside></Quiet>
   )
 }
 
@@ -400,18 +402,24 @@ function Detail({ item, projectId, setProjectId, onClose, reload }: {
 type View = 'grid' | 'list'
 type Scope = LibraryFilter['category']
 
-function RailButton({ icon: Icon, label, count, active, onClick }: { icon: LucideIcon; label: string; count?: number; active: boolean; onClick: () => void }) {
+/** One kind of file, as a round icon. */
+function Kind({ icon: Icon, label, count, active, onClick }: { icon: LucideIcon; label: string; count?: number; active: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-pressed={active} onClick={onClick}
-      className={cx('flex h-7 w-full items-center gap-2 rounded-[7px] px-2 text-left text-xs transition-colors duration-100', active ? 'bg-hover text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg')}>
-      <Icon size={14} strokeWidth={1.75} className={cx('shrink-0', active ? 'text-accent' : 'text-fg-3')} />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {count !== undefined && <span className="tnum text-2xs text-fg-4">{count}</span>}
+    <Tip label={count === undefined ? label : `${label}, ${count}`}>
+      <button type="button" aria-label={label} aria-pressed={active} onClick={onClick}
+        className={cx('flex size-10 items-center justify-center rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.94]', active ? 'bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_45%,transparent)]' : 'text-fg-3 hover:bg-raised/60 hover:text-fg')}>
+        <Icon size={17} strokeWidth={1.7} />
+      </button>
+    </Tip>
+  )
+}
+function Pill({ icon: Icon, label, active, onClick }: { icon: LucideIcon; label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button type="button" data-own aria-pressed={active} onClick={onClick} className={cx('flex h-7 items-center gap-1.5 rounded-full px-3 text-xs transition-colors duration-100', active ? 'bg-accent-soft text-accent' : 'bg-raised/50 text-fg-2 hover:text-fg')}>
+      <Icon size={12} strokeWidth={1.75} />{label}
     </button>
   )
 }
-
-const RailTitle = ({ children }: { children: ReactNode }) => <p className="mt-4 mb-1 px-2 text-[11px] font-medium tracking-[0.03em] text-fg-4">{children}</p>
 
 /**
  * The whole library, or (compact) the narrow version that sits in the editor's left panel.
@@ -429,6 +437,7 @@ export function LibraryBrowser({ compact, projectId: fixedProject, onAdded }: { 
   const [selected, setSelected] = useState<string | null>(null)
   const [limit, setLimit] = useState(240)
   const [over, setOver] = useState(false)
+  const [filters, setFilters] = useState(false)
   const [target, setTarget] = useState<string | undefined>(undefined)
   const search = useRef<HTMLInputElement>(null)
   const sample = useSample()
@@ -487,38 +496,34 @@ export function LibraryBrowser({ compact, projectId: fixedProject, onAdded }: { 
 
   const menuFor = (item: LibraryItem) => itemMenu(item, picked, { projectId: into, onSelect: () => setSelected(item.id), reload: () => void reload() })
 
-  const scopeLabel = scope === 'all' ? 'Everything' : scope === 'favourites' ? 'Favourites' : categoryOf(scope).label
   const loading = items === null
   const list = (
     <div className={cx('min-h-0 flex-1 overflow-auto', over && 'bg-accent-soft')}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }} onDrop={drop}>
       {loading ? (
-        <div className={cx(compact ? 'space-y-1 p-2' : 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 p-4')}>
+        <div className={cx(compact ? 'space-y-1 p-2' : 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 px-8 py-2')}>
           {Array.from({ length: compact ? 6 : 10 }, (_, i) => <div key={i} className={cx('skeleton rounded-md', compact ? 'h-10' : 'h-44')} />)}
         </div>
       ) : !all.length ? (
         compact ? (
-          <Empty icon={Library} title="The library is empty" action={<Button size="sm" icon={FolderOpen} onClick={() => useApp.getState().go('assets')}>Open Media</Button>}>
-            Add fonts, music, sound effects and reference videos once, then use them in any project.
-          </Empty>
+          <Empty icon={Library} title="The library is empty" action={<Button size="sm" icon={FolderOpen} onClick={() => useApp.getState().go('assets')}>Open Media</Button>} />
         ) : (
-          <Empty big icon={Library} title="Your asset library"
-            action={<><Button variant="primary" icon={FilePlus2} onClick={() => void addToLibrary()}>Add files</Button><Button icon={FolderOpen} onClick={() => void attempt(() => api('library.reveal', {}))}>Open the library folder</Button></>} />
+          <Empty big icon={Library} title="Drop files here" action={<Button variant="primary" icon={FilePlus2} onClick={() => void addToLibrary()}>Add files</Button>} />
         )
       ) : !shown.length ? (
-        <Empty icon={Library} title="Nothing matches" action={<Button size="sm" onClick={() => { setQuery(''); setFolder(null); setTag(null); setScope('all') }}>Show everything</Button>}>
-          {query ? `No assets match “${query}”.` : `No ${scopeLabel.toLowerCase()} yet. Drop files here to add them.`}
-        </Empty>
+        <Empty icon={Library} title="Nothing matches" action={<Button size="sm" onClick={() => { setQuery(''); setFolder(null); setTag(null); setScope('all') }}>Show everything</Button>} />
       ) : view === 'grid' && !compact ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(184px,1fr))] gap-3 p-4" data-testid="library-grid">
+        <div className="flex flex-wrap gap-3 px-8 pt-1 pb-8" data-testid="library-grid">
           {shown.slice(0, limit).map((item) => (
             <Card key={item.id} item={item} on={picked.includes(item.id)} active={selected === item.id} menu={menuFor(item)}
               onPick={(e) => pick(item, e)} onToggle={() => toggle(item.id)} />
           ))}
+          {/* Takes the room left in the last row, so its pictures do not swell to fill it. */}
+          <span aria-hidden className="-ml-3 h-0" style={{ flex: '1000 1 0' }} />
         </div>
       ) : (
-        <div className={cx(compact ? 'px-1.5 pb-2' : 'px-3 py-2')} data-testid="library-list">
+        <div className={cx(compact ? 'px-1.5 pb-2' : 'glass mx-8 mb-8 rounded-2xl p-2')} data-testid="library-list">
           {shown.slice(0, limit).map((item) => (
             <div key={item.id}>
               <Row item={item} compact={compact} on={picked.includes(item.id)} active={selected === item.id} menu={menuFor(item)}
@@ -547,44 +552,31 @@ export function LibraryBrowser({ compact, projectId: fixedProject, onAdded }: { 
           options={[{ value: 'all', label: 'Everything' }, { value: 'favourites', label: 'Favourites' }, ...CATEGORIES.map((c) => ({ value: c.id, label: c.label }))]} />
       </div>
       {list}
-      <p className="shrink-0 border-t border-line px-3 py-1.5 text-2xs text-fg-4">Drag onto the instruction box to attach, or press + to add.</p>
     </div>
   )
 
   return (
     <div className="flex h-full min-h-0">
-      <nav aria-label="Library sections" className="w-52 shrink-0 overflow-auto border-r border-line p-2">
-        <RailButton icon={Library} label="Everything" count={counts.all} active={scope === 'all' && !folder && !tag} onClick={() => { setScope('all'); setFolder(null); setTag(null) }} />
-        <RailButton icon={Star} label="Favourites" count={counts.favourites} active={scope === 'favourites'} onClick={() => setScope('favourites')} />
-        <RailTitle>Categories</RailTitle>
-        {CATEGORIES.map((c) => <RailButton key={c.id} icon={CATEGORY_ICON[c.id]} label={c.label} count={counts[c.id] ?? 0} active={scope === c.id} onClick={() => setScope(c.id)} />)}
-        {folders.length > 0 && <>
-          <RailTitle>Folders</RailTitle>
-          {folders.map((f) => (
-            <div key={f} style={{ paddingLeft: (f.split('/').length - 1) * 10 }}>
-              <RailButton icon={Folder} label={f.split('/').pop()!} active={folder === f} onClick={() => setFolder(folder === f ? null : f)} />
-            </div>
-          ))}
-        </>}
-        {tags.length > 0 && <>
-          <RailTitle>Tags</RailTitle>
-          {tags.map(([t, n]) => <RailButton key={t} icon={Hash} label={t} count={n} active={tag === t} onClick={() => setTag(tag === t ? null : t)} />)}
-        </>}
-      </nav>
-
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-4">
-          <h2 className="text-[13px] font-medium">{scopeLabel}</h2>
-          <span className="tnum text-2xs text-fg-3">{shown.length}</span>
-          {folder && <Chip label={folder} onRemove={() => setFolder(null)} />}
-          {tag && <Chip label={`#${tag}`} onRemove={() => setTag(null)} />}
-          <span className="flex-1" />
-          {fontsShown && <Input aria-label="Font sample text" className="w-52" value={sample.text} placeholder="Type to preview fonts" onChange={(e) => sample.set(e.target.value)} />}
-          <Input ref={search} aria-label="Search the library" placeholder="Search names, tags, folders" className="w-60" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <Segmented label="View" value={view} onChange={setView} options={[{ value: 'grid', label: 'Grid', icon: LayoutGrid }, { value: 'list', label: 'List', icon: List }]} />
-        </div>
+        {all.length > 0 && <nav aria-label="Library sections" className="flex shrink-0 flex-col gap-3 px-8 pb-4">
+          <div className="flex items-center gap-1">
+            <Kind icon={LayoutGrid} label="Everything" count={counts.all} active={scope === 'all' && !folder && !tag} onClick={() => { setScope('all'); setFolder(null); setTag(null) }} />
+            {counts.favourites > 0 && <Kind icon={Star} label="Favourites" count={counts.favourites} active={scope === 'favourites'} onClick={() => setScope('favourites')} />}
+            {CATEGORIES.map((c) => counts[c.id] > 0 && <Kind key={c.id} icon={CATEGORY_ICON[c.id]} label={c.label} count={counts[c.id]} active={scope === c.id} onClick={() => setScope(c.id)} />)}
+            <span className="flex-1" />
+            <Input ref={search} type="search" aria-label="Search the library" placeholder="Search" className="!h-9 w-52 !rounded-full !px-4" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Tip label="Filter"><button type="button" aria-label="Filter" aria-expanded={filters} onClick={() => setFilters(!filters)}
+              className={cx('flex size-9 items-center justify-center rounded-full transition-colors duration-150 hover:bg-raised/60 hover:text-fg', filters || folder || tag ? 'text-accent' : 'text-fg-3')}><SlidersHorizontal size={16} /></button></Tip>
+          </div>
+          {filters && <div className="rise flex flex-wrap items-center gap-2">
+            <Segmented label="View" value={view} onChange={setView} options={[{ value: 'grid', label: 'Grid', icon: LayoutGrid }, { value: 'list', label: 'List', icon: List }]} />
+            {fontsShown && <Input aria-label="Font sample text" className="w-44" value={sample.text} placeholder="Font sample" onChange={(e) => sample.set(e.target.value)} />}
+            {folders.map((f) => <Pill key={f} icon={Folder} label={f} active={folder === f} onClick={() => setFolder(folder === f ? null : f)} />)}
+            {tags.map(([t]) => <Pill key={t} icon={Hash} label={t} active={tag === t} onClick={() => setTag(tag === t ? null : t)} />)}
+          </div>}
+        </nav>}
         {picked.length > 0 && (
-          <div role="toolbar" aria-label="Selected assets" className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-panel px-4">
+          <div role="toolbar" aria-label="Selected assets" className="glass mx-8 mb-4 flex h-11 shrink-0 items-center gap-2 rounded-full pr-2 pl-5">
             <span className="tnum text-xs">{picked.length} selected</span>
             <Button size="sm" variant="primary" icon={Plus} disabled={!into} onClick={() => void add(picked)}>Use in project</Button>
             <BulkTag ids={picked} reload={() => void reload()} />
@@ -598,15 +590,6 @@ export function LibraryBrowser({ compact, projectId: fixedProject, onAdded }: { 
 
       {current && <Detail item={current} projectId={into} setProjectId={setTarget} onClose={() => setSelected(null)} reload={() => void reload()} />}
     </div>
-  )
-}
-
-function Chip({ label, onRemove }: { label: string; onRemove: () => void }) {
-  return (
-    <span className="flex h-5 items-center gap-1 rounded-full border border-line-strong pr-0.5 pl-2 text-2xs text-fg-2">
-      {label}
-      <button type="button" aria-label={`Remove filter ${label}`} onClick={onRemove} className="flex size-4 items-center justify-center rounded-full hover:bg-hover"><X size={10} /></button>
-    </span>
   )
 }
 

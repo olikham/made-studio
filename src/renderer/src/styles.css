@@ -179,6 +179,8 @@
 .pop[data-starting-style], .pop[data-ending-style] { opacity: 0; transform: scale(0.97); }
 .modal { transition: opacity 180ms var(--ease-out-strong), transform 180ms var(--ease-out-strong); }
 .modal[data-starting-style], .modal[data-ending-style] { opacity: 0; transform: translateY(4px) scale(0.98); }
+.sheet { transition: opacity 240ms var(--ease-out-strong), transform 280ms var(--ease-out-strong); }
+.sheet[data-starting-style], .sheet[data-ending-style] { opacity: 0; transform: translateX(40px); }
 .scrim { transition: opacity 180ms var(--ease-out-strong); }
 .scrim[data-starting-style], .scrim[data-ending-style] { opacity: 0; }
 
@@ -200,7 +202,9 @@
 @keyframes art-word { 0% { opacity: 0; filter: blur(8px); transform: translateY(60%); } 13%, 84% { opacity: 1; filter: blur(0); transform: none; } 93%, 100% { opacity: 0; filter: blur(6px); transform: translateY(-40%); } }
 .art-column { flex: 1; border-radius: 3px; transform-origin: bottom; animation: art-column 6s var(--ease-out-strong) infinite both; animation-delay: calc(var(--n) * 110ms); }
 @keyframes art-column { 0% { transform: scaleY(0); } 18%, 84% { transform: none; } 96%, 100% { transform: scaleY(0); } }
-@media (prefers-reduced-motion: reduce) { .art-phone, .art-bar, .art-word, .art-column { animation: none; } .art-phone { transform: translateY(12%) rotate(-6deg); } }
+.art-arc { animation: art-arc 1400ms var(--ease-out-strong) 300ms backwards; }
+@keyframes art-arc { from { stroke-dasharray: 0 100; } }
+@media (prefers-reduced-motion: reduce) { .art-phone, .art-bar, .art-word, .art-column, .art-arc { animation: none; } .art-phone { transform: translateY(12%) rotate(-6deg); } }
 /* A picture fading in over what stood in for it. */
 .appear { animation: appear 500ms var(--ease-out-strong) backwards; }
 @keyframes appear { from { opacity: 0; } }

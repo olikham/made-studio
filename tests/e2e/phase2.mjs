@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { goTo, launch, newVideo, work } from './harness.mjs'
+import { goTo, launch, newVideo, work, openSettings } from './harness.mjs'
 
 const live = process.argv.includes('--live')
 rmSync(join(work, 'phase2'), { recursive: true, force: true })
@@ -55,9 +55,9 @@ try {
   })
 
   await check('Settings lists editors and adds a separate Claude account in a private window', async () => {
-    await nav('Settings')
-    await page.getByTestId('editors-manager').waitFor()
-    await page.getByRole('button', { name: 'Add editor' }).click()
+    await openSettings(page, 'AI')
+    await page.getByTestId('accounts').waitFor()
+    await page.getByRole('button', { name: 'Add account' }).click()
     await page.getByLabel('Name', { exact: true }).fill('Claude second account')
     await page.getByRole('button', { name: 'Add and sign in' }).click()
     const popup = await app.waitForEvent('window', { timeout: 30_000 })
@@ -75,7 +75,7 @@ try {
   })
 
   await check('a ChatGPT account offers the installed browsers and opens the sign-in page', async () => {
-    await page.getByRole('button', { name: 'Add editor' }).click()
+    await page.getByRole('button', { name: 'Add account' }).click()
     await page.getByRole('radio', { name: 'ChatGPT · Codex' }).click()
     await page.getByLabel('Name', { exact: true }).fill('ChatGPT second account')
     await page.getByRole('button', { name: 'Add and sign in' }).click()
@@ -201,14 +201,14 @@ try {
     assert(component.assets.includes('assets/images/logo.png'), `component assets ${component.assets}`)
     await page.getByRole('button', { name: 'Project actions' }).click()
     await page.getByRole('menuitem', { name: 'Save as template' }).click()
-    await page.getByLabel('Template name').fill('Vertical teaser')
+    await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Vertical teaser')
     await page.getByRole('button', { name: 'Save template' }).click()
     await page.waitForFunction(() => document.body.innerText.includes('Saved “Vertical teaser”'), null, { timeout: 180_000 })
     await nav('Animations')
     await page.getByRole('radio', { name: 'Templates' }).click()
     await page.locator('[data-template="Vertical teaser"]').waitFor()
     await s.shot('p2-07-templates')
-    await page.locator('[data-template="Vertical teaser"]').getByRole('button', { name: 'New video from this' }).click()
+    await page.getByRole('button', { name: 'New video from Vertical teaser' }).click()
     // A template fixes the shape, so nothing is asked: the video is made and opens.
     await page.getByTestId('agent-panel').waitFor({ timeout: 120_000 })
     const second = (await call('projects.list')).find((p) => p.name === 'Untitled')
@@ -223,13 +223,13 @@ try {
   })
 
   await check('insert a saved component into another project', async () => {
-    await nav('Animations')
-    await page.getByRole('radio', { name: 'Components' }).click()
-    await page.locator('[data-component="Logo end card"]').getByRole('button', { name: 'Add to project' }).click()
-    await page.getByRole('combobox', { name: 'Project' }).click()
-    await page.getByRole('option', { name: /^Aurora teaser/ }).click()
-    await page.getByRole('button', { name: 'Add to project' }).last().click()
+    await nav('Projects')
+    await page.getByText('Aurora teaser').first().click()
     await page.getByTestId('agent-panel').waitFor({ timeout: 60_000 })
+    await page.getByRole('radio', { name: 'Blocks' }).click()
+    await page.locator('[data-component="Logo end card"]').hover()
+    await page.getByRole('button', { name: 'Add Logo end card' }).click()
+    await page.getByText('Added Logo end card').waitFor({ timeout: 30_000 })
     assert(existsSync(join(project.dir, 'compositions', 'logo-end-card.html')), 'component not copied')
     const draft = await page.getByLabel('Instruction for the agent').inputValue()
     assert(draft.includes('compositions/logo-end-card.html'), draft.slice(0, 120))
@@ -237,15 +237,13 @@ try {
   })
 
   await check('HyperFrames registry lists and installs an item', async () => {
-    await nav('Animations')
-    await page.getByRole('radio', { name: 'HyperFrames registry' }).click()
     await page.getByTestId('registry-list').waitFor({ timeout: 90_000 })
-    await page.getByLabel('Search the library').fill('directional wipe')
+    await page.getByLabel('Search blocks').fill('directional wipe')
     await page.locator('[data-registry="directional-wipe"]').waitFor()
     await s.shot('p2-08-registry')
     const result = await call('registry.add', { projectId: project.id, name: 'directional-wipe' })
     assert(result.files.some((f) => f.endsWith('directional-wipe.html')), JSON.stringify(result))
-    await page.getByLabel('Search the library').fill('')
+    await page.getByLabel('Search blocks').fill('')
   })
 
   await check('assets: project usage, and the shared library folder', async () => {

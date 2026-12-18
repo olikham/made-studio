@@ -9,8 +9,8 @@ import { useAssets } from './assets'
 /** Rows fill the width while every cover in a row keeps its shape: room is shared out by how wide each one is. */
 const shape = (ratio: number): CSSProperties => ({ flex: `${ratio} 1 calc(var(--cover) * ${ratio})` })
 const ratioOf = (p: Project) => Math.min(2.4, Math.max(0.5, p.width / p.height))
-const PLAYS = /\.(mp4|m4v|webm)$/i
-const media = (path: string) => `msmedia://file/?p=${encodeURIComponent(path)}`
+export const PLAYS = /\.(mp4|m4v|webm)$/i
+export const media = (path: string) => `msmedia://file/?p=${encodeURIComponent(path)}`
 
 /** True once the element has been near the screen, so a long list of videos loads a few at a time. */
 function useSeen<T extends Element>() {

@@ -48,7 +48,7 @@ function Approve({ part, onClose, onDone }: { part: PartView; onClose: () => voi
 
 const rank = (p: PartView) => p.approved ? 0 : p.draft ? 1 : 2
 /** Untaught ones are taught in Animations. */
-const teach = (id: string) => { localStorage.setItem('library-tab', 'parts'); sessionStorage.setItem('open-part', id); useApp.getState().go('templates') }
+const teach = (id: string) => { sessionStorage.setItem('open-part', id); useApp.getState().go('templates') }
 
 export function Tray({ c, onDescribe }: { c: Compose; onDescribe: () => void }) {
   const { library, load } = useParts(), [approving, setApproving] = useState<string | null>(null), [about, setAbout] = useState(c.project.brief)

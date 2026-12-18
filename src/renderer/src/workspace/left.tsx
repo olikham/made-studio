@@ -10,6 +10,7 @@ import { droppedPaths, importFootage, importPaths } from '../pages/actions'
 import { seek, useWork } from './store'
 import { ProjectParams } from '../params-ui'
 import { LibraryBrowser } from '../pages/asset-library'
+import { Blocks } from './blocks'
 import { useRecords } from '../pages/business-ui'
 
 function AssetList({ project }: { project: Project }) {
@@ -90,8 +91,8 @@ function AssetList({ project }: { project: Project }) {
 
 /** The project's own files, or the shared library to add from. */
 function AssetsTab({ project }: { project: Project }) {
-  const [source, setSource] = useState<'project' | 'library'>(() => (localStorage.getItem('editor:assets') as 'library' | null) ?? 'project')
-  const choose = (next: 'project' | 'library') => { setSource(next); localStorage.setItem('editor:assets', next) }
+  const [source, setSource] = useState<'project' | 'library' | 'blocks'>(() => (localStorage.getItem('editor:assets') as 'library' | null) ?? 'project')
+  const choose = (next: typeof source) => { setSource(next); localStorage.setItem('editor:assets', next) }
   useEffect(() => {
     const show = () => { if (footageFocus.current?.projectId === project.id) setSource('project') }
     show()
@@ -101,10 +102,10 @@ function AssetsTab({ project }: { project: Project }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 px-3 pt-2 pb-1">
-        <Segmented label="Asset source" value={source} onChange={choose} options={[{ value: 'project', label: 'This project' }, { value: 'library', label: 'Library' }]} />
+        <Segmented label="Asset source" value={source} onChange={choose} options={[{ value: 'project', label: 'Project' }, { value: 'library', label: 'Library' }, { value: 'blocks', label: 'Blocks' }]} />
       </div>
       <div className="min-h-0 flex-1">
-        {source === 'project' ? <AssetList project={project} />
+        {source === 'project' ? <AssetList project={project} /> : source === 'blocks' ? <div className="h-full pt-1"><Blocks project={project} /></div>
           : <div className="h-full pt-1"><LibraryBrowser compact projectId={project.id} onAdded={(paths) => paths.forEach((relPath) => useWork.getState().attach({ relPath, url: null }))} /></div>}
       </div>
     </div>

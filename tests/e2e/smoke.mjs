@@ -21,9 +21,9 @@ try {
   await page.getByTestId('timeline').waitFor({ timeout: 60_000 })
   await page.waitForTimeout(2500)
   await s.shot('03-workspace')
-  for (const [name, file] of [['Home', '04-home'], ['Projects', '05-projects'], ['Media', '06-assets'], ['Render queue', '07-renders'], ['Finances', '08-unavailable'], ['Settings', '09-settings']]) {
+  for (const [name, file] of [['Home', '04-home'], ['Projects', '05-projects'], ['Media', '06-assets'], ['Exports', '07-renders'], ['Finances', '08-unavailable'], ['Settings', '09-settings']]) {
     await goTo(page, name)
-    await page.waitForTimeout(name === 'Settings' ? 15_000 : 700)
+    await page.waitForTimeout(700)
     await s.shot(file)
   }
   await page.keyboard.press('Control+k')

@@ -5,8 +5,8 @@ import { ContextMenu as BaseContext } from '@base-ui/react/context-menu'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
-import { Bot, Briefcase, Check, ChevronDown, FolderKanban, Images, ListVideo, LoaderCircle, Palette, PoundSterling, Radar, Send, Settings, Shapes, Users, X, type LucideIcon } from 'lucide-react'
-import { useEffect, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { ArrowLeft, Briefcase, Check, ChevronDown, FolderKanban, Images, LoaderCircle, Palette, PoundSterling, Radar, Send, Settings, Shapes, Users, X, type LucideIcon, LayoutTemplate } from 'lucide-react'
+import { createContext, useContext, useEffect, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import { statusLabel } from '@shared/mode'
 import { STATUS_LABELS, type ProjectStatus } from '@shared/types'
 import { cx, useBusiness } from './lib'
@@ -36,11 +36,12 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, busy, c
 
 export function Tip({ label, keys, side = 'bottom', children }: { label: string; keys?: string; side?: 'top' | 'bottom' | 'left' | 'right'; children: ReactElement }) {
   return (
-    <BaseTooltip.Root>
+    // Esc still reaches what the tooltip sits on: a list that gave focus back to a button closes on the first press.
+    <BaseTooltip.Root onOpenChange={(_, change) => { if (change.reason === 'escape-key') change.allowPropagation() }}>
       <BaseTooltip.Trigger render={children} />
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner side={side} sideOffset={6} className="z-60">
-          <BaseTooltip.Popup className="pop flex items-center gap-2 rounded-md bg-raised px-2 py-1 text-xs text-fg shadow-(--shadow)">
+          <BaseTooltip.Popup className="pop flex max-w-80 items-center gap-2 rounded-md bg-raised px-2 py-1 text-xs text-fg shadow-(--shadow)">
             {label}{keys && <Kbd>{keys}</Kbd>}
           </BaseTooltip.Popup>
         </BaseTooltip.Positioner>
@@ -74,15 +75,20 @@ const fill = (className?: string) => !/(^|\s)w-/.test(className ?? '') && 'w-ful
 export const Input = ({ className, ...props }: ComponentProps<'input'>) => <input {...props} className={cx(field, 'h-7', fill(className), className)} />
 export const Textarea = ({ className, ...props }: ComponentProps<'textarea'>) => <textarea {...props} className={cx(field, 'resize-y py-1.5 leading-[19px]', fill(className), className)} />
 
+/** Inside it, what a setting does shows when its name is pointed at, instead of as a line of text. */
+export const Quiet = createContext(false)
+const Named = ({ hint, children }: { hint?: string | false; children: ReactNode }) => hint ? <Tip label={hint} side="top"><span>{children}</span></Tip> : children
+
 export function Field({ label, hint, children, className, aside }: { label: string; hint?: string; children: ReactNode; className?: string; aside?: ReactNode }) {
+  const quiet = useContext(Quiet)
   return (
     <div className={cx('flex min-w-0 flex-col gap-1', className)}>
       {/* The hint sits outside the label so the control's accessible name is just the label. */}
       <label className="flex min-w-0 flex-col gap-1">
-        <span className="flex items-center justify-between gap-2 text-xs font-medium text-fg-2">{label}{aside}</span>
+        <span className="flex items-center justify-between gap-2 text-xs font-medium text-fg-2"><Named hint={quiet && hint}>{label}</Named>{aside}</span>
         {children}
       </label>
-      {hint && <span className="text-2xs text-fg-3">{hint}</span>}
+      {hint && <span className={quiet ? 'sr-only' : 'text-2xs text-fg-3'}>{hint}</span>}
     </div>
   )
 }
@@ -142,10 +148,10 @@ export function Menu({ trigger, items, align = 'end' }: { trigger: ReactElement;
   )
 }
 
-export function ContextMenu({ items, children, className }: { items: MenuEntry[]; children: ReactNode; className?: string }) {
+export function ContextMenu({ items, children, className, style }: { items: MenuEntry[]; children: ReactNode; className?: string; style?: CSSProperties }) {
   return (
     <BaseContext.Root>
-      <BaseContext.Trigger className={className}>{children}</BaseContext.Trigger>
+      <BaseContext.Trigger className={className} style={style}>{children}</BaseContext.Trigger>
       <BaseContext.Portal>
         <BaseContext.Positioner className="z-60">
           <BaseContext.Popup className={popup}>{entries(items, BaseContext.Item as typeof BaseMenu.Item)}</BaseContext.Popup>
@@ -181,9 +187,10 @@ export function Dialog({ open, onClose, title, description, children, footer, wi
 }
 
 export function Switch({ checked, onChange, label, hint, clamp }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; clamp?: boolean }) {
+  const quiet = useContext(Quiet)
   return (
     <label className="flex items-start justify-between gap-4">
-      <span><span className="block text-fg">{label}</span>{hint && <span title={clamp ? hint : undefined} className={cx('text-2xs text-fg-3', clamp ? 'line-clamp-2' : 'block')}>{hint}</span>}</span>
+      <span><span className="block text-fg"><Named hint={quiet && hint}>{label}</Named></span>{hint && <span title={clamp ? hint : undefined} className={quiet ? 'sr-only' : cx('text-2xs text-fg-3', clamp ? 'line-clamp-2' : 'block')}>{hint}</span>}</span>
       <BaseSwitch.Root checked={checked} onCheckedChange={onChange} className="mt-0.5 flex h-4 w-7 shrink-0 rounded-full border border-line-strong bg-chrome p-px transition-colors duration-150 data-[checked]:border-accent data-[checked]:bg-accent">
         <BaseSwitch.Thumb className="size-3 rounded-full bg-fg-3 transition-transform duration-150 ease-out-strong data-[checked]:translate-x-3 data-[checked]:bg-on-accent" />
       </BaseSwitch.Root>
@@ -306,7 +313,7 @@ export function Scramble({ text, ms = 650 }: { text: string; ms?: number }) {
 }
 
 const PAGE_ICONS: Record<string, LucideIcon> = {
-  Projects: FolderKanban, Styles: Palette, Media: Images, Animations: Shapes, Editors: Bot, 'Render queue': ListVideo,
+  Projects: FolderKanban, Styles: Palette, Media: Images, Animations: Shapes, Templates: LayoutTemplate,
   Clients: Users, Opportunities: Radar, Outreach: Send, Portfolio: Briefcase, Finances: PoundSterling, Settings
 }
 
@@ -314,20 +321,29 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
  * A page: its title set large on the open sky, and its content on one floating glass card below.
  * Pages whose content is already made of cards pass bare, so cards never sit inside cards.
  */
-export function Page({ title, actions, children, subtitle, bare }: { title: string; actions?: ReactNode; children: ReactNode; subtitle?: string; bare?: boolean }) {
+export function Page({ title, actions, children, subtitle, bare, onBack, tabs }: {
+  title: string; actions?: ReactNode; children: ReactNode; subtitle?: string; bare?: boolean; /** One level in: an arrow stands where the icon was. */ onBack?: () => void
+  /** Pages that belong together share a header: their names are the title, and the way between them. */ tabs?: { label: string; on: boolean; onSelect: () => void }[]
+}) {
   const Icon = PAGE_ICONS[title]
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="relative flex shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-4 px-8 pt-8 pb-6">
         <div className="rise flex min-w-0 items-center gap-5">
-          {Icon && (
+          {onBack ? <Tip label="Back"><button type="button" aria-label="Back" onClick={onBack} className="glass flex size-[60px] shrink-0 items-center justify-center rounded-full text-fg-2 transition-[color,transform] duration-150 hover:text-fg active:scale-[0.96]"><ArrowLeft size={22} /></button></Tip> : Icon && (
             <span aria-hidden className="glass relative flex size-[60px] shrink-0 items-center justify-center rounded-[18px]">
               <span className="absolute inset-0 rounded-[inherit] bg-[radial-gradient(circle_at_30%_20%,color-mix(in_oklab,var(--accent)_30%,transparent),transparent_70%)]" />
               <Icon size={26} strokeWidth={1.5} className="relative text-accent drop-shadow-[0_0_10px_color-mix(in_oklab,var(--accent)_70%,transparent)]" />
             </span>
           )}
           <div className="min-w-0">
-            <h1 className="-mb-2 truncate pb-2 font-display text-[56px] leading-[1.05] tracking-[-0.02em]">{title}</h1>
+            {tabs ? <>
+              <h1 className="sr-only">{title}</h1>
+              <div role="radiogroup" aria-label="Library section" className="-mb-2 flex flex-wrap items-baseline gap-x-7 font-display leading-[1.05] tracking-[-0.02em]">
+                {tabs.map((t) => <button key={t.label} type="button" role="radio" aria-checked={t.on} onClick={t.onSelect}
+                  className={cx('pb-2 text-[clamp(30px,3.5vw,56px)] transition-colors duration-200', t.on ? 'text-fg' : 'text-fg-4 hover:text-fg-2')}>{t.label}</button>)}
+              </div>
+            </> : <h1 className="-mb-2 truncate pb-2 font-display text-[56px] leading-[1.05] tracking-[-0.02em]">{title}</h1>}
             {subtitle && <p className="mt-2 truncate text-[14px] text-fg-2/80">{subtitle}</p>}
           </div>
         </div>

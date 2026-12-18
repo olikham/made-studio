@@ -1,6 +1,6 @@
 /** Everything the Parts library keeps on disk, under library/parts. Records are JSON beside their media. */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { MAX_EXAMPLES, MAX_NOTES, partSchema, queueSchema, START_CATEGORIES, UNCATEGORISED, uploadSchema, type Part, type PartExample, type PartsQueue, type PartVersion, type PartView, type Upload, type UploadView, type VersionView } from '@shared/parts'
@@ -10,6 +10,9 @@ import { mediaUrl, renameWithRetry, within, writeFileAtomic } from '../paths'
 const uuid = z.string().uuid()
 const named = (max: number) => z.string().trim().min(1, 'Give it a name').max(max)
 const librarySchema = z.object({ categories: z.array(z.string()).default(START_CATEGORIES), queue: queueSchema.default(queueSchema.parse({})) })
+
+/** Animations that come with the app, put there by scripts/include-animations.mjs. */
+const includedAnimations = () => process.env.MADE_STUDIO_ANIMATIONS || join(import.meta.dirname, '..', '..', 'resources', 'animations')
 
 /** A record, or null when it is missing or damaged. */
 function read<T>(path: string, schema: z.ZodType<T>): T | null {
@@ -40,6 +43,33 @@ export class PartsStore {
   private folders(kind: 'items' | 'uploads') {
     const root = join(dirs.parts, kind)
     return existsSync(root) ? readdirSync(root).filter((id) => uuid.safeParse(id).success) : []
+  }
+
+  /**
+   * Copies the included animations into the library, each of them once: one that was deleted stays deleted, and one
+   * that was changed keeps its changes. One that is damaged is left out, and tried again next time.
+   */
+  seedIncluded(from = includedAnimations()): string[] {
+    if (!existsSync(from)) return []
+    const marker = join(dirs.parts, 'included.json'), seen = new Set(read(marker, z.array(z.string())) ?? []), added: string[] = []
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+      const source = join(from, entry.name), part = entry.isDirectory() ? read(join(source, 'part.json'), partSchema) : null
+      if (!part || !uuid.safeParse(part.id).success || !part.approved || seen.has(part.id)) continue
+      const samples = part.approved.samples.map((_, i) => join(source, 'samples', String(i + 1)))
+      if (!samples.length || !samples.every((s) => existsSync(join(s, 'index.html')))) { log('error', `The included animation in ${source} has no sample`); continue }
+      const folder = this.folder(part.id)
+      if (!existsSync(folder)) {
+        try {
+          cpSync(join(source, 'samples'), join(this.versionFolder(part.id, part.approved.id), 'samples'), { recursive: true })
+          if (part.category !== UNCATEGORISED && !this.categories().some((c) => same(c, part.category))) this.saveLibrary({ categories: [...this.categories(), part.category] })
+          // No examples come with it, so there is nothing of the references it was learnt from.
+          this.write({ ...part, examples: [], notes: [], draft: null, stale: false, error: '', learnAt: '', editorId: '' })
+        } catch (error) { rmSync(folder, { recursive: true, force: true }); log('error', `adding the included animation ${part.name}`, error); continue }
+      }
+      seen.add(part.id); added.push(part.id)
+    }
+    if (added.length) this.save(marker, [...seen])
+    return added
   }
 
   // ---- Categories and queue -----------------------------------------------------------------

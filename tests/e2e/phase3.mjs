@@ -131,7 +131,7 @@ try {
       job = (await call('render.list')).find((j) => j.id === job.id)
     }
     assert(job.status === 'completed', `render ${job.status}: ${job.error ?? ''}`)
-    await nav('Render queue')
+    await nav('Exports')
     await page.getByRole('button', { name: 'Deliver' }).first().click()
     const box = page.getByTestId('balance-invoice')
     await box.waitFor({ timeout: 10_000 })

@@ -5,7 +5,7 @@
  */
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { goTo, launch, work } from './harness.mjs'
+import { goTo, launch, work, openSettings } from './harness.mjs'
 
 rmSync(join(work, 'improve'), { recursive: true, force: true })
 cpSync(join(work, 'smoke'), join(work, 'improve'), { recursive: true })
@@ -102,21 +102,22 @@ try {
     await s.shot('im-05-invoice-saved')
   })
 
-  await check('settings index jumps to a section and the filter narrows it', async () => {
+  await check('Settings finds a setting by what it does, and the arrow goes back a step', async () => {
     await nav('Settings')
-    const index = page.getByRole('navigation', { name: 'Settings sections' })
-    await index.waitFor()
-    await index.getByRole('button', { name: 'Business' }).click()
-    await wait(400)
-    // Measured from the top of the scrolling area, so the height of the page header does not matter.
-    const below = await page.locator('#settings-business').evaluate((el) => el.getBoundingClientRect().top - el.closest('.overflow-auto').getBoundingClientRect().top)
-    assert(below >= 0 && below <= 30, `Business not scrolled into view (${below}px below the top)`)
-    await page.getByLabel('Payment details').waitFor()
+    const tiles = page.getByRole('list', { name: 'Settings sections' }).getByRole('button')
+    await tiles.nth(4).waitFor()
+    assert((await tiles.allInnerTexts()).map((t) => t.trim().split('\n').pop()).join() === 'You,Look,AI,Export,Advanced', (await tiles.allInnerTexts()).join('|'))
     await page.getByLabel('Find a setting').fill('invoice')
     await wait(200)
-    const visible = await page.locator('[data-settings-section]:not([hidden])').evaluateAll((n) => n.map((x) => x.dataset.settingsSection))
-    assert(visible.length >= 1 && visible.includes('Business') && !visible.includes('Appearance'), `filter wrong: ${visible}`)
+    assert((await tiles.allInnerTexts()).join() === 'Business', `found ${await tiles.allInnerTexts()}`)
     await s.shot('im-06-settings-filter')
+    await tiles.first().click()
+    await page.getByLabel('Payment details').waitFor()
+    await page.getByRole('button', { name: 'Back' }).click()
+    await page.getByRole('heading', { name: 'You', level: 1 }).waitFor()
+    await page.getByRole('button', { name: 'Back' }).click()
+    await page.getByLabel('Find a setting').fill('nothing at all')
+    await page.getByText('Nothing found').waitFor()
     await page.getByLabel('Find a setting').fill('')
   })
 } finally {

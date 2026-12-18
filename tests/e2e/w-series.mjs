@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { goTo, launch, work } from './harness.mjs'
+import { goTo, launch, work, openSettings } from './harness.mjs'
 import { makeTalk } from './make-talk.mjs'
 
 const name = 'w-series'
@@ -82,7 +82,7 @@ try {
     const payment = await s.call('records.save', { kind: 'payments', id: null, data: { amount: 40, receivedAt: '2026-12-02', invoiceId: invoice.id } })
     await s.call('records.remove', { kind: 'invoices', id: invoice.id })
     assert((await s.call('records.list', { kind: 'payments' })).find((p) => p.id === payment.id).invoiceId === '', 'payment kept its link while binned')
-    await nav('Settings')
+    await openSettings(page, 'Bin')
     const bin = page.locator('[data-settings-section="Bin"]')
     await bin.scrollIntoViewIfNeeded()
     const row = bin.getByTestId('bin-list').locator('li').filter({ hasText: 'Invoice BIN-1' })
@@ -97,7 +97,7 @@ try {
   await check('W5: Delete for good asks first, then removes it from the bin', async () => {
     const piece = await s.call('records.save', { kind: 'expenses', id: null, data: { description: 'Old plugin', amount: 9, spentAt: '2026-12-01' } })
     await s.call('records.remove', { kind: 'expenses', id: piece.id })
-    await nav('Projects'); await nav('Settings')
+    await openSettings(page, 'Bin')
     const row = page.getByTestId('bin-list').locator('li').filter({ hasText: 'Old plugin' })
     await row.scrollIntoViewIfNeeded()
     await row.getByRole('button', { name: 'Delete for good' }).click()
@@ -113,14 +113,13 @@ try {
   await s.call('settings.set', { projectsRoot: join(work, name, 'projects'), archiveDir: join(work, name, 'archive') })
 
   await check('W4: Storage measures each project and the caches', async () => {
-    await nav('Settings')
+    await openSettings(page, 'Storage')
     const group = page.locator('[data-settings-section="Storage"]')
     await group.scrollIntoViewIfNeeded()
-    await group.getByRole('button', { name: 'Measure', exact: true }).click()
     const usage = group.getByTestId('storage-usage')
-    await usage.waitFor({ timeout: 15000 })
+    await usage.waitFor({ timeout: 30000 })
     const text = await usage.textContent()
-    assert(/in total/.test(text) && /Preview frames/.test(text), `usage reads: ${text.slice(0, 120)}`)
+    assert(/\d (KB|MB|GB)/.test(text) && /Preview frames/.test(text), `usage reads: ${text.slice(0, 120)}`)
     const u = await s.call('storage.usage')
     const p = u.projects.find((x) => x.id === project.id)
     assert(p && p.renders >= 600_000, `renders measured as ${p?.renders}`)
@@ -173,7 +172,7 @@ try {
   })
 
   await check('W4: Restore brings it back and it passes the check', async () => {
-    await nav('Settings')
+    await openSettings(page, 'Storage')
     const list = page.getByTestId('archive-list')
     await list.scrollIntoViewIfNeeded()
     await s.shot('w4-03-archives')
@@ -429,7 +428,7 @@ try {
     for (const j of jobs) assert(j.status === 'completed' && !j.qa.some((q) => q.status === 'fail'), `${j.projectName}: ${j.status} ${j.error ?? ''} ${j.qa.filter((q) => q.status === 'fail').map((q) => q.label).join(',')}`)
     const main = jobs.find((j) => j.projectId === project.id)
     await page.reload()
-    await nav('Render queue')
+    await nav('Exports')
     const row = page.locator(`[data-job="${main.id}"]`)
     await row.waitFor({ timeout: 15000 })
     await row.getByRole('button', { name: 'Deliver' }).click()
@@ -515,7 +514,7 @@ try {
     assert(isBack(), 'the project files were not put back after the variant renders')
     await page.keyboard.press('Escape')
     const main = (await s.call('render.list')).find((j) => j.projectId === project.id && !j.settings.variant && j.status === 'completed')
-    await nav('Render queue')
+    await nav('Exports')
     const row = page.locator(`[data-job="${main.id}"]`)
     await row.waitFor({ timeout: 15000 })
     await row.getByRole('button', { name: 'Deliver' }).click()

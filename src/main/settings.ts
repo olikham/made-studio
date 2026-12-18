@@ -31,7 +31,6 @@ export const settingsSchema = z.object({
   accent: z.enum(['amber', 'azure', 'jade', 'coral', 'steel']),
   businessTools: z.boolean(),
   businessName: z.string().max(80),
-  nameAsked: z.boolean(),
   decemberProfitTarget: z.number().min(0).max(10_000_000),
   monthlyProfitGoal: z.number().min(0).max(10_000_000),
   monthlyRevenueGoal: z.number().min(0).max(10_000_000),
@@ -104,7 +103,6 @@ export function defaults(): Settings {
     // A new install starts with neither; existing data gets both from the last migration in db.ts.
     businessTools: false,
     businessName: '',
-    nameAsked: false,
     decemberProfitTarget: 2000,
     monthlyProfitGoal: 0,
     monthlyRevenueGoal: 0,

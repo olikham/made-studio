@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { goTo, launch, newVideo, root, work } from './harness.mjs'
+import { goTo, launch, newVideo, root, work, openSettings } from './harness.mjs'
 
 for (const name of ['mode', 'mode-skip']) rmSync(join(work, name), { recursive: true, force: true })
 mkdirSync(join(work, 'media'), { recursive: true })
@@ -76,22 +76,23 @@ const both = async (file, label) => {
   await s.size(1600, 940)
 }
 const reload = async () => { await page.reload(); await main().waitFor(); await page.waitForTimeout(1500) }
-const PAGES = ['Home', 'Projects', 'Media', 'Styles', 'Animations', 'Editors', 'Render queue', 'Graph', 'Settings']
+const PAGES = ['Home', 'Projects', 'Media', 'Styles', 'Animations', 'AI accounts', 'Exports', 'Graph', 'Settings']
 
 try {
   await s.size(1600, 940)
-  await check('a new install asks for a name once, and starts with business off', async () => {
-    await page.getByRole('dialog', { name: "What's your name or studio?" }).waitFor()
+  await check('a new install opens on Home and asks nothing, with business off', async () => {
+    await page.getByRole('button', { name: 'New', exact: true }).waitFor()
     await page.waitForTimeout(1800)
-    await s.shot('mode-name')
-    await scan('name question')
-    await page.getByRole('textbox', { name: 'Your name or studio' }).fill('Harbour Films')
-    await page.keyboard.press('Enter')
-    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    assert(!(await page.getByRole('dialog').count()), 'something is asked')
     const now = await settings()
-    assert(now.businessName === 'Harbour Films' && now.nameAsked && !now.businessTools, JSON.stringify([now.businessName, now.nameAsked, now.businessTools]))
-    await reload()
-    assert(!(await page.getByRole('dialog').count()), 'asked again')
+    assert(now.businessName === '' && !now.businessTools, JSON.stringify([now.businessName, now.businessTools]))
+    await openSettings(page, 'You')
+    await page.getByRole('textbox', { name: 'Your name or studio' }).fill('Harbour Films')
+    await page.keyboard.press('Tab')
+    await page.waitForTimeout(400)
+    assert((await settings()).businessName === 'Harbour Films', 'the name was not saved')
+    await scan('You')
+    for (const p of ['Look', 'AI', 'Export', 'Automation', 'Folders', 'Skills', 'Tools', 'Shortcuts', 'Backups', 'Bin', 'Health', 'About']) { await openSettings(page, p); if (p !== 'Skills') await scan(`Settings, ${p}`) }
   })
 
   await check('the empty screens have no business in them', async () => {
@@ -144,8 +145,8 @@ try {
     let job = await s.call('render.enqueue', { projectId: project.id, settings: { preset: 'tiktok', format: 'mp4', fps: 30, resolution: 'native', gpu: false, quality: 'draft' } })
     for (let i = 0; i < 300 && !['completed', 'failed', 'cancelled'].includes(job.status); i++) { await page.waitForTimeout(1000); job = (await s.call('render.list')).find((j) => j.id === job.id) }
     assert(job.status === 'completed', `render ${job.status}: ${job.error ?? ''}`)
-    await nav('Render queue')
-    await scan('Render queue with a render')
+    await nav('Exports')
+    await scan('Exports with one')
     await page.getByRole('button', { name: 'Deliver', exact: true }).click()
     await page.waitForTimeout(500)
     await scan('Deliver')
@@ -199,10 +200,11 @@ try {
   await check('switching on works at once', async () => {
     await nav('Settings')
     await both('settings-off', 'Settings')
+    await openSettings(page, 'You')
     await businessSwitch().click()
     await main().getByRole('button', { name: 'Business', exact: true }).waitFor({ timeout: 3000 })
+    await page.getByRole('button', { name: 'Business details' }).click()
     await page.locator('[data-settings-section="Business"]').waitFor({ timeout: 3000 })
-    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Business', exact: true }).waitFor({ timeout: 3000 })
     await both('settings-on', 'Settings')
     await nav('Home')
     await page.getByRole('button', { name: /needs you/i }).waitFor({ timeout: 3000 })
@@ -228,7 +230,7 @@ try {
   })
 
   await check('switching off hides all of it, everywhere', async () => {
-    await nav('Settings')
+    await openSettings(page, 'You')
     await businessSwitch().click()
     await main().getByRole('button', { name: 'Business', exact: true }).waitFor({ state: 'detached', timeout: 3000 })
     const hidden = async (where) => { await scan(where); assert(!/Northwind|INV-77|Beta Coffee/.test(await readable()), `${where} shows saved business data`) }
@@ -253,7 +255,7 @@ try {
 
   await check('switching on again brings everything back as it was', async () => {
     assert(await saved() === before, 'records changed while off')
-    await nav('Settings')
+    await openSettings(page, 'You')
     await businessSwitch().click()
     await main().getByRole('button', { name: 'Business', exact: true }).waitFor()
     assert(await saved() === before, 'records changed')
@@ -265,22 +267,6 @@ try {
   })
 
   await check('nothing was logged as an error', async () => { assert(!s.errors.length, s.errors.slice(0, 5).join(' | ')) })
-  await s.app.close()
-
-  s = await launch('mode-skip', {}, { asNew: true })
-  page = s.page
-  await check('skipping the name is remembered', async () => {
-    await page.getByRole('dialog', { name: "What's your name or studio?" }).waitFor()
-    await page.waitForTimeout(1500)
-    await page.getByRole('button', { name: 'Skip' }).click()
-    await page.getByRole('dialog').waitFor({ state: 'detached' })
-    await reload()
-    assert(!(await page.getByRole('dialog').count()), 'asked again')
-    const now = await settings()
-    assert(now.nameAsked && now.businessName === '', JSON.stringify(now.businessName))
-    await nav('Settings')
-    assert(await page.getByRole('textbox', { name: 'Your name or studio' }).inputValue() === '', 'a name is shown')
-  })
 } finally {
   await s.app.close().catch(() => {})
 }

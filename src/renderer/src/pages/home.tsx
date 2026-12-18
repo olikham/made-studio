@@ -9,6 +9,7 @@ import { shortDate, useRecords } from './business-ui'
 import { ResultsDialog } from './results'
 import { Capacity } from './capacity'
 import { NewTile, VideoCover, type Light } from './covers'
+import { FirstVideo } from './first-video'
 import { importProject, useProjectActions } from './project-actions'
 
 // The 3D constellation and its physics load after Home has drawn.
@@ -152,7 +153,8 @@ export function Home() {
               { label: 'List and board', icon: List, onSelect: () => useApp.getState().go('projects') }
             ]} />
           </Greeting>
-          <div data-testid="covers" className="flex flex-wrap gap-x-6 gap-y-8 [--cover:clamp(200px,32vh,340px)]">
+          <div data-testid="covers" className="flex flex-wrap gap-x-6 gap-y-8 [--cover:clamp(200px,32vh,340px)] has-[[data-first]]:[--cover:clamp(220px,42vh,460px)]">
+            {!archived && !projects.length && <FirstVideo />}
             {!archived && <NewTile />}
             {shown.map((p, i) => {
               const own = renders.filter((r) => r.projectId === p.id)

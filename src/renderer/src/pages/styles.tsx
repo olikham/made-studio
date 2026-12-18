@@ -2,15 +2,16 @@
  * Styles: add reference videos, press Train, and the editor you choose writes the guide every video in the style
  * follows. Any part of the guide can be changed, and more references can be trained in at any time.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Clapperboard, Ellipsis, FolderOpen, GraduationCap, History, ImageOff, Lock, Palette, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { ArrowLeft, Check, ChevronDown, Clapperboard, Ellipsis, FolderOpen, GraduationCap, History, ImageOff, Lock, Palette, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { hasGuide, STYLE_PARTS, untrained, usable, workingGuide, type Style, type StyleExample, type StylePart, type StylePatch } from '@shared/style'
 import { ActionEditor, useActionEditor } from '../editors'
 import { api, attempt, cx, useApp } from '../lib'
 import { standing, UNNAMED } from '../style-choice'
-import { Button, Cover, Dialog, Empty, Field, IconButton, Input, Menu, Page, Spinner, Status, Textarea, Tip } from '../ui'
+import { Button, Cover, Dialog, Empty, Field, IconButton, Input, Menu, Spinner, Status, Textarea, Tip } from '../ui'
 import { droppedPaths } from './actions'
-import { MasterDetail, Section, useRecords } from './business-ui'
+import { Section, useRecords } from './business-ui'
+import { DOTS, LibraryPage, OVER, TILE, TILES } from './library-page'
 import { ChangesPanel, GuideText, HistoryDialog, QuestionsPanel, TrainingPanel } from './style-training'
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
@@ -60,7 +61,6 @@ function GuidePart({ style, part, label, covers, edit }: { style: Style; part: S
           <div className="mt-2 flex items-center gap-2">
             <Button size="sm" variant="primary" busy={busy} disabled={same} onClick={() => void save()}>Save</Button>
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
-            <span className="text-2xs text-fg-3">Training will leave your version alone.</span>
           </div>
         </div>
       )}
@@ -91,17 +91,12 @@ function StyleName({ style, save }: { style: Style; save: (name: string) => Prom
   // Leaving the page while the last letters wait to be saved must not lose them.
   useEffect(() => () => { const { name, saved, save } = latest.current; if (name.trim() && name.trim() !== saved) void save(name.trim()) }, [])
   return (
-    <div className="max-w-xl">
-      <label className="block">
-        <span className="mb-1 flex h-4 items-center justify-between text-xs font-medium text-fg-2">Style name</span>
-        <Input aria-label="Style name" maxLength={120} value={name} placeholder="Type a name for this style" onChange={(e) => { setName(e.target.value); setState('') }}
+    <div className="flex max-w-xl items-center gap-3">
+        <Input aria-label="Style name" maxLength={120} value={name} placeholder="Name this style" onChange={(e) => { setName(e.target.value); setState('') }}
           onFocus={() => { focused.current = true }} onBlur={() => { focused.current = false; if (name.trim()) void commit(); else setName(unnamed ? '' : style.name) }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setName(unnamed ? '' : style.name) }}
           className={cx('!h-11 !px-3 !text-xl font-semibold tracking-[-0.01em]', unnamed && '!border-accent')} />
-      </label>
-      <p role="status" className="mt-1 flex h-4 items-center gap-1 text-xs text-fg-3">
-        {state === 'saved' ? <><Check size={13} className="text-ok" />Saved</> : state === 'saving' ? 'Saving' : unnamed ? <span className="text-accent">Name this style so you can pick it when you start a video.</span> : 'Saves as you type.'}
-      </p>
+        <span role="status" className="flex w-16 shrink-0 items-center gap-1 text-xs text-fg-3">{state === 'saved' ? <><Check size={13} className="text-ok" />Saved</> : state === 'saving' && 'Saving'}</span>
     </div>
   )
 }
@@ -117,7 +112,7 @@ function NameDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (nam
     else setBusy(false)
   }
   return (
-    <Dialog open onClose={onClose} title="New style" description="You pick it by this name when you start a video." footer={<>
+    <Dialog open onClose={onClose} title="New style" footer={<>
       <Button size="lg" variant="ghost" onClick={onClose}>Cancel</Button>
       <Button size="lg" variant="primary" disabled={!name.trim()} busy={busy} onClick={() => void create()}>Create style</Button>
     </>}>
@@ -128,13 +123,14 @@ function NameDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (nam
   )
 }
 
-function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => void; remove: () => void }) {
+function StyleDetail({ style, put, remove, onBack }: { style: Style; put: (s: Style) => void; remove: () => void; onBack: () => void }) {
   const progress = useApp((s) => s.training[style.id])
   const projects = useApp((s) => s.projects).filter((p) => p.styleId === style.id)
   const [busy, setBusy] = useState<'add' | 'train' | null>(null)
   const [over, setOver] = useState(false)
   const [history, setHistory] = useState(false)
   const [byHand, setByHand] = useState(false)
+  const [guide, setGuide] = useState(false)
   const choice = useActionEditor('style')
 
   const edit = async (patch: StylePatch) => {
@@ -171,12 +167,13 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
   return (
     <div data-testid="style-detail">
       <header className="flex items-start gap-3 border-b border-line px-6 py-5">
+        <IconButton label="Back to all styles" icon={ArrowLeft} className="mt-2" onClick={onBack} autoFocus />
         <div className="min-w-0 flex-1">
           <StyleName style={style} save={(name) => edit({ name })} />
           <p className="mt-2 text-sm text-fg-2" data-testid="style-standing">{standing(style, progress)}</p>
         </div>
-        <Button size="lg" className="mt-5" variant={usable(style) && !progress ? 'primary' : 'secondary'} icon={Clapperboard} onClick={() => useApp.setState({ styleChoice: style.id, newProject: true })}>New video in this style</Button>
-        <Menu trigger={<button type="button" aria-label="More for this style" className="mt-5 inline-flex size-8 items-center justify-center rounded-[8px] text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={16} /></button>}
+        <Button size="lg" className="mt-1" aria-label="New video in this style" variant={usable(style) && !progress ? 'primary' : 'secondary'} icon={Clapperboard} onClick={() => useApp.setState({ styleChoice: style.id, newProject: true })}>New video</Button>
+        <Menu trigger={<button type="button" aria-label="More for this style" className="mt-1.5 inline-flex size-8 items-center justify-center rounded-[8px] text-fg-3 hover:bg-hover hover:text-fg"><Ellipsis size={16} /></button>}
           items={[
             { label: 'History…', icon: History, onSelect: () => setHistory(true) },
             { label: 'Show the guide file', icon: FolderOpen, disabled: !written, onSelect: () => void attempt(() => api('styles.reveal', { id: style.id }), 'Could not show it') },
@@ -189,8 +186,7 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
         {relearn && <div data-testid="style-relearn" className="px-6 pt-5">
           <div className="flex flex-wrap items-center gap-4 rounded-lg border border-accent/60 bg-accent-soft px-5 py-4">
             <div className="min-w-60 flex-1">
-              <p className="text-sm font-semibold">The guide does not cover how {unmeasured === 1 ? 'one of these videos moves' : `${unmeasured} of these videos move`}</p>
-              <p className="mt-0.5 text-xs text-fg-2">Train again to add their motion.{waiting ? ' It replaces the waiting questions.' : ''}</p>
+              <p className="text-sm font-semibold">Train again to learn how {unmeasured === 1 ? 'one of these videos moves' : `${unmeasured} of these videos move`}</p>
             </div>
             <ActionEditor choice={choice} label="Train with" />
             <Button size="lg" variant="primary" icon={GraduationCap} disabled={!choice.ready} busy={busy === 'train'} onClick={() => void train()}>Train again</Button>
@@ -215,7 +211,6 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
               <button type="button" disabled={busy === 'add'} onClick={() => void add()} className="flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-4 py-10 text-center transition-colors duration-100 hover:border-fg-4">
                 <Plus size={18} className="text-fg-3" />
                 <span className="font-medium">{busy === 'add' ? 'Adding' : 'Add videos or images'}</span>
-                <span className="text-xs text-fg-3">Drop in edits that look the way you want yours to. Three to six is a good start.</span>
               </button>
             )}
           </div>
@@ -224,14 +219,12 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
               {!trained ? 'Train' : fresh ? `Train on ${count(fresh, 'new reference')}` : 'Train again'}
             </Button>
             <ActionEditor choice={choice} label="with" />
-            <p className="text-xs text-fg-3">{trained ? 'You see every change before it is kept.' : 'It studies them and writes your style guide. It may ask a few questions.'}</p>
           </div>}
         </Section>
 
-        <Section title="The guide">
-          {written || byHand ? (
+        <Section title="Guide" action={<button type="button" aria-label={guide ? 'Hide the guide' : 'Show the guide'} aria-expanded={guide} onClick={() => setGuide(!guide)} className="flex size-8 items-center justify-center rounded-full text-fg-3 hover:bg-hover hover:text-fg"><ChevronDown size={17} className={cx('transition-transform duration-150 ease-out-strong', guide && 'rotate-180')} /></button>}>
+          {guide && (written || byHand ? (
             <>
-              <p className="-mt-2 mb-2 text-xs text-fg-3">Every video that uses the style follows this. Click any part to change it.</p>
               {STYLE_PARTS.map(([part, label, covers]) => <GuidePart key={part} style={style} part={part} label={label} covers={covers} edit={edit} />)}
               {style.decisions.length > 0 && <div data-testid="style-decisions" className="mt-4">
                 <h4 className="mb-1.5 font-medium">Your decisions</h4>
@@ -247,7 +240,6 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
             </>
           ) : style.proposal && usable(style) ? (
             <div data-testid="first-guide">
-              <p className="-mt-2 mb-2 text-sm text-fg-2">The first guide. Videos can use it now, and your answers above finish it.</p>
               {STYLE_PARTS.filter(([part]) => workingGuide(style)[part].trim()).map(([part, label]) => (
                 <div key={part} className="grid gap-x-6 gap-y-1.5 border-b border-line py-3.5 last:border-0 lg:grid-cols-[180px_minmax(0,1fr)]">
                   <h4 className="font-medium">{label}</h4><GuideText text={workingGuide(style)[part]} className="text-fg-2" />
@@ -255,16 +247,14 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
               ))}
             </div>
           ) : (
-            <p className="text-fg-2">This is written when you train the style.{' '}
-              <button type="button" className="underline decoration-line-strong underline-offset-2 hover:text-fg" onClick={() => setByHand(true)}>Write it yourself</button>
-            </p>
-          )}
+            <Button icon={Pencil} onClick={() => setByHand(true)}>Write it yourself</Button>
+          ))}
         </Section>
 
-        {projects.length > 0 && <Section title={`Videos in this style · ${projects.length}`}>
+        {projects.length > 0 && <Section title={`Videos · ${projects.length}`}>
           {projects.map((p) => (
             <button key={p.id} type="button" onClick={() => useApp.getState().go('workspace', p.id)} className="flex h-8 w-full items-center gap-3 border-b border-line text-left last:border-0 hover:bg-hover">
-              <span className="min-w-0 flex-1 truncate">{p.name}</span><Status status={p.status} />
+              <span data-own className="min-w-0 flex-1 truncate">{p.name}</span><Status status={p.status} />
             </button>
           ))}
         </Section>}
@@ -274,22 +264,26 @@ function StyleDetail({ style, put, remove }: { style: Style; put: (s: Style) => 
   )
 }
 
-function StyleRow({ style, current, onSelect }: { style: Style; current: boolean; onSelect: () => void }) {
+function StyleTile({ style, index, onOpen, onStart, onDelete }: { style: Style; index: number; onOpen: () => void; onStart: () => void; onDelete: () => void }) {
   const progress = useApp((s) => s.training[style.id])
-  const cover = style.examples.find((e) => e.url)
+  const film = useRef<HTMLVideoElement>(null)
+  const cover = style.examples.find((e) => e.url), says = standing(style, progress)
+  const play = () => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) void film.current?.play().catch(() => null) }
   return (
-    <button type="button" data-testid="style-row" aria-current={current || undefined} onClick={onSelect}
-      className={cx('m-2 mb-0 flex w-[calc(100%-1rem)] items-center gap-3 rounded-lg p-2 text-left transition-colors duration-100', current ? 'bg-accent-soft' : 'hover:bg-hover')}>
-      <span className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-stage">
+    <li data-testid="style-tile" className="rise-in group/tile relative min-w-0" style={{ '--i': Math.min(index, 12) } as CSSProperties} onMouseEnter={play} onMouseLeave={() => film.current?.pause()}>
+      <button type="button" data-testid="style-row" aria-label={`${style.name}, ${says}`} title={says} onClick={onOpen} className={cx(TILE, progress && 'halo')}>
         {cover?.kind === 'image' ? <img src={cover.url!} alt="" className="absolute inset-0 size-full object-cover" />
-          : cover?.kind === 'video' ? <video src={`${cover.url}#t=0.5`} muted preload="metadata" className="absolute inset-0 size-full object-cover" />
-          : <Cover name={style.name} className="size-full"><span className="relative font-display text-[22px] leading-none">{style.name.slice(0, 1)}</span></Cover>}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{style.name}</span>
-        <span className={cx('tnum block truncate text-2xs', progress || style.proposal ? 'text-accent' : 'text-fg-3')}>{standing(style, progress)}</span>
-      </span>
-    </button>
+          : cover?.kind === 'video' ? <video ref={film} src={`${cover.url}#t=0.5`} muted loop playsInline preload="metadata" aria-hidden className="absolute inset-0 size-full object-cover" />
+          : <Cover name={style.name} className="absolute inset-0 size-full"><span className="font-display text-6xl leading-none">{style.name.slice(0, 1)}</span></Cover>}
+        {style.proposal && !progress && <span aria-hidden className="absolute top-3 left-3 flex size-7 items-center justify-center rounded-full bg-accent text-sm font-semibold text-on-accent shadow-[0_0_24px_-2px_var(--accent)]">{style.proposal.stage === 'questions' ? '?' : <Check size={15} strokeWidth={2.75} />}</span>}
+      </button>
+      <span className={OVER}><Menu trigger={<button type="button" aria-label={`${style.name} actions`} className={DOTS}><Ellipsis size={15} /></button>} items={[
+        { label: 'New video', icon: Clapperboard, onSelect: onStart },
+        'separator',
+        { label: 'Delete style', icon: Trash2, danger: true, onSelect: onDelete }
+      ]} /></span>
+      <span aria-hidden data-own className="mt-2.5 block truncate text-[13px] font-medium text-fg-2">{style.name}</span>
+    </li>
   )
 }
 
@@ -312,31 +306,21 @@ export function Styles() {
   }, [])
   const focus = useApp((s) => s.focus)
   useEffect(() => { if (focus) { setSelected(focus); useApp.setState({ focus: null }) } }, [focus])
-  useEffect(() => { if (items?.length && !items.some((s) => s.id === selected)) setSelected(items[0].id) }, [items])
   const shown = useMemo(() => (items ?? []).filter((s) => `${s.name} ${s.summary}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)), [items, query])
   const style = items?.find((s) => s.id === selected) ?? null
-  const newButton = <Button variant="primary" icon={Plus} onClick={() => setNaming(true)}>New style</Button>
-
   return (
-    <Page title="Styles" actions={newButton}>
-      {!items ? <Spinner label="Loading styles" /> : !items.length ? (
-        <Empty big icon={Palette} title="No styles yet" action={newButton}>
-          Add a few videos you love and press Train. Made Studio learns the style, writes it down, and follows it in every video you use it for.
-        </Empty>
-      ) : (
-        <MasterDetail width={280}
-          list={<>
-            {items.length > 7 && <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
-              <Search size={14} className="text-fg-4" />
-              <input aria-label="Search styles" className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-fg-3" placeholder="Search styles" value={query} onChange={(e) => setQuery(e.target.value)} />
-            </div>}
-            <div className="min-h-0 flex-1 overflow-auto pb-2">
-              {shown.map((s) => <StyleRow key={s.id} style={s} current={s.id === selected} onSelect={() => setSelected(s.id)} />)}
-            </div>
-          </>}
-          detail={style && <StyleDetail key={style.id} style={style} put={put} remove={() => void remove(style.id)} />} />
-      )}
+    <LibraryPage at="Styles" query={query} onQuery={(q) => { setQuery(q); setSelected(null) }}>
+      {!items ? <Spinner label="Loading styles" />
+        : style ? <StyleDetail key={style.id} style={style} put={put} remove={() => void remove(style.id)} onBack={() => setSelected(null)} />
+        : !items.length ? <Empty big icon={Palette} title="No styles yet" action={<Button variant="primary" size="lg" icon={Plus} onClick={() => setNaming(true)}>New style</Button>} />
+        : (
+          <ul aria-label="Your styles" className={cx(TILES, 'p-5')}>
+            {!query.trim() && <li className="rise-in min-w-0"><button type="button" aria-label="New style" title="New style" onClick={() => setNaming(true)} className="flex aspect-video w-full items-center justify-center rounded-2xl border border-dashed border-line-strong text-fg-3 outline-offset-4 transition-colors duration-150 hover:border-accent hover:text-accent"><Plus size={24} strokeWidth={1.5} /></button></li>}
+            {shown.map((s, i) => <StyleTile key={s.id} style={s} index={i + 1} onOpen={() => setSelected(s.id)} onStart={() => useApp.setState({ styleChoice: s.id, newProject: true })} onDelete={() => void remove(s.id)} />)}
+            {!shown.length && <li className="col-span-full py-10 text-center text-xs text-fg-3">Nothing here</li>}
+          </ul>
+        )}
       {naming && <NameDialog onClose={() => setNaming(false)} onCreate={create} />}
-    </Page>
+    </LibraryPage>
   )
 }

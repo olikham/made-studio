@@ -102,6 +102,7 @@ export function createServices(db: Database, window: () => BrowserWindow | null,
   const ask = (editorId: string) => askOn(editors!, settings.get(), editorId)
   const trainer = new StyleTrainer(business, send, ask)
   const parts = new PartsStore((path) => shell.trashItem(path), () => send({ type: 'parts-changed' }))
+  try { parts.seedIncluded() } catch (error) { log('error', 'adding the included animations', error) }
   const partsTrainer = new PartsTrainer(parts, async (editorId, onSpawn) => realTools(await ask(editorId), onSpawn), { done: measured, clip: measureClip }, send)
   const intake = new Intake(parts, ask, sourceTools)
   const composer = new Composer({ projects, parts, checkpoints, locks, send, frames: framesAt, style: (project) => { try { return business.prepareStyle(project) ? readFileSync(join(project.dir, 'studio', 'STYLE.md'), 'utf8') : '' } catch (error) { log('error', 'compose style', error); return '' } }, check: (project) => validate(project.dir, project.platform), tools: async (editorId, onSpawn) => realTools(await ask(editorId), onSpawn) })

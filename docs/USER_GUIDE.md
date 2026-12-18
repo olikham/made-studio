@@ -1,9 +1,9 @@
 # User guide
 
 ## Your name, and business on or off
-- The first time Made Studio opens it asks for **your name or studio**. It goes on delivery notes and review pages.
-  Skip it and no name is shown. Change it any time in **Settings › Studio**.
-- **Settings › Studio › Business tools** turns clients, leads, proposals, invoices and money on or off, at once.
+- **Settings › You** holds **your name or studio**. It goes on delivery notes and review pages. Left empty, no name
+  is shown.
+- **Settings › You › Business tools** turns clients, leads, proposals, invoices and money on or off, at once.
   It starts off in a new install, and on if you already used Made Studio.
 - **Off**, Home shows your videos, styles, editors and renders, and nothing about business appears anywhere.
   Reminders are about deadlines only, and the **Graph** sits under **Make**.
@@ -11,6 +11,10 @@
   in the bin wait too, and get a fresh 30 days.
 
 Parts of this guide marked *Business tools* need it on.
+
+## Your first video
+With no videos yet, Home plays the approved animations in your library. Press them and they become a video, scene by
+scene, open in **Compose**. No AI is used. With no approved animations, Home shows only **New**.
 
 ## Make a video
 **New** (`Ctrl+N`), then click a shape: tall, wide or square. The video opens in **Compose**. The small pictures
@@ -58,8 +62,15 @@ open it. Samples made before 17 December 2026 keep their own words and colours i
 ## Finding your way
 **Home** is your videos, newest first. Click one to open it; point at one to play its latest render. Right-click it, or
 use its ⋯, to rename, duplicate, archive or delete it. Home's own ⋯ holds **Import**, **Archived** and **List and board**.
-**Animations** and **Media** are in the sidebar; **Styles** is a button on Animations. The rings at the top right are
-your renders and your editors' plan limits. `Ctrl+K` finds everything else.
+**Animations** and **Media** are in the sidebar; **Templates** and **Styles** are beside Animations at the top of its
+page. At the top right, one ring is your **exports** and the other your **AI accounts** and their limits. Press either
+to open its list. `Ctrl+K` finds everything else.
+
+**Media** is a wall of pictures. Point at one for its name, click it for more. The round buttons show one kind, and
+**Filter** brings out folders, tags and the list view. Drop files anywhere on it to add them.
+
+**Blocks**, on the left of the full editor, holds scenes saved from your videos and ready-made HyperFrames pieces. Point
+at one and press **Add** to put it in the open video.
 
 ## The editor's layout
 Your files are on the left, the conversation is in the middle and the video has the whole right side.
@@ -134,6 +145,8 @@ preview there when the line is in the cut.
 A style is how you want your videos to look, move and sound. Made Studio learns it from videos you love
 and keeps it as a written guide.
 
+**Animations › Styles** shows each style as a tile. Press one to open it.
+
 1. Press **New style**, type its name, and add videos or images (or drop them in). Three to six is a good start.
 2. Choose an editor and press **Train**. Made Studio measures the references on this computer, then the
    editor studies the frames and writes the guide. It may ask up to five questions. Pick an answer, type your own, or skip.
@@ -142,7 +155,7 @@ and keeps it as a written guide.
    message, or use the style button above the message box afterwards. It is saved as soon as you click.
 
 - **Rename:** type in **Style name** at the top. It saves as you type.
-- **Change anything:** click a part of the guide and edit it. That part is marked **Yours** and training
+- **Change anything:** press **Show the guide**, then click a part and edit it. That part is marked **Yours** and training
   never changes it. Click **Yours** to let training update it again.
 - **Retrain:** add more references and press **Train on … new references**. It refines the style, asks
   when a new video clashes with it, and shows each change before you keep or discard it.
@@ -228,7 +241,9 @@ are never used in what an animation makes.
 - **Captions.** Project menu (⋯) → **Export captions (SRT, VTT)** writes captions from the logged
   speech, placed where each clip plays on the timeline: two to five words a caption, a new one at each
   pause or sentence end, fillers left out. Voiceover made inside the composition is not included.
-- **Cover.** In the render queue, **More → Choose cover…** offers moments from the render (black
+- **Exports.** The ring at the top right opens every render: what is going, what is done, and **Deliver**. Click a
+  picture to play it. The ⋯ beside a finished one holds its cover, review page, comparison, folder, checks and log.
+- **Cover.** In **Exports**, **⋯ → Choose cover…** offers moments from the render (black
   frames and repeats left out) or any moment you type. It is saved beside the render as a PNG and a
   1280-pixel JPEG, goes into the delivery folder and becomes the portfolio thumbnail.
 - **Deliver** asks you to confirm the visual checklist, then creates
@@ -238,13 +253,13 @@ are never used in what an animation makes.
   From the second delivery on, the README lists the QA issues closed since the last one. **Also make
   a .zip** puts one archive beside the folder. Source files are included only if you switch that on.
   Nothing is sent: attach the folder or zip yourself.
-- **Review page.** **More → Make review page…** creates `review-v1\` with the video and
+- **Review page.** **⋯ → Make review page…** creates `review-v1\` with the video and
   `review.html`. The client opens it in any browser, pauses where something should change, writes a
   note (or presses `N`), then **Copy notes**. Paste what they send back into **QA → Client notes**
   (**Paste feedback** with *Business tools* off):
   every note becomes a timed issue. The page works offline and uploads nothing. Browsers cannot play
   ProRes MOV, so review an MP4.
-- **Compare.** **More → Compare with…** plays two renders of the project together, side by side or
+- **Compare.** **⋯ → Compare with…** plays two renders of the project together, side by side or
   with a wipe you drag. One transport drives both; the project's timed QA notes are marked on the bar
   (amber open, green fixed). Keys are in SHORTCUTS.md.
 
@@ -288,7 +303,7 @@ page lists its projects, invoices and payments.
 ## Deleting and the bin
 Deleting a client, invoice, payment, expense, time entry, proposal, job listing, prospect, portfolio
 piece or style moves it to the bin straight away: it leaves every list and figure, and a toast offers
-**Undo** for a few seconds. **Settings → Bin** keeps it for 30 days with **Restore** (files and payment
+**Undo** for a few seconds. **Settings › Advanced › Bin** keeps it for 30 days with **Restore** (files and payment
 links come back too) and **Delete for good**, which asks first. After 30 days it goes for good.
 
 ## Opportunities and analysis
@@ -376,7 +391,7 @@ three case studies, which print after its options.
 *Business tools*
 
 The bell on Home, and Finances, show the next six weeks as bars: the hours your booked projects still need, against
-**Hours a week for client work** (Settings → Business; 30 to start). Each project counts what its kind
+**Hours a week for client work** (Settings › You › Business details; 30 to start). Each project counts what its kind
 of video usually takes (the median of your last ten finished ones, from logged time, or the editors'
 time when nothing was logged; **Hours a new kind of job takes** until three are measured), less the
 time already logged, spread over the working days to its deadline.
@@ -395,7 +410,7 @@ December 2026 target is 2,000 GBP profit.
 **Invoice PDFs.** In Finances › Invoices, the download button saves an invoice as an A4 PDF in
 `Made Studio Exports/Invoices` (you can choose elsewhere). It prints your business name, address and
 contact details, the client, dates, project, amount, anything already paid and what is due. Add your
-address, payment details (printed only on unpaid invoices) and a footer in Settings › Business.
+address, payment details (printed only on unpaid invoices) and a footer in Settings › You › Business details.
 
 ## Parameters
 The **Parameters** tab (left panel of the editor) lists the values the composition exposes: text,
@@ -405,8 +420,8 @@ saved before and after, so **Revisions** can take you back. To expose more value
 timings in CSS variables. You can ask an editor to do this.
 
 ## Templates with parameters
-Saving a project as a template records its parameters. In **Animations › Templates › Edit details** rename them
-and set a category. A video started from the template opens straight away; change its values in the editor's
+Saving a project as a template records its parameters. In **Animations › Templates**, a tile's ⋯ › **Edit details**
+renames them and sets a category. A video started from the template opens straight away; change its values in the editor's
 **Parameters** tab.
 
 ## Frame notes
@@ -423,26 +438,26 @@ and the beats at phone width) and shows them under the editor's report. Click on
   Studio sends the frames back to the same conversation once to fix what fails, then takes the frames
   again. This uses one more editor turn.
 - **Send back to fix** on the latest frames sends them back whenever you want another look.
-- Switch the automatic round off in **Settings › Automation** ("Send a fix round when an editor skips
+- Switch the automatic round off in **Settings › Advanced › Automation** ("Send a fix round when an editor skips
   its review"). The frames are still taken and shown.
 
 ## Storage, tidying and archiving
-**Settings → Storage → Measure** shows the space each project takes (footage, renders, footage logs,
+**Settings › Advanced › Storage** shows the space each project takes (footage, renders, footage logs,
 checkpoint history) and the app's caches. **Tidy…** lists draft and review renders older than the days
 you pick that were never delivered (the newest render of each project always stays), caches that
 rebuild themselves, and review pages of projects that are gone, with their sizes. Untick anything to
 keep; the rest moves to the **Recycle Bin**.
 
 A delivered project's menu on **Home** has **Archive to a zip…**: its files, checkpoint history,
-conversations and render list go into one zip in the archive folder (Settings → Folders). The zip is
-read back and checked before the project folder moves to the Recycle Bin. **Settings → Storage →
+conversations and render list go into one zip in the archive folder (Settings › Advanced › Folders). The zip is
+read back and checked before the project folder moves to the Recycle Bin. **Settings › Advanced › Storage ›
 Restore** unpacks it into the projects folder and puts everything back. Archives are limited to 4 GB.
 
 ## Automation, notifications and backups
-**Settings › Automation** turns on or off the check after each edit, the review fix round, a draft render after an edit
-that passes, the standard brief file, and reminders. It also lists what always happens and what is
-always left to you. **Notifications** covers renders, an editor finishing while you are in another
-app, and daily reminders. **Backups** sets how many database backups are kept and can back up now.
+**Settings › Advanced › Automation** turns on or off the check after each edit, the review fix round, a draft export
+after an edit that passes, and the standard brief file. Sending, publishing, paying and deleting for good are always
+left to you. **Settings › You** has the notifications: exports, an edit finishing while you are in another app, and
+daily reminders. **Settings › Advanced › Backups** sets how many database backups are kept and can back up now.
 
 ## When Made Studio is updated
 An open window keeps running the version it started with. If Made Studio is updated while it is open,
@@ -454,12 +469,13 @@ In **Outreach › Google Sheets**, paste the link from File › Share › Publis
 shared as "Anyone with the link can view". New rows are added as prospects; existing prospects are
 not changed and nothing is written to the sheet. Press it again later to pick up new rows.
 
-## Editors and plan limits
-The **Editors** page shows one card per Claude or ChatGPT account with its 5-hour and weekly limits,
-plus a card to add another. The same figures appear as a small percentage in the editor picker and
+## AI accounts and plan limits
+**Settings › AI** shows one card per Claude or ChatGPT account with a ring for its 5-hour limit and one for its week,
+plus a card to add another. Point at a ring for when it resets. The **AI accounts** button at the top right shows the
+same rings anywhere. The figures also appear as a small percentage in the editor picker and
 under it in the agent panel. When the chosen editor is at 90% or more, the panel suggests the
 signed-in editor with the most room. ChatGPT limits are read from Codex directly and cost nothing;
-Claude limits arrive with each edit, or press **Check** (one tiny Haiku prompt).
+Claude limits arrive with each edit, or use the card's ⋯ › **Check limits** (one tiny Haiku prompt).
 
 ### Choosing which plan does what
 Every action that uses an AI plan has a small editor picker beside its button, showing the account's name and
@@ -473,9 +489,9 @@ how much of its limit is used. It works with any Claude or ChatGPT account you h
 - **Made Studio never switches plan by itself.** When an editor is at its limit, signed out or removed, it says so
   and waits for you to choose.
 - **The first time** content would go to Anthropic or OpenAI, Made Studio asks. Take that back in Settings ›
-  Agent tools.
+  AI.
 - A video project keeps the editor chosen in its editor panel, and its review rounds use the same one.
 
 ## Finding a setting
-On wide windows, Settings has a section list on the right: click a section to jump to it, or type in
-**Find a setting** to show only the sections that mention those words.
+Settings is five pictures: **You**, **Look**, **AI**, **Export** and **Advanced**. Type in **Find a setting** to go
+straight to the right one. Point at a setting's name to see what it does.
