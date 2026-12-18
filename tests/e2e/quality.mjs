@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
-import { goTo, launch, work } from './harness.mjs'
+import { goTo, launch, work, openSettings } from './harness.mjs'
 
 const name = 'quality'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -149,7 +149,7 @@ try {
   })
 
   await check('the review round setting is on by default and stays changed', async () => {
-    await nav('Settings')
+    await openSettings(page, 'Automation')
     const toggle = page.getByRole('switch', { name: 'Send a fix round when an editor skips its review' })
     await toggle.waitFor({ timeout: 10_000 })
     assert(await toggle.isChecked(), 'not on by default')
@@ -157,7 +157,7 @@ try {
     await page.waitForTimeout(400)
     await page.reload()
     await page.getByRole('navigation', { name: 'Main' }).waitFor()
-    await nav('Settings')
+    await openSettings(page, 'Automation')
     const again = page.getByRole('switch', { name: 'Send a fix round when an editor skips its review' })
     await again.waitFor()
     assert(!(await again.isChecked()), 'change did not persist')

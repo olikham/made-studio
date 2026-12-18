@@ -48,8 +48,8 @@ try {
   await goTo(page, 'Media')
   await page.getByRole('heading', { name: 'Media', level: 1 }).waitFor()
 
-  await check('an empty library explains itself and makes the category folders', async () => {
-    await page.getByText('Your asset library').waitFor()
+  await check('an empty library asks for files and makes the category folders', async () => {
+    await page.getByText('Drop files here').waitFor()
     await until(() => existsSync(join(libraryDir, 'Sound effects')) && existsSync(join(libraryDir, 'Fonts')), 'category folders')
     await s.shot('a-01-empty')
   })
@@ -78,13 +78,14 @@ try {
     await font.getByText('Make it move').waitFor()
     const family = await font.getByText('Make it move').evaluate((el) => getComputedStyle(el).fontFamily)
     assert(family.includes('lib-'), `sample not in the font: ${family}`)
+    await page.getByRole('button', { name: 'Filter' }).click()
     await page.getByLabel('Font sample text').fill('Northwind 2027')
     await font.getByText('Northwind 2027').waitFor()
     await s.shot('a-02-grid')
   })
 
   await check('hovering a video scrubs through it', async () => {
-    const thumb = card('apple-ad-ref.mp4').locator('.bg-stage').first()
+    const thumb = card('apple-ad-ref.mp4')
     const box = await thumb.boundingBox()
     await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2)
     const video = card('apple-ad-ref.mp4').locator('video')
@@ -118,9 +119,10 @@ try {
   })
 
   await check('details change the category (moving the file) and add tags', async () => {
-    await card('apple-ad-ref.mp4').getByRole('button', { name: /apple-ad-ref\.mp4/ }).click()
+    await card('apple-ad-ref.mp4').click()
     const detail = page.getByTestId('library-detail')
     await detail.waitFor()
+    await detail.getByText('Details', { exact: true }).click()
     await detail.getByRole('combobox', { name: 'Category' }).click()
     await page.getByRole('option', { name: 'Footage' }).click()
     await until(async () => (await items()).find((i) => i.name === 'apple-ad-ref.mp4')?.relPath === 'Footage/apple-ad-ref.mp4', 'moved to Footage')

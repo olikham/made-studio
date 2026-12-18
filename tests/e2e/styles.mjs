@@ -38,13 +38,13 @@ try {
     for (const name of ['Clients', 'Opportunities', 'Outreach', 'Portfolio', 'Finances']) await main.getByRole('button', { name, exact: true }).waitFor()
     await main.getByRole('button', { name: 'Business', exact: true }).click()
     await page.keyboard.press('Control+k')
-    for (const name of ['Projects', 'Styles', 'Editors', 'Render queue', 'Graph']) await page.locator(`[cmdk-item][data-value="go ${name}" i]`).waitFor()
+    for (const name of ['Projects', 'Styles', 'AI accounts', 'Exports', 'Graph']) await page.locator(`[cmdk-item][data-value="go ${name}" i]`).waitFor()
     await page.keyboard.press('Escape')
     await s.shot('s-01-home')
   })
 
   let styleId
-  const detail = page.getByTestId('style-detail')
+  const detail = page.getByTestId('style-detail'), tile = () => page.getByTestId('style-row').first()
   const style = async () => (await s.call('records.list', { kind: 'styles' })).find((x) => x.id === styleId)
   const standing = (text) => detail.getByTestId('style-standing').getByText(text).waitFor({ timeout: 120_000 })
 
@@ -99,7 +99,7 @@ try {
 
   await check('questions are still there after a reload, then answered and skipped', async () => {
     await page.reload(); await main.waitFor()
-    await goTo(page, 'Styles')
+    await goTo(page, 'Styles'); await tile().click()
     const q = page.getByTestId('style-questions')
     await q.getByText('What music should these videos use?').waitFor()
     await page.waitForTimeout(3500)
@@ -108,6 +108,7 @@ try {
     await q.getByText('Should every video end on a logo?').waitFor()
     await q.getByRole('button', { name: 'Skip', exact: true }).click()
     await standing('Trained on 2 references')
+    await detail.getByRole('button', { name: 'Show the guide' }).click()
     await detail.getByTestId('part-sound').getByText('Minimal house, 120–126 bpm').waitFor()
     await detail.getByTestId('style-decisions').getByText('Minimal house').waitFor()
     await page.waitForTimeout(400)
@@ -169,17 +170,18 @@ try {
     if (!given.length || given.some((f) => f.endsWith('.mp4')) || given.some((f) => !text.includes(`studio/style/${f}`))) throw new Error(`given ${given}`)
     if (!readFileSync(join(project.dir, 'PROJECT_CONTEXT.md'), 'utf8').includes('studio/STYLE.md')) throw new Error('context does not point at the style')
     await page.reload(); await main.waitFor()
-    await goTo(page, 'Styles')
+    await goTo(page, 'Styles'); await tile().click()
     await detail.getByRole('button', { name: 'Styled teaser' }).waitFor()
     await s.call('settings.set', { theme: 'light' })
     await page.reload(); await main.waitFor()
-    await goTo(page, 'Styles')
+    await goTo(page, 'Styles'); await tile().waitFor(); await page.waitForTimeout(3500); await s.shot('s-10-light-wall')
+    await tile().click(); await detail.getByRole('button', { name: 'Show the guide' }).click()
     await detail.getByText('Cut every').first().waitFor()
-    await page.waitForTimeout(3500)
+    await page.waitForTimeout(600)
     await s.shot('s-10-light')
     await s.call('settings.set', { theme: 'dark' })
     await page.reload(); await main.waitFor()
-    await goTo(page, 'Styles')
+    await goTo(page, 'Styles'); await tile().click()
     await detail.waitFor()
   })
 
@@ -203,7 +205,7 @@ try {
     const made = (await s.call('projects.list')).find((p) => p.name === 'Second styled video')
     if (made.styleId !== styleId) throw new Error('the project was made without the style')
     await s.shot('s-03-editor')
-    await goTo(page, 'Styles')
+    await goTo(page, 'Styles'); await tile().click()
   })
 
   await check('a style studied before motion was measured offers to train again', async () => {
@@ -211,7 +213,7 @@ try {
     const now = await style()
     await s.call('records.save', { kind: 'styles', id: styleId, data: { ...now, examples: now.examples.map((e) => ({ ...e, motion: null })) } })
     await page.reload(); await main.waitFor()
-    await goTo(page, 'Styles')
+    await goTo(page, 'Styles'); await tile().click()
     await detail.getByTestId('style-relearn').getByRole('button', { name: 'Train again' }).waitFor()
     await page.waitForTimeout(3500)
     await s.shot('s-11-relearn')

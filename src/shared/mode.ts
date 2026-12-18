@@ -1,6 +1,6 @@
 /** What the Business tools switch decides, in one place. Pure. */
 import type { RecordKind } from './business'
-import { STATUS_LABELS, type ProjectStatus, type Settings } from './types'
+import { STATUS_LABELS, type ProjectStatus } from './types'
 
 /** Pages that only exist with business on. */
 export const BUSINESS_PAGES: readonly string[] = ['clients', 'opportunities', 'outreach', 'portfolio', 'finances']
@@ -22,6 +22,3 @@ export const issueText = (text: string, business: boolean) => (business ? text :
 /** A ready-made instruction to an editor, as the user reads it: a video without a client is judged by its viewer. */
 export const plainPrompt = (text: string, business: boolean) => (business ? text
   : text.replace('a demanding client', 'a demanding viewer').replace('before the client sees this', 'before anyone sees this').replace('a client would notice', 'a viewer would notice'))
-
-/** The name question is asked once, and never when a name is known. */
-export const askName = (s: Pick<Settings, 'nameAsked' | 'businessName'>): boolean => !s.nameAsked && !s.businessName.trim()

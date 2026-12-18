@@ -24,13 +24,13 @@ export function installTransitions() {
   addEventListener('keydown', () => { last.key = performance.now() }, { capture: true, passive: true })
   addEventListener('pointerdown', () => { last.at = performance.now() }, { capture: true, passive: true })
   useApp.setState({
-    go(page, projectId) {
+    go(page, projectId, at) {
       const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
       const byKey = last.key > last.at
-      if (page === useApp.getState().page || !doc.startViewTransition || still() || byKey) return go(page, projectId)
+      if (page === useApp.getState().page || page === 'renders' || !doc.startViewTransition || still() || byKey) return go(page, projectId, at)
       // The page changes a moment later. A search opened in between stays open.
       useApp.setState({ palette: false })
-      doc.startViewTransition(() => { const { palette } = useApp.getState(); flushSync(() => { go(page, projectId); useApp.setState({ palette }) }) })
+      doc.startViewTransition(() => { const { palette } = useApp.getState(); flushSync(() => { go(page, projectId, at); useApp.setState({ palette }) }) })
     }
   })
 }

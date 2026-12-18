@@ -4,7 +4,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, work } from './harness.mjs'
+import { launch, work, openSettings } from './harness.mjs'
 
 const name = 'skills'
 rmSync(join(work, name), { recursive: true, force: true })
@@ -29,13 +29,14 @@ try {
     assert(byName['talking-head']?.bundled && byName['talking-head'].on, `talking-head: ${JSON.stringify(byName['talking-head'])}`)
     assert(byName['podcast-ae']?.adobe && !byName['podcast-ae'].on, `podcast-ae: ${JSON.stringify(byName['podcast-ae'])}`)
     assert(byName.mograph?.on && !byName.mograph.adobe, 'mograph should be on')
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Settings', exact: true }).click()
+    await openSettings(page, 'Skills')
     const list = page.getByTestId('house-skills')
     await list.waitFor({ timeout: 15_000 })
-    await list.getByText('talking-head · Made Studio · made for HyperFrames').waitFor({ timeout: 5000 })
+    const one = list.getByRole('switch', { name: /^talking-head Made Studio · made for HyperFrames/ })
+    await one.waitFor({ timeout: 5000 })
     if (await list.locator('details').count()) await list.locator('summary').click()
-    await list.getByText('podcast-ae · needs Adobe').waitFor({ timeout: 5000 })
-    await list.getByText('talking-head · Made Studio').scrollIntoViewIfNeeded()
+    await list.getByRole('switch', { name: /^podcast-ae needs Adobe/ }).waitFor({ timeout: 5000 })
+    await one.scrollIntoViewIfNeeded()
     await s.shot('k-01-house-skills')
   })
   await check('switching a Made Studio skill off is remembered', async () => {

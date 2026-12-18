@@ -6,7 +6,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { goTo, launch, root, work } from './harness.mjs'
+import { goTo, launch, root, work, openSettings } from './harness.mjs'
 
 rmSync(join(work, 'phase4'), { recursive: true, force: true })
 mkdirSync(join(work, 'phase4'), { recursive: true })
@@ -135,22 +135,24 @@ try {
   })
 
   await check('Settings: automation, notifications, backups and policy', async () => {
-    await nav('Settings')
-    await page.getByTestId('automation-policy').waitFor()
-    await page.getByRole('switch', { name: 'Queue a draft render after a successful edit' }).click()
-    await page.getByRole('switch', { name: /When an editor finishes/ }).click()
+    await openSettings(page, 'Automation')
+    await page.getByRole('switch', { name: /^Make a draft export after each edit/ }).click()
+    await s.shot('p4-06-automation')
+    await openSettings(page, 'You')
+    await page.getByRole('switch', { name: /^An edit finishes/ }).click()
     await page.waitForTimeout(300)
     const settings = await call('settings.get')
     assert(settings.automation.draftRender === true && settings.notifyAgents === false, JSON.stringify(settings.automation))
+    await openSettings(page, 'Backups')
     await page.getByRole('button', { name: 'Back up now' }).click()
     await page.getByText(/kept · latest/).waitFor()
     const info = await call('app.backups')
     assert(info.count >= 2, `backups: ${info.count}`)
-    await page.getByRole('heading', { name: 'Automation' }).scrollIntoViewIfNeeded()
-    await s.shot('p4-06-automation')
   })
 
   await check('a changed shortcut works in the editor and refuses clashes', async () => {
+    await openSettings(page, 'Shortcuts')
+    await page.getByRole('radio', { name: 'Editor' }).click()
     await page.getByRole('button', { name: 'Change the keys for Add marker' }).click()
     await page.keyboard.press('k')
     await page.locator('[data-shortcut="marker"] [role="alert"]').getByText(/Pause/).waitFor()
@@ -187,10 +189,10 @@ try {
   })
 
   await check('a starter template makes a video that passes the check and renders', async () => {
-    await page.evaluate(() => localStorage.setItem('library-tab', 'templates'))
     await nav('Animations')
+    await page.getByRole('radio', { name: 'Templates' }).click()
     await page.locator('[data-template="SaaS launch, 15s"]').waitFor({ timeout: 15_000 })
-    assert(await page.getByTestId('starter-badge').count() === 3, 'expected three starter templates')
+    assert(await page.locator('[data-starter]').count() === 3, 'expected three starter templates')
     await page.waitForTimeout(1200)
     await s.shot('p4-03b-starter-templates')
     await page.getByRole('button', { name: 'New video from SaaS launch, 15s' }).click()
@@ -211,7 +213,7 @@ try {
   })
 
   await check('pages that load on demand open without errors', async () => {
-    for (const name of ['Render queue', 'Animations', 'Opportunities', 'Outreach', 'Portfolio', 'Finances', 'Settings']) {
+    for (const name of ['Animations', 'Opportunities', 'Outreach', 'Portfolio', 'Finances', 'Settings']) {
       await nav(name)
       await page.getByRole('heading', { level: 1 }).first().waitFor()
     }

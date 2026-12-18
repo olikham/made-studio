@@ -4,7 +4,7 @@ import NumberFlow from '@number-flow/react'
 import { ChevronLeft, ChevronRight, Clock, FileDown, FileText, PoundSterling, Receipt, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { EXPENSE_LABELS, addMonths, expenseIn, gbp, invoiceStates, type FinanceSummary } from '@shared/business'
-import { api, attempt, cx, duration, money, useApp } from '../lib'
+import { api, attempt, cx, duration, money, openSettings, useApp } from '../lib'
 import { Button, IconButton, Page, Progress, Segmented, Spinner, Tip } from '../ui'
 import { monthLabel, shortDate, thisMonth, today, useRecords } from './business-ui'
 import { openDialog } from './money'
@@ -90,7 +90,7 @@ function HBars({ rows, empty }: { rows: { label: string; value: number }[]; empt
 
 function Goal({ s }: { s: FinanceSummary }) {
   const settings = useApp((x) => x.settings)!
-  const set = () => useApp.getState().go('settings')
+  const set = () => openSettings('Business')
   const rows = [
     s.goal.profit > 0 && { label: `Profit goal for ${monthLabel(s.month)}`, value: s.profit, goal: s.goal.profit },
     s.goal.revenue > 0 && { label: 'Monthly revenue goal', value: s.received, goal: s.goal.revenue }

@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-These are the defaults. Change any of them in **Settings › Keyboard shortcuts**; tooltips and the
+These are the defaults. Change any of them in **Settings › Advanced › Shortcuts**; tooltips and the
 command menu show your keys.
 
 ## Anywhere
@@ -60,7 +60,7 @@ Single-key shortcuts are ignored while you type or a dialog or menu is open.
 | `Ctrl+Shift+Z` or `Ctrl+Y` | Redo mark |
 | `Enter` | Finish typing a note |
 
-## Compare versions (render queue)
+## Compare versions (Exports)
 | Keys | Action |
 |---|---|
 | `Space` / `K` | Play or pause both |

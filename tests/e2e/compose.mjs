@@ -48,7 +48,7 @@ const settled = () => until('every still', (v) => v.scenes.every((x) => x.still 
 
 try {
   await s.size(1600, 940)
-  await s.call('settings.set', { nameAsked: true, claudePath: join(import.meta.dirname, 'claude-scenes-stand-in.js'), consent: { claude: true, codex: false } })
+  await s.call('settings.set', { claudePath: join(import.meta.dirname, 'claude-scenes-stand-in.js'), consent: { claude: true, codex: false } })
   for (let i = 0; i < 30 && !(await s.call('editors.list')).some((e) => e.provider === 'claude' && e.signedIn); i++) await page.waitForTimeout(500)
   await page.reload(); await page.locator('nav[aria-label="Main"]').waitFor()
 

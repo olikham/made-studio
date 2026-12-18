@@ -206,7 +206,7 @@ function HooksDialog({ project, open, onClose }: { project: Project; open: boole
             <Button size="sm" icon={Film} disabled={!!state.running} onClick={async () => {
               let n = 0
               for (const v of state.variants) if (await renderDraft(v.name)) n++
-              if (n) toast.success(`${n} draft ${n === 1 ? 'render' : 'renders'} queued`, { description: 'Compare any two in the render queue.', action: { label: 'View queue', onClick: () => useApp.getState().go('renders') } })
+              if (n) toast.success(`Exporting ${n} ${n === 1 ? 'draft' : 'drafts'}`, { action: { label: 'Exports', onClick: () => useApp.getState().go('renders') } })
             }}>Render all as drafts</Button>
           </div>
           <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
@@ -267,7 +267,7 @@ function RenderDialog({ project, open, onClose }: { project: Project; open: bool
         let extra = 0
         if (job && also) for (const v of versions) if (await attempt(() => api('render.enqueue', { projectId: v.id, settings: { ...form, preset: 'custom', fps: v.fps } }), `Could not queue ${v.name}`)) extra++
         setBusy(false)
-        if (job) { onClose(); toast.success(extra ? `Added to the render queue with ${extra} ${extra === 1 ? 'version' : 'versions'}` : 'Added to the render queue', { action: { label: 'View queue', onClick: () => useApp.getState().go('renders') } }) }
+        if (job) { onClose(); toast.success(extra ? `Exporting, with ${extra} ${extra === 1 ? 'version' : 'versions'}` : 'Exporting', { action: { label: 'Exports', onClick: () => useApp.getState().go('renders') } }) }
       }}>Add to queue</Button></>}>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Preset" className="col-span-2" hint="Presets of another shape are unavailable. Ask the agent to make a version at that size.">

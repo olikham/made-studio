@@ -41,10 +41,9 @@ const open = (path: string) => new SettingsStore(new Database(path)).get()
 const addProject = (db: DatabaseSync) => db.exec("INSERT INTO projects VALUES('p', 'C:/x', 'editing', '{}', '2026-01-01', '2026-01-01')")
 
 describe('who starts with business on', () => {
-  it('is off, unnamed and not yet asked in a new install', () => {
+  it('is off and unnamed in a new install', () => {
     const s = open(join(temp(), 'new.db'))
-    expect(s).toMatchObject({ businessTools: false, businessName: '', nameAsked: false })
-    expect(M.askName(s)).toBe(true)
+    expect(s).toMatchObject({ businessTools: false, businessName: '' })
   })
   it('stays off when a new install is opened again after being used', () => {
     const path = join(temp(), 'new.db')
@@ -59,16 +58,14 @@ describe('who starts with business on', () => {
     ['a record', (db: DatabaseSync) => db.exec("INSERT INTO records(kind, id, data, createdAt, updatedAt) VALUES('clients', 'c', '{}', '', '')")],
     ['an editor', (db: DatabaseSync) => db.exec("INSERT INTO editors(id, provider, name, managed, createdAt) VALUES('e', 'claude', 'Claude', 0, '')")],
     ['a setting', (db: DatabaseSync) => db.exec("INSERT INTO settings VALUES('theme', '\"light\"')")]
-  ])('is on, keeps its name and is not asked when the data already had %s', (_what, fill) => {
+  ])('is on and keeps its name when the data already had %s', (_what, fill) => {
     const s = open(older(fill))
-    expect(s).toMatchObject({ businessTools: true, businessName: 'Made by Ollie', nameAsked: true })
-    expect(M.askName(s)).toBe(false)
+    expect(s).toMatchObject({ businessTools: true, businessName: 'Made by Ollie' })
   })
   it('keeps a name that was already saved, an empty one included', () => {
     expect(open(older((db) => db.exec("INSERT INTO settings VALUES('businessName', '\"Northwind\"')"))).businessName).toBe('Northwind')
     const blank = open(older((db) => db.exec("INSERT INTO settings VALUES('businessName', '\"\"')")))
     expect(blank.businessName).toBe('')
-    expect(M.askName(blank)).toBe(false)
   })
 })
 
@@ -85,10 +82,6 @@ describe('what the switch decides', () => {
     expect(M.statusLabel('client-review', false)).toBe('Out for review')
     expect(M.statusLabel('brief', false)).toBe('Brief')
     expect(M.statusLabel('editing', false)).toBe('Editing')
-  })
-  it('asks for the name once', () => {
-    expect(M.askName({ nameAsked: true, businessName: '' })).toBe(false)
-    expect(M.askName({ nameAsked: false, businessName: 'Sam' })).toBe(false)
   })
 })
 

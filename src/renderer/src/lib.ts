@@ -51,6 +51,12 @@ interface AppState {
   composing: boolean
   /** A record to select when its page opens. */
   focus: string | null
+  /** The list of exports is open, over whatever is on screen. */
+  exportsOpen: boolean
+  /** Where Settings is open. Empty is its five tiles. */
+  settingsAt: string
+  /** Which wall the Library shows. Styles are a page of their own behind the same header. */
+  libraryAt: 'parts' | 'templates'
   navCollapsed: boolean
   /** Made Studio was rebuilt while open, so this window runs older code than the one on disk. */
   updateReady: boolean
@@ -58,7 +64,8 @@ interface AppState {
   training: Record<string, TrainingProgress>
   /** The item the graph highlights and describes. */
   selected: Ref | null
-  go(page: Page, projectId?: string): void
+  /** `at` is the place within Settings or the Library. A page change may happen a moment later, so it goes along with it. */
+  go(page: Page, projectId?: string, at?: string): void
   select(ref: Ref | null): void
   loadProjects(): Promise<void>
   loadRenders(): Promise<void>
@@ -87,13 +94,19 @@ export const useApp = create<AppState>((set, get) => ({
   businessDialog: null,
   composing: false,
   focus: null,
+  exportsOpen: false,
+  settingsAt: '',
+  libraryAt: 'parts',
   navCollapsed: localStorage.getItem('nav-collapsed') === '1',
   updateReady: false,
   training: {},
   selected: null,
-  go(page, projectId) {
+  go(page, projectId, at) {
+    // Exports open over the screen you are on, and accounts are kept in Settings.
+    if (page === 'renders') return set({ exportsOpen: true, palette: false })
     if (projectId) localStorage.setItem('last-project', projectId)
-    set({ page: pageFor(page, get().settings?.businessTools ?? false), palette: false, ...(projectId ? { projectId } : {}) })
+    const accounts = page === 'editors'
+    set({ page: accounts ? 'settings' : pageFor(page, get().settings?.businessTools ?? false), settingsAt: accounts ? 'AI' : page === 'settings' ? at ?? '' : '', libraryAt: page === 'templates' && at === 'templates' ? at : 'parts', exportsOpen: false, palette: false, ...(projectId ? { projectId } : {}) })
   },
   select(ref) { set({ selected: ref }) },
   async loadProjects() { await attempt(async () => set({ projects: await api('projects.list') }), 'Could not load projects') },
@@ -111,6 +124,11 @@ export const useApp = create<AppState>((set, get) => ({
     set({ renders: [job, ...rest].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) })
   }
 }))
+
+/** Opens one place in Settings. */
+export const openSettings = (at: string) => { useApp.getState().go('settings', undefined, at) }
+
+export const openTemplates = () => { useApp.getState().go('templates', undefined, 'templates') }
 
 /** Whether the business side is switched on. */
 export const useBusiness = () => useApp((s) => s.settings?.businessTools ?? false)

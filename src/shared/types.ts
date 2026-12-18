@@ -433,8 +433,6 @@ export interface Settings {
   businessTools: boolean
   /** The user's name or studio, on delivery notes, review pages and invoices. Empty shows no name. */
   businessName: string
-  /** The name question was answered or skipped. */
-  nameAsked: boolean
   decemberProfitTarget: number
   monthlyProfitGoal: number
   monthlyRevenueGoal: number

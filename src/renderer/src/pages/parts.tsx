@@ -10,6 +10,7 @@ import { ActionEditor, EditorPicker, useActionEditor, useConsent, useEditorName 
 import { api, attempt, cx, useApp } from '../lib'
 import { Button, Dialog, Empty, IconButton, Menu, Spinner } from '../ui'
 import { droppedPaths } from './actions'
+import { TILE as tile, TILES as wall } from './library-page'
 import { PartDetail } from './part-detail'
 import { PartReview } from './part-review'
 import { VideoPicker } from './video-picker'
@@ -33,8 +34,6 @@ export function useParts() {
   return { library, failed, load }
 }
 
-const tile = 'lit-hover relative block aspect-video w-full overflow-hidden rounded-2xl bg-stage text-left outline-offset-4'
-const wall = 'grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6'
 const shade = 'absolute inset-0 flex items-center justify-center bg-[oklch(0_0_0/48%)]'
 const dot = 'absolute top-3 left-3 flex size-6 items-center justify-center rounded-full bg-[oklch(0_0_0/65%)] text-warn'
 const order = (i: number) => ({ '--i': Math.min(i, 12) }) as CSSProperties

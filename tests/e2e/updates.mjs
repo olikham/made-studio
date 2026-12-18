@@ -74,8 +74,8 @@ await check('with a render going it asks first, and Not yet keeps working', asyn
 })
 await check('a page replaced by the new build offers a restart instead of an error', async () => {
   // Playwright cannot block file: pages, so the app's own session refuses this one.
-  await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest({ urls: ['file:///*'] }, (d, done) => done({ cancel: /renders-[^/]*\.js$/.test(d.url) })))
-  await goTo(page, 'Render queue')
+  await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest({ urls: ['file:///*'] }, (d, done) => done({ cancel: /settings-[^/]*\.js$/.test(d.url) })))
+  await goTo(page, 'Settings')
   await page.getByText('Made Studio was updated while it was open.').waitFor({ timeout: 10_000 })
   await s.shot('u-03-page')
   await page.getByRole('button', { name: 'Restart', exact: true }).click()

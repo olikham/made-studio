@@ -77,7 +77,7 @@ try {
     const count = (await s.call('render.list')).length
     await button('Render').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Add to queue' }).click()
-    await nav('Render queue')
+    await nav('Exports')
     await page.locator('[data-status="rendering"]').waitFor({ timeout: 30_000 })
     await page.waitForTimeout(5000)
     await s.shot('27-rendering')
@@ -89,8 +89,8 @@ try {
     assert.equal(`${video.width}x${video.height} ${video.r_frame_rate}`, '1080x1920 30/1')
     assert(probe.streams.some((x) => x.codec_type === 'audio'))
     execFileSync('ffmpeg', ['-y', '-v', 'error', '-ss', '2.5', '-i', job.output, '-frames:v', '1', join(work, 'shots', '29-rendered-frame.png')])
-    await page.locator('summary', { hasText: 'automated checks' }).first().click()
-    await s.shot('28-rendered')
+    await page.getByTestId('render-more').first().click(); await page.getByRole('menuitem', { name: 'Checks' }).click()
+    await s.shot('28-rendered'); await page.keyboard.press('Escape')
     await button('Preview').first().click(); await page.waitForTimeout(1500); await s.shot('28b-render-preview'); await page.keyboard.press('Escape')
     writeFileSync(join(work, 'accept-state.json'), JSON.stringify({ projectId, output: job.output }))
     return `${video.codec_name} ${video.width}×${video.height}, ${Number(probe.format.duration).toFixed(2)}s, ${job.qa.map((q) => `${q.label}:${q.status}`).join(' ')}`
